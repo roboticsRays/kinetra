@@ -30,7 +30,9 @@ impl ModelImage {
                 .all(|v| v.is_finite() && v.abs() < 1e9)
     }
 }
+mod pattern;
 pub(super) struct Form {
+    pattern: pattern::Pattern,
     key: &'static str,
     text: String,
     v: [f64; 4],
@@ -157,6 +159,7 @@ impl Editor {
             (3, 1)
         };
         self.sk_ui.solid.extra = Some(Form {
+            pattern: pattern::Pattern::new(key=="radial"),
             key,
             text,
             v,
@@ -210,12 +213,7 @@ impl Editor {
                     ui.label("Введите коэффициент из декларации поставщика. Учитывается только выпуск материала.");
                     if f.v[0]>0.&&count>0{ui.heading(format!("{:.3} кг CO₂-экв.",mass*f.v[0]));}
                 }
-                "radial"|"array"=>{
-                    ui.add(DragValue::new(&mut f.count).range(2..=100).prefix("Количество  "));
-                    if f.key=="radial"{pair(ui,&mut f.v,&["Угол вокруг Z, °","Центр X","Центр Y"]);}else{
-                        ui.add(DragValue::new(&mut f.count_y).range(1..=100).prefix("Рядов  "));pair(ui,&mut f.v,&["Шаг X, мм","Шаг Y, мм"]);
-                    }
-                }
+                "radial" | "array" => f.pattern_panel(ui, self),
                 "link"|"study"=>{
                     let mut units = vec![];
                     for i in self.selected_bodies().into_iter().take(if f.key == "link" { 2 } else { 1 }) {
@@ -321,7 +319,7 @@ impl Form {
                             return Err("Нужны два тела и положительный диаметр".into());
                         }
                         let mid = |i: usize| -> Result<[f64; 3]> {
-                            let (lo, hi) = doc.parts[i].world_box.ok_or("Нет габаритов")?;
+                            let (lo, hi) = doc.parts[i].world_box().ok_or("Нет габаритов")?;
                             Ok(std::array::from_fn(|j| (lo[j] + hi[j]) / 2.))
                         };
                         vec![shaft(mid(ids[0])?, mid(ids[1])?, a / 2.)?]
@@ -359,56 +357,14 @@ impl Form {
                 doc.parts.push(part(id, &name, shapes)?);
                 doc.selected = Some(doc.parts.len() - 1);
             }
-            "copy" | "array" | "radial" => {
-                let i = selected()?;
-                let n = if self.key == "copy" {
-                    2
-                } else {
-                    self.count * self.count_y
-                };
-                if n + doc.parts.len() > 101 {
-                    return Err("В документе допускается до 100 тел".into());
-                }
-                for k in 1..n {
-                    let mut spec = doc.parts[i].spec.clone();
-                    let id = doc.next_id();
-                    spec.remap_owner(id);
-                    spec.model_id = id;
-                    let comp = &mut spec.component;
-                    comp.name = format!("{} · {}", doc.name(i), k + 1);
-                    comp.source = None;
-                    comp.fixed = false;
-                    if self.key != "copy" {
-                        comp.mates.clear();
-                    }
-                    if self.key == "radial" {
-                        let div = if a.abs() == 360. { n } else { n - 1 };
-                        comp.pose.rotate(
-                            [0., 0., 1.],
-                            a.to_radians() * k as f64 / div as f64,
-                            [b, c, 0.],
-                        );
-                    } else {
-                        let delta = if self.key == "copy" {
-                            [a, b, c]
-                        } else {
-                            [a * (k % self.count) as f64, b * (k / self.count) as f64, 0.]
-                        };
-                        for j in 0..3 {
-                            comp.pose.t[j] += delta[j];
-                        }
-                    }
-                    doc.parts.push(Rc::new(spec.make()?));
-                    doc.selected = Some(doc.parts.len() - 1);
-                }
-            }
+            "copy" | "array" | "radial" => self.make_pattern(&mut doc, &ids)?,
             "arrange" => {
                 if ids.len() < 2 || a < 0. {
                     return Err("Выберите два или более компонента и неотрицательный зазор".into());
                 }
                 let mut x = 0.;
                 for &i in &ids {
-                    let (lo, hi) = doc.parts[i].world_box.ok_or("Нет габаритов")?;
+                    let (lo, hi) = doc.parts[i].world_box().ok_or("Нет габаритов")?;
                     let mut s = doc.parts[i].spec.clone();
                     if s.component.fixed || !s.component.mates.is_empty() {
                         return Err("Размещать можно только свободные компоненты".into());
@@ -452,7 +408,7 @@ impl Form {
                 let mut hits = 0;
                 for (k, &i) in ids.iter().enumerate() {
                     for &j in &ids[k + 1..] {
-                        let v = solidarcad_step::overlap(&doc.parts[i].body, &doc.parts[j].body)?;
+                        let v = solidarcad_step::overlap(doc.parts[i].body()?, doc.parts[j].body()?)?;
                         if v > 1e-7 {
                             self.out +=
                                 &format!("{} × {} · {:.3} мм³\n", doc.name(i), doc.name(j), v);
@@ -556,8 +512,7 @@ impl Form {
                 image::load_from_memory(&img.png)?;
                 doc.views.images.push(img);
             }
-            "mesh" | "meshbody" | "board" | "maker" | "mcmaster" | "traceparts" | "derive"
-            | "insert" => {
+            "mesh" | "meshbody" | "board" | "maker" | "mcmaster" | "traceparts" | "insert" => {
                 if !path.is_file() {
                     return Err("Укажите путь к существующему файлу".into());
                 }
@@ -661,19 +616,20 @@ mod tests {
     #[test]
     fn catalogue_order_and_operations() -> Result<()> {
         for (group, count) in [
-            (cat::CREATE, 25),
+            (cat::CREATE, 24),
             (cat::MODIFY, 25),
             (cat::ASSEMBLE, 17),
             (cat::CONSTRUCT, 20),
             (cat::INSPECT, 18),
-            (cat::INSERT, 12),
+            (cat::INSERT, 11),
         ] {
             assert_eq!(group.iter().filter(|v| v.0 != "-").count(), count);
         }
         let mut e = Editor::new(Studio::new(crate::build(crate::Plate::SAMPLE)?));
         e.draft = None;
         e.doc = Document::default();
-        for key in ["hole", "form"] {
+        for key in ["hole", "form", "derive"] {
+            assert!(!rows().any(|row| row.0.strip_prefix('%') == Some(key)));
             e.solid_action(key);
             assert!(e.model_tool.is_none() && e.sk_ui.solid.extra.is_none());
         }
@@ -685,10 +641,14 @@ mod tests {
             ("copy", 6),
             ("fastener", 7),
             ("ucs", 7),
+            ("insert", 8),
         ] {
             e.nav.picks = None;
             e.solid_action(key);
             let mut action = e.sk_ui.solid.extra.take().unwrap();
+            if key == "insert" {
+                action.text = crate::editor::home::sample_path("cylinder.sldrcad");
+            }
             if key == "ucs" {
                 action.count_y = 0;
                 assert!(action.run(&mut e).is_err());

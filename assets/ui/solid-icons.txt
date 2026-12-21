@@ -1,5 +1,4 @@
 addsketch
-derive3
 auto3
 extrude
 revolve

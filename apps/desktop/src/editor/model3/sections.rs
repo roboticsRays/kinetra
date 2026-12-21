@@ -16,7 +16,7 @@ pub(super) const WALLS: &[(&str, &str)] = &[
     ("cell_grid", "Ячеистая решётка"),
 ];
 
-fn bounds(key: &str) -> (usize, usize) {
+pub(super) fn bounds(key: &str) -> (usize, usize) {
     match key {
         "loft" => (2, 50),
         "sweep" => (2, 2),
@@ -339,16 +339,6 @@ impl Panel {
                 && let Some(obj) = op.args.as_object_mut()
             {
                 obj.remove("depth");
-            }
-        }
-        if op.key == "pipe" {
-            let mut hollow = op.args.get("wall").is_some();
-            if ui.checkbox(&mut hollow, "Полая труба").changed() {
-                if hollow {
-                    op.args["wall"] = json!(1)
-                } else if let Some(obj) = op.args.as_object_mut() {
-                    obj.remove("wall");
-                }
             }
         }
     }

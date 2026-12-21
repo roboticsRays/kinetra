@@ -130,7 +130,53 @@ impl Editor {
         }
     }
 }
+fn bounds<'a>(lines: impl Iterator<Item = &'a Path3>) -> Option<([f32; 3], [f32; 3])> {
+    let mut lo = [f32::INFINITY; 3];
+    let mut hi = [f32::NEG_INFINITY; 3];
+    for q in lines.flat_map(|l| &l.points) {
+        for i in 0..3 {
+            lo[i] = lo[i].min(q[i]);
+            hi[i] = hi[i].max(q[i]);
+        }
+    }
+    lo[0].is_finite().then_some((lo, hi))
+}
 impl SketchOverlay {
+    pub(in crate::editor) fn visible_bounds(&mut self, doc: &Document) -> Option<([f32; 3], [f32; 3])> {
+        if self.profiles != doc.sketches {
+            self.rebuild(&doc.sketches).ok()?;
+        }
+        let visible = doc.sketches.iter().map(|s| self.visible(doc, s.model_id)).collect::<Vec<_>>();
+        bounds(self.paths.iter().filter(|l| visible[l.owner]))
+    }
+    // Test the same paths the user sees, even when the scene has no solids.
+    pub(in crate::editor) fn hit_profile(&self,doc:&Document,proj:crate::view::Projection,paint:&Painter,r:Rect,pos:Pos2)->Option<usize>{
+        let mut nearest=None;
+        let mut best=8.;
+        let mut crossings=vec![[false; 2];doc.sketches.len()];
+        let screen=|pt|{
+            let [x,y,_]=proj.point(pt);
+            r.min+vec2(x,y)
+        };
+        let visible=||self.paths.iter().filter(|l|!l.guide&&!l.axis&&doc.sketches.get(l.owner).is_some_and(|s|self.visible(doc,s.model_id)));
+        for l in visible(){
+            for pair in l.points.windows(2){
+                let a=screen(pair[0]);let b=screen(pair[1]);
+                let v=b-a;
+                let d=pos.distance(a+v*((pos-a).dot(v)/v.length_sq().max(1e-10)).clamp(0.,1.));
+                if d<best{nearest=Some(l.owner);best=d;}
+                if (a.y>pos.y)!=(b.y>pos.y) {
+                    let right=a.x+(pos.y-a.y)*v.x/v.y>pos.x;
+                    crossings[l.owner][usize::from(right)]^=true;
+                }
+            }
+        }
+        let selected=nearest.or_else(||crossings.iter().rposition(|v|*v==[true,true]))?;
+        for l in visible().filter(|l|l.owner==selected&&l.points.len()>1){
+            paint.add(Shape::line(l.points.iter().copied().map(screen).collect(),Stroke::new(2.4,BLUE)));
+        }
+        Some(selected)
+    }
     pub(in crate::editor) fn paint(
         &mut self,
         doc: &Document,
@@ -157,17 +203,7 @@ impl SketchOverlay {
             return Ok(None);
         }
         let projection = if doc.parts.is_empty() {
-            let mut lo = [f32::INFINITY; 3];
-            let mut hi = [f32::NEG_INFINITY; 3];
-            for q in lines.clone().flat_map(|l| &l.points) {
-                for i in 0..3 {
-                    lo[i] = lo[i].min(q[i]);
-                    hi[i] = hi[i].max(q[i]);
-                }
-            }
-            if !lo[0].is_finite() {
-                return Ok(None);
-            }
+            let Some((lo, hi)) = bounds(lines.clone()) else { return Ok(None) };
             crate::view::Projection::new(camera, r.size().into(), lo, hi)
         } else {
             let Some(projection) = doc.body_projection(r, camera, only) else {

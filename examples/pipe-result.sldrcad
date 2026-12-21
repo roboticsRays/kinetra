@@ -1,0 +1,57 @@
+{
+  "format": "solidarcad.sketch/23",
+  "selected": 0,
+  "sketches": [
+    {
+      "model_id": 1,
+      "tool": "Poly",
+      "points": [],
+      "plane": 0,
+      "depth": 10,
+      "offset": 0,
+      "book": {
+        "ops": [
+          ["line", {
+            "points": [[-100,-40],[-100,25],[-50,75],[50,75],[100,25],[100,-80],[-10,-80]],
+            "connect": false
+          }]
+        ]
+      }
+    }
+  ],
+  "profiles": [
+    {
+      "model_id": 2,
+      "tool": "Poly",
+      "points": [],
+      "plane": 0,
+      "depth": 12,
+      "offset": 0,
+      "base": {
+        "key": "pipe",
+        "args": {
+          "section": "circle",
+          "diameter": 30,
+          "wall": 7.5,
+          "curves": ["l1","l2","l3","l4","l5","l6"]
+        },
+        "sections": [
+          {
+            "id": 1,
+            "book": {
+              "ops": [
+                ["line", {
+                  "points": [[-100,-40],[-100,25],[-50,75],[50,75],[100,25],[100,-80],[-10,-80]],
+                  "connect": false
+                }]
+              ]
+            },
+            "variables": [],
+            "local": {"r": [[1,0,0],[0,1,0],[0,0,1]], "t": [0,0,0]},
+            "curves": ["l1","l2","l3","l4","l5","l6"]
+          }
+        ]
+      }
+    }
+  ]
+}

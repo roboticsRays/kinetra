@@ -28,6 +28,8 @@
     "lines": [],
     "marks": [],
     "spec": false,
+    "arduino": true,
+    "model": true,
     "cut": {
       "mode": 0,
       "view": 0,

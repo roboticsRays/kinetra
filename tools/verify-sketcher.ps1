@@ -1,5 +1,5 @@
 # PowerShell 7. Check the packaged executable against both project fixtures.
-param([string]$Build = 'output/Kinetra-0.8.0-preview.7-win64-desktop')
+param([string]$Build = 'output/Kinetra-0.8.0-preview.8-win64-desktop')
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path $PSScriptRoot)
 try {

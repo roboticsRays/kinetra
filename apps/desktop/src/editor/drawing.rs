@@ -967,7 +967,7 @@ impl Editor {
                     .show(ui, |ui| self.sheet_tools(ui));
                 if self.sheet.electrical() {
                     ui.label(
-                        RichText::new("Э3   ·   Перетащите элемент или надпись. Линии перестроятся автоматически.").color(BLUE),
+                        RichText::new("Э3   ·   R / Shift+R — поворот   ·   Тяните участок линии   ·   Двойной щелчок по линии — точка изгиба").color(BLUE),
                     );
                 } else if !self.doc.drawing.spec {
                     ui.label(RichText::new(self.sheet.edit.hint()).color(BLUE));

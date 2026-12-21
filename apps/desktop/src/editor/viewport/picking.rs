@@ -105,7 +105,7 @@ impl Part {
         if let Some(b) = self.pick_body.get() {
             return Ok(b);
         }
-        let body = kernel::Body::from_record(self.body.to_record()?.0)?;
+        let body = kernel::Body::from_record(self.body()?.to_record()?.0)?;
         Ok(self.pick_body.get_or_init(|| body))
     }
 }
@@ -199,7 +199,7 @@ impl Document {
             if !visible(i) {
                 continue;
             }
-            if let Some(bounds) = p.world_box
+            if let Some(bounds) = p.world_box()
                 && !ray_may_hit(bounds, origin, dir)
             {
                 continue;
@@ -215,7 +215,7 @@ impl Document {
                     let dist = (pos - origin[axis]) / dir[axis];
                     let q = std::array::from_fn::<_, 3, _>(|k| origin[k] + dir[k] * dist);
                     if dist > 0.
-                        && p.world_box.is_none_or(|(lo, hi)| {
+                        && p.world_box().is_none_or(|(lo, hi)| {
                             (0..3).all(|k| q[k] >= lo[k] - 1e-6 && q[k] <= hi[k] + 1e-6)
                         })
                         && matches!(b.classify_point(q.into()), Ok(kernel::PointClass::Inside))

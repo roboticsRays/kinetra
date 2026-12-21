@@ -832,7 +832,7 @@ mod tests {
         .unwrap();
         let p = &d.parts[0];
         if let Some(path) = std::env::var_os("SOLIDARCAD_PATTERN_STEP") {
-            std::fs::write(path, &p.step).unwrap();
+            std::fs::write(path, p.step().unwrap()).unwrap();
         }
         let pi = std::f64::consts::PI;
         let expected = 64000. - (4. - pi) * 360. - 2. * 11. * 32. * 5. - 6. * pi * 9. * 10.;

@@ -25,6 +25,13 @@ pub(super) fn sample_path(file: &str) -> String {
     if next.is_file() {
         return next.display().to_string();
     }
+    #[cfg(target_os = "linux")]
+    if let Some(prefix) = next.parent().and_then(Path::parent) {
+        let installed = prefix.join("share/kinetra/examples").join(file);
+        if installed.is_file() {
+            return installed.display().to_string();
+        }
+    }
     let local = Path::new("examples").join(file);
     if local.is_file() {
         return local.display().to_string();

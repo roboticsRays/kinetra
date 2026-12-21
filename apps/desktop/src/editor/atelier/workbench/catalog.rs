@@ -203,10 +203,10 @@ pub(super) fn rows(menu: &str) -> &'static [Row] {
             ("$loft", "Layers", "По сечениям"),
         ],
         "solidEdit" => &[
-            ("$press_pull", "Ext", "Нажать и вытянуть"),
+            ("$press_pull", "Ext", "Вытянуть или вдавить"),
             ("$round", "Round", "Скругление"),
             ("$bevel", "Bev", "Фаска"),
-            ("$move", "Move", "Переместить тело"),
+            ("$move", "Move", "Переместить или копировать"),
             ("$split_body", "Slice", "Разделить тело"),
         ],
         "construction" => &[

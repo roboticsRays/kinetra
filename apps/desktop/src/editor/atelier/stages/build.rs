@@ -1046,7 +1046,7 @@ mod tests {
             reference: Some(Reference {
                 source: Some(0),
                 source_id: 1,
-                step: body.step.clone().into(),
+                step: body.step().unwrap().clone().into(),
             }),
             ..Default::default()
         };

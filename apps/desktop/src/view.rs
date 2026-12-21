@@ -252,6 +252,49 @@ pub fn scene_framed(
     scene_finished(parts, cam, [w, h], highlight, pick, frame, &[])
 }
 
+// Long, thin triangles occur on caps and cylindrical walls. Clip each
+// scanline before entering the depth / shading loop. The original barycentric
+// test still owns coverage (including boundary pixels and picking).
+struct RowSpans {
+    first: usize,
+    end: usize,
+    edges: Option<[[f64; 4]; 3]>,
+}
+impl RowSpans {
+    fn new([a,b,c]: [[f32;3];3], w: usize) -> Self {
+        let first = a[0].min(b[0]).min(c[0]) as usize;
+        let end = (a[0].max(b[0]).max(c[0]).ceil() as usize).min(w);
+        let mut spans = Self {first, end, edges: None};
+        if end.saturating_sub(first) <= 16 { return spans; }
+        let [dx,dy] = [b[0]-a[0], b[1]-a[1]];
+        let [ex,ey] = [c[0]-a[0], c[1]-a[1]];
+        let det = (dx*ey-dy*ex).abs();
+        // Expand enough to cover the renderer's edge tolerance and floating
+        // point cancellation. Fall back to the full row for degenerate cases.
+        let error = 0.00002 + 16.*f32::EPSILON * (dx.abs()+ex.abs())*(dy.abs()+ey.abs())/det;
+        if !(error < 0.01) { return spans; }
+        let mut pts = [a,b,c].map(|p| [p[0] as f64,p[1] as f64]);
+        for i in 0..2 {
+            let sum=pts[0][i]+pts[1][i]+pts[2][i];
+            for v in &mut pts {v[i]+=(3.*v[i]-sum)*error as f64;}
+        }
+        pts.sort_by(|p,q|p[1].total_cmp(&q[1]));
+        let edge=|p:[f64;2],q:[f64;2]| [p[0],p[1],q[1],(q[0]-p[0])/(q[1]-p[1])];
+        spans.edges=Some([edge(pts[0],pts[2]),edge(pts[0],pts[1]),edge(pts[1],pts[2])]);
+        spans
+    }
+    #[inline]
+    fn row(&self, y:usize)->std::ops::Range<usize> {
+        let Some([full,top,bottom])=&self.edges else {return self.first..self.end};
+        let y=y as f64+0.5;
+        let short=if y<top[2] {top} else {bottom};
+        if y<=full[1] || y>=full[2] || short[2]<=short[1] {return self.first..self.end;}
+        let x=|e:&[f64;4]| e[0]+(y-e[1])*e[3];
+        let (p,q)=(x(full),x(short));
+        self.first.max((p.min(q)-1.) as usize)..self.end.min((p.max(q)+1.5) as usize)
+    }
+}
+
 pub fn scene_finished(
     parts: &[(&Mesh, bool)],
     cam: Camera,
@@ -304,8 +347,9 @@ pub fn scene_finished(
             let bounds = |i: usize, n: usize| {
                 a[i].min(b[i]).min(c[i]) as usize..(a[i].max(b[i]).max(c[i]).ceil() as usize).min(n)
             };
+            let spans = RowSpans::new([a,b,c],w);
             for y in bounds(1, h) {
-                for x in bounds(0, w) {
+                for x in spans.row(y) {
                     let dx = x as f32 + 0.5 - a[0];
                     let dy = y as f32 + 0.5 - a[1];
                     let k = (dx * t - dy * s) / det;
@@ -432,8 +476,9 @@ pub fn scene_finished(
             };
             let start = |i: usize| a[i].min(b[i]).min(c[i]) as usize;
             let end = |i: usize| a[i].max(b[i]).max(c[i]).ceil() as usize;
+            let spans = RowSpans::new([a,b,c],w);
             for y in start(1)..end(1).min(h) {
-                for x in start(0)..end(0).min(w) {
+                for x in spans.row(y) {
                     let u = x as f32 + 0.5 - a[0];
                     let v = y as f32 + 0.5 - a[1];
                     let s = (u * ey - v * ex) / det;

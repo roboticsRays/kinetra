@@ -2,6 +2,10 @@
 # Run with bash from an Ubuntu or RED OS checkout with Rust 1.95 and native build tools.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if (( $# > 1 )) || [[ $# -eq 1 && $1 != --rpm ]]; then
+    echo "Usage: bash tools/release-linux.sh [--rpm]" >&2
+    exit 2
+fi
 archive=tmp/sc.tar.gz
 mkdir -p tmp/sc output
 if [[ ! -d tmp/sc/solidcore || ! -d tmp/sc/crates/engine ]]; then
@@ -10,6 +14,9 @@ if [[ ! -d tmp/sc/solidcore || ! -d tmp/sc/crates/engine ]]; then
     fi
     echo "387E1A7607739D2D81C19D664248850F9F91D9BA660D03D838913205E4C388F2  $archive" | sha256sum --check
     tar -xzf "$archive" -C tmp/sc --strip-components=1
+fi
+if [[ ${1:-} == --rpm ]]; then
+    exec python3 packaging/redos/build.py
 fi
 manifest=crates/cad-solidcraft/Cargo.toml
 cargo test --locked --workspace
@@ -20,6 +27,7 @@ dist="output/Kinetra-$version-linux-$(uname -m)"
 mkdir "$dist"
 cp crates/cad-solidcraft/target/release/kinetra-desktop "$dist/Kinetra"
 cp examples/{support,flange,assembly,studio,pattern,face-demo,mated,interference,fit,section,spec,sketcher,sketch-3d,sketch-sector,sketch-snaps,sketch-locked}.sldrcad "$dist/"
+cp examples/pipe-{path,result}.sldrcad "$dist/"
 cp docs/release-0.7.md "$dist/README.md"
 cp docs/release-0.6.md "$dist/"
 cp docs/release-0.4.md "$dist/"

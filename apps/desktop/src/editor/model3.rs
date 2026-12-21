@@ -3,8 +3,10 @@
 mod chain;
 mod derived;
 mod handles;
+mod interaction;
 pub(super) mod keyboard;
 mod linked;
+mod pipe;
 mod repair;
 mod resize;
 mod sections;
@@ -29,13 +31,13 @@ const MODIFY: &[(&str, &str)] = &[
     ("dogbone", "Разгрузка углов"),
     ("combine", "Объединить / вычесть"),
     ("shell", "Оболочка"),
-    ("press_pull", "Нажать и вытянуть"),
+    ("press_pull", "Вытянуть или вдавить"),
     ("offset_face", "Смещение граней"),
     ("transform_face", "Переместить грань"),
     ("dome", "Купол"),
     ("draft", "Уклон"),
-    ("move", "Переместить тело"),
-    ("scale", "Масштаб тела"),
+    ("move", "Переместить или копировать"),
+    ("scale", "Масштабирование"),
     ("mirror", "Зеркальное отражение"),
     ("thread", "Резьба"),
     ("vertex_chamfer", "Фаска вершины"),
@@ -100,7 +102,7 @@ impl Operand {
                 "Сохраните и откройте исходную деталь для присвоения идентификатора".into(),
             );
         }
-        let (body, _) = solidarcad_step::Body::from_record(&part.body.to_record()?.0, true)?;
+        let (body, _) = solidarcad_step::Body::from_record(&part.body()?.to_record()?.0, true)?;
         if pose != assembly::Pose::default() {
             assembly::Pose::default().relative(pose).apply(&body)?;
         }
@@ -291,6 +293,12 @@ impl Op {
             }
             return self.build_derived(p);
         }
+        if interaction::placeable(k) && self.args.get("_placement").is_some() {
+            return self.build_placed(p,body);
+        }
+        if k == "pipe" && self.args.get("section").is_some() {
+            return self.build_pipe(p, body);
+        }
         if k == "split_body" {
             return self.partition(body.ok_or("Выберите тело")?, false);
         }
@@ -429,6 +437,8 @@ enum Target {
 }
 #[derive(Clone)]
 pub(super) struct Panel {
+    live: interaction::Live,
+    pipe: Option<Box<pipe::State>>,
     input: keyboard::Input,
     initial: (Op, Target),
     folded: [bool; 3],
@@ -445,6 +455,8 @@ impl Panel {
     pub(in crate::editor) fn key(&self)->&str{&self.op.key}
     fn new(op: Op, target: Target, active: Option<usize>) -> Self {
         Self {
+            live: Default::default(),
+            pipe: (op.key == "pipe").then(|| Box::new(pipe::State::new(&op))),
             initial: (op.clone(), target),
             op,
             input: Default::default(),
@@ -485,7 +497,10 @@ impl Panel {
                 return Ok(());
             }
         }
-        let d = self.compute(e.doc.clone())?;
+        let d = match self.live_trial(e.doc.revision).or_else(||self.pipe_trial(e.doc.revision)) {
+            Some(trial) => trial,
+            None => self.compute_interaction(e.doc.clone())?,
+        };
         let revision = e.doc.revision;
         e.change(d);
         if e.doc.revision == revision {
@@ -495,7 +510,7 @@ impl Panel {
         Ok(())
     }
     fn preview_body(&mut self, e: &Editor, ctx: &Context) -> Result<()> {
-        let trial = self.clone().compute(e.doc.clone())?;
+        let trial = self.clone().compute_interaction(e.doc.clone())?;
         let i = trial.selected.ok_or("Нет результата")?;
         let p = &trial.parts[i];
         let mut stages = Vec::<Part>::new();
@@ -682,7 +697,9 @@ impl Editor {
         self.focus_operation(i);
         self.message.clear();
         self.shell.hide_right = false;
-        self.model_tool = Some(Panel::new(op, Target::Edit(i, slot), Some(i)));
+        let mut panel = Panel::new(op, Target::Edit(i, slot), Some(i));
+        panel.start_interaction(self);
+        self.model_tool = Some(panel);
     }
     fn start_model(&mut self, k: &'static str, t: Target) {
         if k == "revolve" && let Target::Sketch(i) = t {
@@ -694,6 +711,9 @@ impl Editor {
         self.cancel_model_tool();
         self.controls = Controls::default();
         let mut op = Op::new(k, self.face.as_ref());
+        if k == "pipe" {
+            op.args = json!({"section":"circle","diameter":30,"wall":7.5});
+        }
         if let Some(s) = &mut op.derived
             && let Some(i) = self.doc.selected
             && let Some(p) = self.doc.parts.get(i)
@@ -715,7 +735,10 @@ impl Editor {
             }
         }
         self.shell.hide_right = false;
-        self.model_tool = Some(Panel::new(op, t, self.doc.selected));
+        let active = if let Target::Append(i) = t { Some(i) } else { self.doc.selected };
+        let mut panel = Panel::new(op, t, active);
+        panel.start_interaction(self);
+        self.model_tool = Some(panel);
     }
     pub(super) fn repeat_model(&mut self) {
         let Some(k) = self.last_action else { return };
@@ -723,6 +746,7 @@ impl Editor {
             return;
         }
         match k {
+            "press_pull" => self.press_pull(),
             "create_sketch" => self.choose_plane(),
             "extrude" => self.begin_pull(None),
             "revolve" => {
@@ -744,8 +768,11 @@ impl Editor {
                 self.start_model(k, Target::New)
             }
             _ => {
-                let Some(i) = self.doc.selected else {
-                    self.message = "Выберите тело для повторения инструмента".into();
+                let Some(i) = self.doc.selected.or_else(|| {
+                    if matches!(k, "fillet" | "chamfer") {return None}
+                    (0..self.doc.parts.len()).find(|&i| self.in_scene(i))
+                }) else {
+                    self.message = "Выберите видимое тело для операции".into();
                     return;
                 };
                 if matches!(k, "fillet" | "chamfer") {
@@ -890,16 +917,22 @@ impl Editor {
         let mut form =
             settings::Form::begin(ui, panel.icon(), &panel.op.title(), !panel.error.is_empty());
         if form.reset {
-            panel = Panel::new(panel.initial.0.clone(), panel.initial.1, panel.active);
+            panel = Panel::new(panel.initial.0.clone(), panel.initial.1, panel.live.original.or(panel.active));
+            panel.start_interaction(self);
         }
         let commit = panel.take_accept(ui.ctx());
         let key = panel.op.key.clone();
-        form.body(ui, ("model", &key), |ui| panel.settings(ui, self));
-        form.finish(ui, true, &panel.error);
+        form.body(ui, ("model", &key), |ui| {
+            if key=="press_pull" {panel.selection_fields(ui,self);}else{panel.settings(ui, self);}
+        });
+        panel.sync_placement(self);
+        panel.refresh_interaction(self,ui.ctx());
+        let enabled = panel.pipe_ready() && panel.interaction_ready();
+        form.finish(ui, enabled, &panel.error);
         if form.cancel {
             return;
         }
-        if commit || form.apply {
+        if enabled && (commit || form.apply) {
             match panel.clone().apply(self) {
                 Ok(()) => return,
                 Err(e) => {
@@ -1008,6 +1041,10 @@ impl Panel {
     }
 
     fn settings(&mut self, ui: &mut Ui, e: &Editor) {
+        if self.pipe.is_some() {
+            self.pipe_settings(ui, e);
+            return;
+        }
         let before = (self.op.clone(), self.raw.clone(), self.target);
         let has_position = self
             .op
@@ -1061,6 +1098,7 @@ impl Panel {
                 }
             }
         }
+        self.selection_fields(ui,e);
         if settings::section(ui, "Параметры", &mut self.folded[1]) {
             self.parameters(ui, e);
             self.handles_ui(ui, e);
@@ -1080,7 +1118,7 @@ impl Panel {
             self.error.clear();
         }
         if result {
-            if ui
+            if !self.live.enabled && ui
                 .add_sized(
                     [ui.available_width(), ui.spacing().interact_size.y],
                     Button::new("Предпросмотр"),
@@ -1134,28 +1172,17 @@ impl Panel {
                 self.op.keep_controls(ui, e, i);
             }
         } else if self.op.key == "combine" {
-            ui.label(
-                "Тело-инструмент останется в проекте. Спрячьте его в дереве для проверки выреза.",
-            );
+            ui.checkbox(&mut self.live.keep, "Оставить инструменты видимыми")
+                .on_hover_text("Для пересчёта операции исходные тела остаются в дереве.");
             for (i, p) in e.doc.parts.iter().enumerate() {
                 if Some(i) == self.active {
                     continue;
                 }
-                let chosen = self
-                    .op
-                    .tool
-                    .as_ref()
-                    .is_some_and(|t| t.id == p.spec.model_id);
+                let chosen = self.has_tool(p.spec.model_id);
                 if ui.selectable_label(chosen, e.doc.name(i)).clicked()
-                    && let Some(a) = self.active
+                    && let Err(err) = self.toggle_tool(e,i)
                 {
-                    match Operand::new(p, e.doc.parts[a].spec.component.pose) {
-                        Ok(t) => {
-                            self.op.tool = Some(t);
-                            self.error.clear()
-                        }
-                        Err(e) => self.error = e.to_string(),
-                    }
+                    self.error=err.to_string();
                 }
             }
         } else if let Some(raw) = &mut self.raw {
@@ -1186,6 +1213,7 @@ impl Panel {
             if let V::Object(args) = &mut self.op.args {
                 for (k, v) in args.iter_mut() {
                     if !position_field(k, v)
+                        && k != "_placement"
                         && k != "bodies"
                         && k != "operation"
                         && k != "modeled"
@@ -1264,6 +1292,7 @@ fn input(ui: &mut Ui, k: &str, v: &mut V) {
         "normal" => "Нормаль",
         "offset" => "Смещение",
         "factor" => "Коэффициент",
+        "factors" => "Коэффициенты по осям",
         "pitch" => "Шаг",
         "turns" => "Витки",
         "section_size" => "Сечение",
@@ -1868,6 +1897,8 @@ mod tests {
         e.start_model("box", Target::New);
         let mut panel = e.model_tool.take().unwrap();
         panel.op.args["width"] = json!(30);
+        panel.live.placement.use_coordinates();
+        panel.sync_placement(&e);
         panel.apply(&mut e).unwrap();
         e.repeat_model();
         assert_eq!(e.model_tool.as_ref().unwrap().op.args["width"], 20);

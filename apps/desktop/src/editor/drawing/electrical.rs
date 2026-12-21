@@ -154,10 +154,33 @@ mod editing;
 mod tests;
 pub(super) use editing::Edit;
 mod modules;
+mod rotation;
 mod routing;
+mod wires;
 use routing::{DOWN, LEFT, RIGHT, Terminal, UP};
 
-pub(super) type Layout = BTreeMap<String, Pt>;
+// Original documents stored offsets directly under each sketch name.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(super) struct Layout {
+    #[serde(flatten)]
+    offsets: BTreeMap<String, Pt>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    turns: BTreeMap<String, u8>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    routes: BTreeMap<String, Vec<Pt>>,
+}
+impl Layout {
+    fn is_empty(&self) -> bool {
+        self.offsets.is_empty() && self.turns.is_empty() && self.routes.is_empty()
+    }
+}
+#[derive(Clone, Debug)]
+struct Wire {
+    key: String,
+    points: Vec<Pt>,
+}
+
 pub(super) type Layouts = BTreeMap<String, Layout>;
 
 #[derive(Clone, Copy, Debug)]
@@ -222,7 +245,12 @@ impl Drawing<'_> {
         if text.is_empty() {
             return;
         }
-        let shift = self.layout.get(&d.key(role)).copied().unwrap_or_default();
+        let shift = self
+            .layout
+            .offsets
+            .get(&d.key(role))
+            .copied()
+            .unwrap_or_default();
         let pos = [at[0] + shift[0], at[1] + shift[1]];
         self.sheet.cell(pos[0], pos[1], w, h, text);
         let width = self.sheet.font.width(text, h).min(w);
@@ -287,6 +315,7 @@ impl Device {
     fn draw(&self, out: &mut Drawing, x: f64, top: f64, pitch: f64, sign: f64) {
         let offset = out
             .layout
+            .offsets
             .get(&self.key("body"))
             .copied()
             .unwrap_or_default();
@@ -494,7 +523,8 @@ pub(super) struct Diagram {
     items: Vec<Device>,
     origins: Vec<Origin>,
     pitch: f64,
-    count: usize,
+    nets: Vec<String>,
+    wires: Vec<Wire>,
     size: Pt,
     ordinal: usize,
     index: usize,
@@ -504,7 +534,7 @@ pub(super) struct Diagram {
     stale: bool,
 }
 impl Diagram {
-    fn render(&self, c: &Settings, layout: &Layout) -> Result<(Sheet, Vec<Target>)> {
+    fn render(&self, c: &Settings, layout: &Layout) -> Result<(Sheet, Vec<Target>, Vec<Wire>)> {
         let [w, h] = self.size;
         let mut out = Drawing {
             sheet: Sheet {
@@ -519,7 +549,7 @@ impl Diagram {
             terminals: vec![],
         };
         for (d, o) in self.items.iter().zip(&self.origins) {
-            d.draw(&mut out, o.x, o.top, self.pitch, o.sign);
+            out.place(d, o, self.pitch);
         }
         let paper = Bounds {
             lo: [24., 9.],
@@ -541,12 +571,13 @@ impl Diagram {
             obstacles.push(b);
         }
         let mut s = out.sheet;
-        routing::connect(
+        let wires = routing::connect(
             &mut s,
             &out.terminals,
             &obstacles,
-            self.count,
+            &self.nets,
             self.distributed,
+            &layout.routes,
         )?;
         parts_table(&mut s, &self.items);
         let base = c
@@ -561,7 +592,7 @@ impl Diagram {
             format!("{base} Э3.{}", self.ordinal)
         };
         s.stamp(c, &self.name, code.trim(), "", self.index, self.total);
-        Ok((s, out.targets))
+        Ok((s, out.targets, wires))
     }
 }
 pub(super) fn create(
@@ -623,12 +654,29 @@ pub(super) fn create(
             top += h;
         }
     }
+    // Key a net by its physical terminals, independently of numbering or routing order.
+    let mut contacts = vec![vec![]; count];
+    for d in &items {
+        for p in &d.ports {
+            if let Some(n) = p.net {
+                contacts[n].push(format!("{}.{}", d.reference, p.id));
+            }
+        }
+    }
+    let nets = contacts
+        .into_iter()
+        .map(|mut ids| {
+            ids.sort();
+            ids.join(" ")
+        })
+        .collect();
     let mut diagram = Diagram {
         name: name.into(),
         items,
         origins,
         pitch,
-        count,
+        nets,
+        wires: vec![],
         size,
         ordinal,
         index,
@@ -637,9 +685,9 @@ pub(super) fn create(
         distributed,
         stale: false,
     };
-    let empty = Layout::new();
+    let empty = Layout::default();
     let offsets = c.circuit_layouts.get(name).unwrap_or(&empty);
-    let (mut sheet, targets) = match diagram.render(c, offsets) {
+    let (mut sheet, targets, wires) = match diagram.render(c, offsets) {
         Ok(rendered) => rendered,
         Err(_) if !offsets.is_empty() => {
             // A changed circuit may no longer fit its saved layout.
@@ -649,6 +697,7 @@ pub(super) fn create(
         Err(e) => return Err(e),
     };
     diagram.targets = targets;
+    diagram.wires = wires;
     sheet.diagram = Some(Box::new(diagram));
     Ok(sheet)
 }

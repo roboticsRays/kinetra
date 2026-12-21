@@ -328,6 +328,10 @@ impl Studio {
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if matches!(args.as_slice(), [flag] if flag == "--version") {
+        println!("Kinetra {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     if let [cmd, target] = args.as_slice()
         && cmd == "--sketch-tools"
     {
@@ -413,6 +417,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 && cmd == "--edit-revolution"
             {
                 editor.open_revolution(path);
+            }
+            if let [cmd, path] = args.as_slice()
+                && cmd == "--edit-pipe"
+            {
+                editor.open_pipe(path);
             }
             if let [cmd, path] = args.as_slice()
                 && cmd == "--edit-drawing"

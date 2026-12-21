@@ -100,7 +100,7 @@ fn snap_edge(part: &Part, q: [f64; 3], face: Option<u32>, key: &str) -> Option<[
     {
         return None;
     }
-    let b = kernel::Body::from_record(part.body.to_record().ok()?.0).ok()?;
+    let b = kernel::Body::from_record(part.body().ok()?.to_record().ok()?.0).ok()?;
     let dist = |v: &P| (v.x - q[0]).hypot(v.y - q[1]).hypot(v.z - q[2]);
     let mut best = None;
     let mut min = f64::INFINITY;
@@ -351,7 +351,7 @@ fn session_with_placement(
             continue;
         }
         let name = format!("B{}", part.spec.model_id);
-        let b = kernel::Body::from_record(part.body.to_record()?.0)?;
+        let b = kernel::Body::from_record(part.body()?.to_record()?.0)?;
         let item = kernel::NativeRecordBody {
             name: name.clone(),
             body: &b,
@@ -1049,7 +1049,7 @@ impl Work {
                     std::array::from_fn::<_, 3, _>(|i| h.point[i] + n[i]),
                     n.map(|v| -v),
                 )
-            } else if let Some((lo, hi)) = e.doc.selected.and_then(|i| e.doc.parts[i].world_box) {
+            } else if let Some((lo, hi)) = e.doc.selected.and_then(|i| e.doc.parts[i].world_box()) {
                 (
                     [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, hi[2] + 10.],
                     [0., 0., -1.],
@@ -2071,7 +2071,7 @@ mod tests {
         let check = |doc: &Document, z: f64| {
             assert_eq!(doc.sketches[0].sketch_frame()[3][2], z);
             assert_eq!(doc.parts[0].spec.sketch_frame()[3][2], z);
-            assert!((doc.parts[0].world_box.unwrap().0[2] - z + 4.).abs() < 1e-4);
+            assert!((doc.parts[0].world_box().unwrap().0[2] - z + 4.).abs() < 1e-4);
             assert!((doc.parts[0].volume - 25600.).abs() < 1e-4);
         };
         check(&d, 12.);

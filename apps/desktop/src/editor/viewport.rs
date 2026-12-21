@@ -192,6 +192,7 @@ pub(super) struct Navigation {
     pub(super) grid: bool,
     pub(super) compact: bool,
     pub(super) fast: bool,
+    pub(super) motion_until: f64,
     pub(super) fold: bool,
     pub(super) compass: bool,
     pub(super) filter: PickFilter,
@@ -248,6 +249,7 @@ impl Default for Navigation {
             grid: true,
             compact: false,
             fast: false,
+            motion_until: 0.,
             fold: false,
             compass: true,
             filter: PickFilter::Face,
@@ -685,6 +687,7 @@ impl Editor {
         });
     }
     pub(super) fn navigate_scene(&mut self, ui: &Ui, res: &Response, r: Rect) -> bool {
+        let before = self.camera;
         let size = r.width().min(r.height()).max(1.);
         let ctx = ui.ctx();
         let mods = ui.input(|s| s.modifiers);
@@ -791,6 +794,9 @@ impl Editor {
                 .rem_euclid(std::f32::consts::TAU);
             self.nav.spin_time = now;
             ctx.request_repaint_after(std::time::Duration::from_millis(32));
+        }
+        if before != self.camera && !fit {
+            self.nav.motion_until = ui.input(|s| s.time) + 0.12;
         }
         fit
     }

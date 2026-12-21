@@ -16,7 +16,7 @@ fn reference(offset: f64) -> Trial {
             reference: Some(Reference {
                 source: None,
                 source_id: 0,
-                step: source.step.into(),
+                step: source.step().unwrap().clone().into(),
             }),
             source_ops: vec![
                 (

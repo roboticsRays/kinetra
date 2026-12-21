@@ -37,7 +37,7 @@ impl Editor {
     }
     pub(in crate::editor) fn solid_action(&mut self, id: &'static str) {
         // Ignore stale command IDs before the generic extra-dialog fallback.
-        if matches!(id, "form" | "hole") {
+        if matches!(id, "form" | "hole" | "derive") {
             return;
         }
         self.sk_ui.close();

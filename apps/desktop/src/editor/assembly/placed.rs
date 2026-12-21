@@ -368,7 +368,7 @@ impl Document {
         let mut doc = self.clone();
         let mut spec = doc.parts[i].spec.clone();
         spec.component.mates[k] = m;
-        doc.parts[i] = Rc::new(spec.make()?);
+        doc.parts[i] = Rc::new(self.parts[i].with_joint_spec(spec)?);
         doc.solve()?;
         Ok(doc)
     }
@@ -515,7 +515,7 @@ impl Document {
                 a: 0,
                 b: 0,
             });
-            d.parts[row] = Rc::new(s.make()?);
+            d.parts[row] = Rc::new(self.parts[row].with_joint_spec(s)?);
         }
         d.selected = Some(i);
         d.solve()?;
@@ -577,7 +577,7 @@ impl Document {
             return Err("Проверьте значение привода".into());
         }
         let mut d = self.clone();
-        d.parts[i] = Rc::new(s.make()?);
+        d.parts[i] = Rc::new(self.parts[i].with_joint_spec(s)?);
         d.solve()?;
         Ok(d)
     }
@@ -591,6 +591,9 @@ impl Editor {
         self.solo = false;
         self.clear_model_selection();
         self.message.clear();
+    }
+    pub(in crate::editor) fn dragging_joint(&self) -> bool {
+        self.assembly.placement.drag.is_some()
     }
     pub(in crate::editor) fn joint_interaction(&self) -> bool {
         let state = &self.assembly.placement;
@@ -1341,6 +1344,7 @@ struct Drag {
     grab: Pos2,
     last: Pos2,
     value: f64,
+    applied: f64,
     changed: bool,
 }
 impl Document {
@@ -1541,6 +1545,13 @@ impl Editor {
                 } else {
                     drag.value
                 };
+                // Keep tracking the pointer beyond a limit or within a snap
+                // interval, but do not solve the same position again.
+                if !stop && value == drag.applied {
+                    self.assembly.placement.drag = Some(drag);
+                    self.message.clear();
+                    return true;
+                }
                 let moved = if let Some(j) = g.channel {
                     let mut plan = Plan {
                         values: m.coordinates(),
@@ -1574,6 +1585,7 @@ impl Editor {
                         }
                         self.doc = doc;
                         self.texture = None;
+                        drag.applied = value;
                         drag.changed = (initial - value).abs() > 1e-8;
                         self.message.clear();
                     }
@@ -1627,6 +1639,7 @@ impl Editor {
                         grab: pos,
                         last: pos,
                         value: grip.reading(m).0,
+                        applied: grip.reading(m).0,
                         changed: false,
                     });
                     return true;
@@ -2166,5 +2179,84 @@ fn spherical_follows_support_and_retyping_preserves_current_pose() -> Result<()>
     }
     m.info.ball.as_mut().unwrap().axes[1] = ball.axes[0];
     assert!(m.check_limits().is_err());
+    Ok(())
+}
+
+// Manual CPU timings, excluding window events and the texture upload.
+// Run in release mode with --ignored joint_frame_benchmark --nocapture.
+#[cfg(test)]
+#[test]
+#[ignore = "manual release timing"]
+fn joint_frame_benchmark() -> Result<()> {
+    let mut simple = Document::default();
+    for x in [0., 12.] {
+        let p = Profile {
+            tool: Tool::Rect,
+            points: vec![[x, 0.], [x + 10., 10.]],
+            depth: 10.,
+            model_id: simple.parts.len() as u64 + 1,
+            ..Default::default()
+        };
+        simple.parts.push(Rc::new(p.make()?));
+    }
+    for (name, d, moving, pivot) in [
+        ("boxes", simple, 1, [10., 5., 0.]),
+        ("robot", Editor::test_manipulator()?, 12, [22., -18., 400.]),
+    ] {
+        let w = Wizard {
+            members: vec![moving, 0],
+            kind: Some(Revolute),
+            pivot: Some(Ref {
+                p: pivot,
+                n: BASIS[2],
+            }),
+            ..Default::default()
+        };
+        let (mut joined, i, k) = d.add_placed(&w)?;
+        joined.sync_build(&d);
+        let mut times = Vec::with_capacity(13);
+        for j in 0..15 {
+            let start = std::time::Instant::now();
+            let posed = joined.with_joint_value(i, k, 3. * (j + 1) as f64)?;
+            let solve = start.elapsed().as_secs_f64() * 1000.;
+            let parts: Vec<_> = posed
+                .parts
+                .iter()
+                .enumerate()
+                .map(|(row, p)| (&p.mesh, row == i))
+                .collect();
+            let cam = Camera {
+                zoom: 1.14,
+                ..Default::default()
+            };
+            let (size, cam) = motion_frame(
+                Rect::from_min_size(Pos2::ZERO, vec2(1280., 720.)),
+                false,
+                cam,
+            );
+            std::hint::black_box(view::scene_finished(
+                &parts,
+                cam,
+                size,
+                None,
+                None,
+                None,
+                &[],
+            ));
+            let total = start.elapsed().as_secs_f64() * 1000.;
+            // Exclude the two warm-up frames.
+            if j > 1 {
+                times.push([solve, total - solve, total]);
+            }
+        }
+        let median = [0, 1, 2].map(|idx| {
+            times.sort_by(|a, b| a[idx].total_cmp(&b[idx]));
+            times[times.len() / 2][idx]
+        });
+        println!(
+            "BENCH {name} solve={:.3} raster={:.3} total={:.3} ms",
+            median[0], median[1], median[2]
+        );
+    }
     Ok(())
 }

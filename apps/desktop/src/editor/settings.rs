@@ -116,6 +116,7 @@ pub(super) fn measure(
             ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::NONE;
             let decimals = match unit {
                 "°" => 1,
+                "" if step < 1. => 2,
                 "" => 0,
                 _ => 2,
             };

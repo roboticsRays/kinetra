@@ -30,15 +30,19 @@ for key, group in [
         assert icon in icons, (action, icon)
         actual.append((group, name, shortcuts.get(action, "")))
 # Keep the original prototype inventory as a baseline for all other commands.
-retired = {("Создание", "Отверстие"), ("Создание", "Создать форму")}
+retired = {
+    ("Создание", "Отверстие"), ("Создание", "Создать форму"),
+    ("Создание", "Производная модель"), ("Вставка", "Вставить производную модель"),
+}
 assert len(reference) == 119
 reference = [row for row in reference if (row[0], row[2]) not in retired]
-assert len(actual) == len(reference) == 117
-assert not {"hole", "form"}.intersection(shortcuts)
+assert len(actual) == len(reference) == 115
+assert not {"hole", "form", "derive"}.intersection(shortcuts)
+assert "derive3" not in icons
 assert not any((group, name) in retired for group, name, _ in actual)
 strip = (src / "solid/strip.rs").read_text(encoding="utf-8").split("impl Editor")[0]
 pins = re.findall(r">?%[a-z_.]+", strip)
-assert not {"%hole", "%form"}.intersection(pins)
+assert not {"%hole", "%form", "%derive"}.intersection(pins)
 assert {"%extrude", "%revolve", "%auto"}.issubset(pins)
 classic = (src / "catalog.rs").read_text(encoding="utf-8")
 assert '$hole' not in classic
@@ -53,7 +57,7 @@ assert [(key, name) for key, _, name in pairs] == [
     ("revolute", "Вращательная пара"), ("prismatic", "Поступательная пара")
 ]
 assert all(icon in icons for _, icon, _ in pairs)
-print("Verified 117 visible reference entries and 2 native assembly commands including icons.")
+print(f"Verified {len(actual)} visible reference entries and 2 native assembly commands including icons.")
 
 release = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
 sample = (release or root / "examples") / "Манипулятор.sldrcad"

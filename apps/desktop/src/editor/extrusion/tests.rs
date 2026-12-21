@@ -66,7 +66,7 @@ fn planes_reverse_two_independent_sides_and_total_symmetric_width() -> Result<()
             let next = c.operation(&d)?;
             let p = &next.parts[0];
             near(p.volume, 100. * (b - a));
-            let (lo, hi) = p.body.bounds()?;
+            let (lo, hi) = p.body()?.bounds()?;
             near(lo[axis], if sign < 0. { -b } else { a });
             near(hi[axis], if sign < 0. { -a } else { b });
         }
@@ -104,7 +104,7 @@ fn preview_commit_cancel_edit_history_and_shared_source() -> Result<()> {
     edit.input.expressions = ["6 mm".into(), "1 mm".into()];
     e.change(edit.operation(&e.doc)?);
     near(e.doc.parts[0].volume, 600.);
-    near(e.doc.parts[0].body.bounds()?.0[2], 1.);
+    near(e.doc.parts[0].body()?.bounds()?.0[2], 1.);
     let mut next = reopen(&e.doc)?;
     next.sketches[0] = rect(1, 0., 5.);
     next.solve()?;
@@ -193,7 +193,7 @@ fn inclined_stop_cuts_the_brep_and_roundtrips() -> Result<()> {
     let next = c.operation(&d)?;
     let next = reopen(&next)?;
     near(next.parts[0].volume, 600.);
-    near(next.parts[0].body.bounds()?.1[2], 7.);
+    near(next.parts[0].body()?.bounds()?.1[2], 7.);
     Ok(())
 }
 
@@ -274,7 +274,7 @@ fn two_limits_and_invalid_or_lost_sources() -> Result<()> {
     c.face_pick(&d, 0, pick(-1.), 1)?;
     c.input.params.beyond = [2., -1.];
     let next = c.operation(&d)?;
-    let (a, b) = next.parts[1].body.bounds()?;
+    let (a, b) = next.parts[1].body()?.bounds()?;
     near(a[2], -4.);
     near(b[2], 7.);
     let mut invalid = next.clone();
@@ -378,7 +378,7 @@ fn drafted_circle_round_trip_and_step() -> Result<()> {
                 "{} vs {expected}",
                 part.volume
             );
-            assert!(solidarcad_step::step(&part.body)?.contains("CONICAL_SURFACE"));
+            assert!(solidarcad_step::step(part.body()?)?.contains("CONICAL_SURFACE"));
             let edit = Command::new(&restored, None, Some((0, None)))?;
             near(edit.input.params.taper, angle);
         }
@@ -951,14 +951,14 @@ fn multi_join_moves_as_one_solid_and_releases_at_current_pose() -> Result<()> {
     joined.solve()?;
     let joined = reopen(&joined)?;
     near(joined.parts[0].volume, 3096.);
-    near(joined.parts[0].body.bounds()?.0[0], 40.);
+    near(joined.parts[0].body()?.bounds()?.0[0], 40.);
     let mut edit = Command::new(&joined, None, Some((0, Some(0))))?;
     edit.refresh(&joined);
     assert_eq!(edit.targets, [0, 1, 2]);
     edit.input.set_included(&joined, 1, false);
     let next = reopen(&edit.operation(&joined)?)?;
     assert_eq!(next.finished_parts().count(), 2);
-    near(next.parts[1].body.bounds()?.0[0], 40.);
+    near(next.parts[1].body()?.bounds()?.0[0], 40.);
     near(next.parts[0].volume, 2256.);
     Ok(())
 }
@@ -987,7 +987,7 @@ fn revolution_angle_planes_component_and_reopen() -> Result<()> {
             assert_eq!(p.spec.component.group, "Ось");
             near(p.volume, 1000. * std::f64::consts::PI * a.abs() / 360.);
             if a.abs() == 90. {
-                let (lo, hi) = p.body.bounds()?;
+                let (lo, hi) = p.body()?.bounds()?;
                 near(hi[index], if a * sign > 0. { 10. } else { 0. });
                 near(lo[index], if a * sign < 0. { -10. } else { 0. });
             }

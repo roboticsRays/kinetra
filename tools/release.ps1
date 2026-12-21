@@ -74,6 +74,7 @@ try {
     Copy-Item examples/stack-pull.sldrcad,packaging/MultiCut.cmd $dest
     Copy-Item examples/stack-join.sldrcad,packaging/MultiJoin.cmd $dest
     Copy-Item examples/turn.sldrcad,packaging/Revolve.cmd $dest
+    Copy-Item examples/pipe-path.sldrcad,examples/pipe-result.sldrcad,docs/view3d-tools.md,packaging/Pipe.cmd $dest
     & "$dest/Kinetra.exe" --sketch "$dest/flange-sketch.sldrcad" sketch:1 view "$dest/flange-sketch.svg" | Out-Null
     if ($LASTEXITCODE -or !(Test-Path "$dest/flange-sketch.svg")) {throw 'Sketch example export failed'}
     Copy-Item examples/cylinder.sldrcad,docs/extrude-3d.md,packaging/Extrude.cmd $dest
@@ -106,8 +107,10 @@ try {
     Copy-Item assets/ui/Lucide-LICENSE.txt "$dest/licenses/"
     Copy-Item assets/eskd/OpenGost-LICENSE.txt "$dest/licenses/"
     Copy-Item packaging/ESKD.cmd,docs/eskd-editor.md,examples/eskd-manual.sldrcad,examples/eskd-styles.sldrcad $dest
-    Copy-Item packaging/ArduinoDrawing.cmd $dest
+    Copy-Item packaging/ArduinoDrawing.cmd,packaging/ArduinoWires.cmd $dest
     Copy-Item -LiteralPath examples/ArduinoDrawing -Destination $dest -Recurse
+    & "$dest/Kinetra.exe" --drawing "$dest/ArduinoDrawing/Wires.sldrcad" "$dest/ArduinoWires.pdf" | Out-Null
+    if ($LASTEXITCODE -or !(Select-String -LiteralPath "$dest/ArduinoWires.pdf" -SimpleMatch '/Count 2 ' -Quiet)) {throw 'Expected two manually routed Arduino sheets'}
     & "$dest/Kinetra.exe" --drawing "$dest/ArduinoDrawing/project.sldrproj" "$dest/ArduinoDrawing.pdf" | Out-Null
     if ($LASTEXITCODE -or !(Select-String -LiteralPath "$dest/ArduinoDrawing.pdf" -SimpleMatch '/Count 3 ' -Quiet)) {throw 'Expected assembly and two Arduino circuit sheets'}
     foreach ($sample in 'flange','eskd-manual','eskd-styles') {

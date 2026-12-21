@@ -55,6 +55,33 @@ pub(in crate::editor) fn tint(p: &Painter, r: Rect, loops: &[Vec<Pos2>], color: 
     }
 }
 impl Command {
+    // Use the camera at the time of the click, before opening the extrusion panel changes the fit.
+    fn profile_at(&self, projection: &view::Projection, pixel: [f32; 2], offset: f64) -> Option<usize> {
+        let b = self.source.book.as_ref()?;
+        let frame = self.frame;
+        let (eye, ray) = projection.ray(pixel);
+        let denom = dot(ray, frame[2]);
+        if denom.abs() < 1e-7 {
+            return None;
+        }
+        let t = (dot(minus(frame[3], eye), frame[2]) + offset) / denom;
+        let d = minus(std::array::from_fn(|i| eye[i] + ray[i] * t), frame[3]);
+        let [ox, oy] = b.placed([0., 0.]);
+        let [ux, uy] = b.placed([1., 0.]);
+        let [vx, vy] = b.placed([0., 1.]);
+        let x = dot(d, frame[0]) - ox;
+        let y = dot(d, frame[1]) - oy;
+        let q = cad_values::Vec2::new(
+            x * (ux - ox) + y * (uy - oy),
+            x * (vx - ox) + y * (vy - oy),
+        );
+        sketch::profile_at_point(&self.profiles, q)
+    }
+    pub(in crate::editor) fn select_at(&mut self, projection: &view::Projection, pixel: [f32; 2]) {
+        if let Some(i) = self.profile_at(projection, pixel, self.source.offset) {
+            self.toggle(i);
+        }
+    }
     pub(super) fn pick_surface(
         &mut self,
         doc: &Document,
@@ -143,10 +170,7 @@ impl Editor {
             let [x, y, _] = projection.point(world.map(|x| x as f32));
             r.min + vec2(x, y)
         };
-        let size = [
-            r.width().round().max(2.) as usize,
-            r.height().round().max(2.) as usize,
-        ];
+        let (size, cam) = preview_frame(ui, r, self.nav.fast, cam, self.nav.motion_until, cmd.dragging());
         if !indices.is_empty() {
             if cmd
                 .render
@@ -206,26 +230,8 @@ impl Editor {
         }
         let mut hover = None;
         if contours {
-            let b = cmd.source.book.as_ref().unwrap();
             if let Some(pos) = res.hover_pos() {
-                // Intersect the actual camera ray with the sketch plane (including
-                // perspective and the local frame of an attached sketch).
-                let (eye, ray) = projection.ray((pos - r.min).into());
-                let denom = dot(ray, frame[2]);
-                if denom.abs() > 1e-7 {
-                    let t = dot(minus(frame[3], eye), frame[2]) / denom;
-                    let d = minus(std::array::from_fn(|i| eye[i] + ray[i] * t), frame[3]);
-                    let [ox, oy] = b.placed([0., 0.]);
-                    let [ux, uy] = b.placed([1., 0.]);
-                    let [vx, vy] = b.placed([0., 1.]);
-                    let x = dot(d, frame[0]) - ox;
-                    let y = dot(d, frame[1]) - oy;
-                    let q = cad_values::Vec2::new(
-                        x * (ux - ox) + y * (uy - oy),
-                        x * (vx - ox) + y * (vy - oy),
-                    );
-                    hover = sketch::profile_at_point(&cmd.profiles, q);
-                }
+                hover = cmd.profile_at(&projection, (pos - r.min).into(), 0.);
             }
             if let Some(i) = hover {
                 ui.ctx().set_cursor_icon(CursorIcon::PointingHand);

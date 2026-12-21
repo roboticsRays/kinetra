@@ -16,7 +16,7 @@ const BANKS: [(&str, &str, f32, &str); 8] = [
     ("%config", "КОНФИГУРАЦИИ", 174., "%new_config %config %variants"),
     ("%construct", "ПОСТРОЕНИЯ", 157., "%plane.offset %plane.at_angle %axis.through_cylinder"),
     ("%inspect", "АНАЛИЗ", 119., "%measure %section"),
-    ("%insert", "ВСТАВКА", 144., "%derive %canvas %mesh"),
+    ("%insert", "ВСТАВКА", 144., "%canvas %mesh"),
     ("%select", "ВЫБОР", 96., "%components"),
 ];
 impl Editor {

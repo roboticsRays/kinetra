@@ -14,9 +14,9 @@ const BLOCK: u8 = H | V;
 
 #[derive(Clone, Copy)]
 pub(super) struct Terminal {
-    at: Pt,
+    pub(super) at: Pt,
     net: Option<usize>,
-    lead: u8,
+    pub(super) lead: u8,
 }
 impl Terminal {
     pub(super) fn new(at: Pt, net: Option<usize>, lead: u8) -> Self {
@@ -27,7 +27,7 @@ impl Terminal {
         }
     }
 }
-fn precise(v: f64) -> f64 {
+pub(super) fn precise(v: f64) -> f64 {
     (v * 10000.).round() / 10000.
 }
 struct Grid {
@@ -37,9 +37,10 @@ struct Grid {
     used: Vec<u8>,
     near: Vec<u8>,
 }
-fn axis(i: usize, limit: f64, pins: &[Terminal], boxes: &[Bounds]) -> Vec<f64> {
+fn axis(i: usize, limit: f64, pins: &[Terminal], boxes: &[Bounds], guides: &[Pt]) -> Vec<f64> {
     let lo = if i == 0 { 22.5 } else { 7.5 };
     let mut a = vec![lo, limit];
+    a.extend(guides.iter().map(|p| p[i]));
     for pin in pins {
         a.push(pin.at[i]);
     }
@@ -67,9 +68,12 @@ fn dimension(dir: u8) -> usize {
     usize::from(dir & V != 0)
 }
 impl Grid {
-    fn new(s: &Sheet, pins: &[Terminal], boxes: &[Bounds]) -> Self {
-        let x = axis(0, s.w - 7.5, pins, boxes);
-        let y = axis(1, s.h - 7.5, pins, boxes);
+    fn new(s: &Sheet, pins: &[Terminal], boxes: &[Bounds], guides: &[Pt]) -> Result<Self> {
+        let x = axis(0, s.w - 7.5, pins, boxes, guides);
+        let y = axis(1, s.h - 7.5, pins, boxes, guides);
+        if x.len().saturating_mul(y.len()) > 1_500_000 {
+            return Err("Упростите ручные маршруты на листе".into());
+        }
         let mut used = vec![0; x.len() * y.len()];
         for b in boxes {
             let from = x.partition_point(|v| *v <= b.lo[0]);
@@ -78,12 +82,12 @@ impl Grid {
                 used[row * x.len() + from..row * x.len() + to].fill(BLOCK);
             }
         }
-        Self {
+        Ok(Self {
             x,
             y,
             near: vec![0; used.len()],
             used,
-        }
+        })
     }
     // Penalise parallel runs closer than 2.5 mm. A perpendicular crossing
     // remains possible, and narrow passages remain available as a last resort.
@@ -126,7 +130,14 @@ impl Grid {
     }
     // A* keeps separate costs for horizontal and vertical arrival. This
     // lets the path prefer fewer corners, even over a slightly shorter run.
-    fn path(&self, start: usize, lead: u8, tree: &[u8], goal: Bounds) -> Option<Vec<usize>> {
+    fn path(
+        &self,
+        start: usize,
+        lead: u8,
+        tree: &[u8],
+        goal: Bounds,
+        via: Option<usize>,
+    ) -> Option<Vec<usize>> {
         let mut prev = vec![usize::MAX; self.used.len() * 2];
         let mut cost = vec![u32::MAX; prev.len()];
         let root = start * 2 + dimension(lead);
@@ -137,7 +148,7 @@ impl Grid {
                 continue;
             }
             let i = state / 2;
-            if tree[i] != 0 {
+            if via.map_or(tree[i] != 0, |v| v == i) {
                 let mut path = vec![];
                 let mut v = state;
                 while v != usize::MAX {
@@ -147,7 +158,7 @@ impl Grid {
                 return Some(path);
             }
             for (j, dir, _) in self.adjacent(i) {
-                if j == i {
+                if j == i || (via.is_some() && via != Some(j) && tree[j] != 0) {
                     continue;
                 }
                 let axis = dimension(dir);
@@ -182,24 +193,93 @@ impl Grid {
         }
         None
     }
-    fn wire(&mut self, s: &mut Sheet, net: &[(usize, u8)]) -> Result<()> {
+    // Route from the leaf through the requested bends, then join the
+    // existing tree. Reserve each leg so subsequent legs cannot retrace it.
+    fn guided(
+        &mut self,
+        start: usize,
+        lead: u8,
+        tree: &[u8],
+        goal: Bounds,
+        guides: &[usize],
+    ) -> Result<Vec<usize>> {
+        if guides.is_empty() {
+            return self
+                .path(start, lead, tree, goal, None)
+                .ok_or_else(|| "Нет прохода для линии. Передвиньте изгиб или элемент.".into());
+        }
+        let mut chain = vec![start];
+        let mut blocked = Vec::new();
+        let mut direction = lead;
+        for via in guides
+            .iter()
+            .rev()
+            .copied()
+            .map(Some)
+            .chain(std::iter::once(None))
+        {
+            let current = *chain.last().unwrap();
+            let target = if let Some(id) = via {
+                self.used[id] = 0;
+                Bounds::around(self.at(id), 0., 0.)
+            } else {
+                goal
+            };
+            let leg = self
+                .path(current, direction, tree, target, via)
+                .ok_or("Нет прохода для линии. Передвиньте изгиб или элемент.")?;
+            for &id in &leg[1..] {
+                blocked.push((id, self.used[id]));
+                self.used[id] = BLOCK;
+            }
+            if leg.len() > 1 {
+                direction = if self.at(leg[0])[0] == self.at(leg[1])[0] {
+                    V
+                } else {
+                    H
+                };
+            }
+            chain.extend(leg.into_iter().rev().skip(1));
+        }
+        for (i, prev) in blocked {
+            self.used[i] = prev;
+        }
+        chain.reverse();
+        Ok(chain)
+    }
+
+    fn wire(
+        &mut self,
+        s: &mut Sheet,
+        net: &[(usize, u8)],
+        branches: &[(String, Vec<usize>)],
+        wires: &mut Vec<Wire>,
+    ) -> Result<()> {
         let mut tree = vec![0u8; self.used.len()];
         let (root, dir) = net[0];
         let mut goal = Bounds::around(self.at(root), 0., 0.);
         self.used[root] = 0;
         tree[root] = dir;
-        for &(start, lead) in &net[1..] {
+        // A dragged branch can place its first guide on the trunk.
+        // Leave that cell available to earlier branches of the same net.
+        for (_, guides) in branches.iter().skip(1) {
+            if let Some(&j) = guides.first() {
+                self.used[j] = 0;
+            }
+        }
+        for (&(start, lead), (key, guides)) in net[1..].iter().zip(branches) {
+            if let Some(&j) = guides.first() {
+                self.used[j] = BLOCK;
+            }
             self.used[start] = 0;
-            let path = self
-                .path(start, lead, &tree, goal)
-                .ok_or("Нет прохода для линии. Раздвиньте элементы.")?;
+            let path = self.guided(start, lead, &tree, goal, guides)?;
             tree[start] = lead;
             let mut line = vec![self.at(path[0])];
             let mut last_dir = 0;
             for step in path.windows(2) {
                 let (i, j) = (step[0], step[1]);
                 let (_, dir, back) = self.adjacent(i).into_iter().find(|t| t.0 == j).unwrap();
-                if last_dir != 0 && last_dir != dir {
+                if last_dir != 0 && (last_dir != dir || guides.contains(&i)) {
                     line.push(self.at(i));
                 }
                 last_dir = dir;
@@ -211,6 +291,10 @@ impl Grid {
                 }
             }
             line.push(self.at(start));
+            wires.push(Wire {
+                key: key.clone(),
+                points: line.clone(),
+            });
             s.paths.push((0, line));
         }
         for (i, mask) in tree.into_iter().enumerate() {
@@ -238,9 +322,11 @@ pub(super) fn connect(
     s: &mut Sheet,
     pins: &[Terminal],
     obstacles: &[Bounds],
-    count: usize,
+    names: &[String],
     distributed: bool,
-) -> Result<()> {
+    routes: &BTreeMap<String, Vec<Pt>>,
+) -> Result<Vec<Wire>> {
+    let count = names.len();
     let mut degrees = vec![0; count];
     for n in pins.iter().filter_map(|p| p.net) {
         degrees[n] += 1;
@@ -277,9 +363,19 @@ pub(super) fn connect(
                 && degrees[n] > 1
             {
                 let [x, y] = p.at;
-                let dx = if p.lead == RIGHT { -1. } else { 1. };
-                s.line(0, x, y, x + dx * 13., y);
-                s.text(x + dx * 7., y - 2.5, 2.5, &(n + 1).to_string());
+                let (dx, dy) = match p.lead {
+                    RIGHT => (-1., 0.),
+                    LEFT => (1., 0.),
+                    UP => (0., 1.),
+                    _ => (0., -1.),
+                };
+                s.line(0, x, y, x + dx * 13., y + dy * 13.);
+                s.text(
+                    x + dx * 7. + dy.abs() * 2.5,
+                    y + dy * 7. - dx.abs() * 2.5,
+                    2.5,
+                    &(n + 1).to_string(),
+                );
             }
         }
         s.text(
@@ -288,9 +384,23 @@ pub(super) fn connect(
             3.5,
             "Одинаковые номера обозначают одну электрическую цепь.",
         );
-        return Ok(());
+        return Ok(vec![]);
     }
-    let mut grid = Grid::new(s, pins, &boxes);
+    let mut anchors = vec![];
+    let mut plans = vec![vec![]; count];
+    for (n, &degree) in degrees.iter().enumerate() {
+        for branch in 1..degree {
+            let key = format!("{}#{branch}", names[n]);
+            let points = routes.get(&key).map(Vec::as_slice).unwrap_or_default();
+            if points.len() > 128 || anchors.len() + points.len() > 1024 {
+                return Err("Слишком много изгибов".into());
+            }
+            let start = anchors.len();
+            anchors.extend(points.iter().map(|v| v.map(precise)));
+            plans[n].push((key, start..anchors.len()));
+        }
+    }
+    let mut grid = Grid::new(s, pins, &boxes, &anchors)?;
     let mut nets = vec![vec![]; count];
     for p in pins {
         if let Some(n) = p.net
@@ -304,10 +414,31 @@ pub(super) fn connect(
             nets[n].push((id, p.lead));
         }
     }
-    nets.retain(|v| v.len() > 1);
-    nets.sort_by_key(|v| v.len());
-    for net in nets {
-        grid.wire(s, &net)?;
+    let mut ids = vec![];
+    for &p in &anchors {
+        let id = grid.id(p).ok_or("Точка изгиба за пределами листа")?;
+        if grid.used[id] != 0 {
+            return Err(
+                "Точка изгиба занята. Отодвиньте её от вывода, надписи или корпуса.".into(),
+            );
+        }
+        grid.used[id] = BLOCK;
+        ids.push(id);
     }
-    Ok(())
+    let mut order: Vec<_> = (0..count).filter(|&n| nets[n].len() > 1).collect();
+    order.sort_by_key(|&n| {
+        (
+            plans[n].iter().all(|(_, range)| range.is_empty()),
+            nets[n].len(),
+        )
+    });
+    let mut wires = vec![];
+    for n in order {
+        let branches: Vec<_> = plans[n]
+            .iter()
+            .map(|(key, r)| (key.clone(), ids[r.clone()].to_vec()))
+            .collect();
+        grid.wire(s, &nets[n], &branches, &mut wires)?;
+    }
+    Ok(wires)
 }

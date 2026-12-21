@@ -176,9 +176,14 @@ fn folder() -> PathBuf {
 }
 #[cfg(not(feature = "manual-audit"))]
 fn folder() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA")
+    #[cfg(target_os = "linux")]
+    let base = std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
+        .filter(|path| path.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")));
+    #[cfg(not(target_os = "linux"))]
+    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    base.unwrap_or_else(std::env::temp_dir)
         .join("Kinetra")
         .join("Drafts")
 }

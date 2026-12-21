@@ -92,7 +92,7 @@ impl Projections {
                 .all(|(a, b)| a.as_ptr() == Rc::as_ptr(b))
         {
             self.views =
-                solidarcad_step::views(&parts.iter().map(|p| &p.body).collect::<Vec<_>>())?;
+                solidarcad_step::views(&parts.iter().map(|p| p.body()).collect::<Result<Vec<_>>>()?)?;
             self.parts = parts.into_iter().map(Rc::downgrade).collect();
         }
         Ok(self.views.clone())

@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Кинетра
+GenericName=CAD
+GenericName[ru]=Система автоматизированного проектирования
+Comment=3D modelling, technical drawings and Arduino projects
+Comment[ru]=3D-моделирование, чертежи ЕСКД и проекты Arduino
+TryExec=kinetra
+Exec=kinetra %f
+Icon=kinetra
+Terminal=false
+Categories=Graphics;Engineering;
+Keywords=CAD;3D;Arduino;
+Keywords[ru]=САПР;3D;ЕСКД;Чертёж;Arduino;
+MimeType=application/x-kinetra-cad;application/x-kinetra-project;

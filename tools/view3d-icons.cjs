@@ -46,7 +46,6 @@ const tool={
     path('M2 6q9 6 13 4-4 7-2 12-4-4-11-3Q5 12 2 6Z',face)+
     path('M15 10l6-4q-3 6 1 12l-9 4q-2-5 2-12Z',side)+
     line('M4 13q7-1 9 3l7-4M7 20q4-7 1-11l7-7',edge,1),
- derive3:place(stock,6,6,.79)+place(solid,.2,.3,.5)+line('M13 3h7v4',blue,1.6)+fill('M17 6h6l-3 4Z',blue),
  auto3:path('M4 17 8 6q1-3 4-2l8 9q2 3-2 5l-11 3q-4 1-3-4ZM9 15l6-1-4-5Z',face)+
     dot(5,18,3,ice,ink)+dot(10,5,3,ice,ink)+dot(18.6,15,3,ice,ink)+spark(19.2,4.7,4.3),
  sweep:path('M2 18V12C2 4 10 1 19 3v9c-6-2-8-1-8 6Z',face)+

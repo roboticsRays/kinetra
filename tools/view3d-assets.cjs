@@ -12,13 +12,13 @@ const html = original.replace(/<symbol id="i-([^"]+)"[^>]*>.*?<\/symbol>\n?/gs,
  .replace('</defs></svg>',()=>custom+'\n</defs></svg>')
 const symbols = new Map([...html.matchAll(/<symbol id="i-([^"]+)"[^>]*>(.*?)<\/symbol>/gs)].map(m=>[m[1],m[2]]))
 const keys = {
- create:'sketch derive auto extrude revolve sweep loft rib web emboss thread box cylinder sphere torus coil pipe bounding_solid >patterns mirror thicken boundary_fill base >pcb origin',
+ create:'sketch auto extrude revolve sweep loft rib web emboss thread box cylinder sphere torus coil pipe bounding_solid >patterns mirror thicken boundary_fill base >pcb origin',
  modify:'press_pull fillet chamfer shell draft scale combine offset_face replace_face split_face split_body silhouette move align delete exclude arrange >simple >volume material paint library params rebuild bom',
  assemble:'insert new copy relations mate_align mate_angle mate_center mate_tangent joint inplace origin rigid drive link study contacts contact_all',
  config:'new_config config variants',
  construct:'ucs plane.offset plane.at_angle plane.tangent plane.midplane plane.perpendicular plane.two_edges plane.three_points plane.along_path axis.through_cylinder axis.normal_to_face axis.two_planes axis.two_points axis.edge point.vertex point.two_edges point.three_planes point.center point.edge_plane point.along_path',
  inspect:'measure section interference center_of_mass curvature_comb curvature_map inspect_draft environment_map isocurve zebra accessibility minimum_radius hole_stacks navigator colors facegroups history eco',
- insert:'decal canvas svg dxf mesh insert fastener copy derive mcmaster maker traceparts',
+ insert:'decal canvas svg dxf mesh insert fastener copy mcmaster maker traceparts',
  select:'components faces edges clear',
  patterns:'array radial pattern.path', pcb:'pcb board', simple:'simplify bounding_solid',volume:'cell_grid meshbody',
  look:'top front right iso home',filter:'all visible hidden'
@@ -27,7 +27,8 @@ const quote=JSON.stringify, icons=new Set(), hints={}, tables={}
 for(const [group,names] of Object.entries(keys)){
  const text=html.slice(html.lastIndexOf('\n'+group+':[')+group.length+2).split(']]')[0]+']]'
  const entries=JSON.parse(text.replaceAll("'",'"')), commands=names.split(' ')
- tables[group]=entries.map(r=>{
+ // Older prototypes still include this retired tool in two menus.
+ tables[group]=entries.filter(r=>r[0]!=='derive3').map(r=>{
   if(!r)return ['-','','']
   const [icon,label,hint]=r, id=commands.shift()
   if(!id || !symbols.has(icon)) throw Error('missing command or drawing for '+group+' '+icon)

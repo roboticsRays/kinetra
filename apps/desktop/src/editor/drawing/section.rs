@@ -131,11 +131,11 @@ impl Sheet {
                             a >= level - 1e-7
                         })
                 {
-                    behind.push(&p.body);
+                    behind.push(p.body()?);
                 }
                 continue;
             }
-            let regions = solidarcad_step::section(&p.body, v, level)
+            let regions = solidarcad_step::section(p.body()?, v, level)
                 .map_err(|e| format!("{} · сечение: {e}", d.name(i)))?;
             if !regions.is_empty() {
                 bodies += 1;
@@ -164,7 +164,7 @@ impl Sheet {
                 } else {
                     lo[axis] = level
                 }
-                if let Some(part) = solidarcad_step::clip(&p.body, lo, hi)
+                if let Some(part) = solidarcad_step::clip(p.body()?, lo, hi)
                     .map_err(|e| format!("{} · отсечение: {e}", d.name(i)))?
                 {
                     clipped.push(part)

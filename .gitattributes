@@ -1,5 +1,7 @@
 * text=auto
 *.sh text eol=lf
+*.desktop text eol=lf
+packaging/redos/*.xml text eol=lf
 *.cmd text eol=crlf
 *.png binary
 *.webp binary

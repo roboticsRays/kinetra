@@ -67,7 +67,7 @@ impl Command {
         let mut contacts = vec![];
         for (i, part) in stock.finished_parts() {
             if part
-                .world_box
+                .world_box()
                 .is_some_and(|(a, b)| (0..3).any(|k| a[k] > hi[k] + 1e-7 || b[k] < lo[k] - 1e-7))
             {
                 continue;
@@ -301,12 +301,12 @@ impl Command {
 }
 
 fn penetrates(part: &Part, tool: &solidarcad_step::Body) -> Result<bool> {
-    match part.body.interiors_disjoint(tool)? {
+    match part.body()?.interiors_disjoint(tool)? {
         Some(disjoint) => Ok(!disjoint),
-        None => Ok(solidarcad_step::overlap(&part.body, tool)? > 1e-8),
+        None => Ok(solidarcad_step::overlap(part.body()?, tool)? > 1e-8),
     }
 }
 
 fn joins_face(part: &Part, tool: &solidarcad_step::Body) -> Result<bool> {
-    Ok(solidarcad_step::combine(part.body.copy()?, tool.copy()?, XY, false).is_ok())
+    Ok(solidarcad_step::combine(part.body()?.copy()?, tool.copy()?, XY, false).is_ok())
 }

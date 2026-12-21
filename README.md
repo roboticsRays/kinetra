@@ -1,6 +1,13 @@
 # Кинетра
 
-[Установщик Windows x64](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.7/Kinetra-Setup-0.8.0-preview.7-win64.exe) · [Запустить «Кинетру»](Kinetra.cmd) · [Локальная сборка ZIP](output/Kinetra-0.8.0-preview.7-win64-desktop.zip) · [Посмотреть интерфейс](output/Kinetra-UI/Кинетра.html)
+**0.8.0-preview.8** · [Сайт](https://kinetra3d.ru/) · [Описание выпуска и контрольные суммы](https://github.com/roboticsRays/kinetra/releases/tag/v0.8.0-preview.8)
+
+- **Windows x64** · [Скачать EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.8/Kinetra-Setup-0.8.0-preview.8-win64.exe) · [Установка и обновление](docs/windows-release.md)
+- **РЕД ОС 7.3 «Муром» x86-64** · [Скачать RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.8/kinetra-0.8.0-0.preview.8.1.redos7_3.x86_64.rpm) · [SHA-256](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.8/kinetra-0.8.0-0.preview.8.1.redos7_3.x86_64.rpm.sha256) · [Установка и запуск](docs/redos.md) · [Сборка RPM](packaging/README.md)
+
+[Инструменты 3D-вида](docs/view3d-tools.md) · [Эскиз для трубы](examples/pipe-path.sldrcad) · [Готовая труба](examples/pipe-result.sldrcad) · [Схема Arduino с ручной разводкой](examples/ArduinoDrawing/Wires.sldrcad)
+
+Этот справочник содержит ссылки на локальные результаты сборки. После сборки в Windows можно [запустить «Кинетру»](Kinetra.cmd), [открыть ZIP](output/Kinetra-0.8.0-preview.8-win64-desktop.zip) или [посмотреть интерфейс](output/Kinetra-UI/Кинетра.html).
 
 ![Кинетра](assets/ui/kinetra-logo.png)
 
@@ -8,11 +15,15 @@
 
 ## ЕСКД · Чертежи с размерами
 
-[Открыть фланец в ЕСКД](Кинетра-ESKD.cmd) · [Сборка для Windows x64](output/Kinetra-0.8.0-preview.7-win64-desktop.zip) · [Инструкция](docs/eskd-editor.md) · [Пример чертежа](output/pdf/ESKD-flange.pdf) · [Ручные размеры](examples/eskd-manual.sldrcad) · [Образцы линий](examples/eskd-styles.sldrcad)
+[Открыть фланец в ЕСКД](Кинетра-ESKD.cmd) · [Сборка для Windows x64](output/Kinetra-0.8.0-preview.8-win64-desktop.zip) · [Инструкция](docs/eskd-editor.md) · [Пример чертежа](output/pdf/ESKD-flange.pdf) · [Ручные размеры](examples/eskd-manual.sldrcad) · [Образцы линий](examples/eskd-styles.sldrcad)
 
 «Автосборка» размещает три связанных вида и размеры. В режиме «Выбор» перетащите вид или размерное число. Для своего размера укажите две точки и место размерной линии. На листе доступны девять типов линий и шрифты OpenGost А и Б.
 
 ### Принципиальные схемы Arduino в ЕСКД
+
+[Открыть пример с изгибами](Кинетра-Провода.cmd) · [Пример в редакторе схем](examples/ArduinoDrawing/Wires.sldrcad) · [Два листа в PDF](output/pdf/ESKD-Arduino-wires.pdf) · [Как править соединения](docs/eskd-editor.md#линии-соединений)
+
+Выделите элемент и нажмите **R** или **Shift+R** для поворота на 90°. Тяните прямой участок поперёк линии. Двойной щелчок ставит точку изгиба, которую можно перемещать мышью или убрать клавишей **Delete**. Режим **Соединения** позволяет захватывать провода рядом с корпусами и подписями. Нажмите **Ctrl+S**, чтобы сохранить правки листов.
 
 [Открыть листы для расстановки](Кинетра-Э3.cmd) · [Ручная расстановка в PDF](output/pdf/ESKD-Arduino-layout.pdf) · [Чертёж и две схемы в PDF](output/pdf/ESKD-Arduino-assembly.pdf) · [Все 18 схем из примеров](output/pdf/ESKD-Arduino-modules.pdf)
 
@@ -24,9 +35,11 @@
 
 [Лента инструментов](output/Kinetra-desktop/00-3D-100.png) · [Меню «Создание»](output/Kinetra-desktop/01-create-100.png) · [Меню «Изменение»](output/Kinetra-desktop/02-modify-100.png) · [135 значков в SVG](output/SolidarCAD-3D-icons.zip)
 
-[Вращение](output/Kinetra-0.8.0-preview.7-win64-desktop/Revolve.cmd) · [Объединение тел выдавливанием](output/Kinetra-0.8.0-preview.7-win64-desktop/MultiJoin.cmd) · [Вырез в нескольких телах](output/Kinetra-0.8.0-preview.7-win64-desktop/MultiCut.cmd) · [Выдавливание на плите](output/Kinetra-0.8.0-preview.7-win64-desktop/AutoExtrude.cmd) · [Поворотный стол](output/Kinetra-0.8.0-preview.7-win64-desktop/Planar.cmd) · [Шаровая опора](output/Kinetra-0.8.0-preview.7-win64-desktop/Spherical.cmd) · [Винт с рычагом](output/Kinetra-0.8.0-preview.7-win64-desktop/Screw.cmd) · [Вал во втулке](output/Kinetra-0.8.0-preview.7-win64-desktop/Cylinder.cmd) · [Каретка с ограничением хода](output/Kinetra-0.8.0-preview.7-win64-desktop/LimitedSlide.cmd) · [Пластина с ограничением угла](output/Kinetra-0.8.0-preview.7-win64-desktop/LimitedRotation.cmd) · [Открыть «Манипулятор»](Кинетра-3D.cmd) · [Сборка для Windows x64](output/Kinetra-0.8.0-preview.7-win64-desktop.zip) · [Галерея интерфейса](output/ui-r71/index.html)
+[Вращение](output/Kinetra-0.8.0-preview.8-win64-desktop/Revolve.cmd) · [Объединение тел выдавливанием](output/Kinetra-0.8.0-preview.8-win64-desktop/MultiJoin.cmd) · [Вырез в нескольких телах](output/Kinetra-0.8.0-preview.8-win64-desktop/MultiCut.cmd) · [Выдавливание на плите](output/Kinetra-0.8.0-preview.8-win64-desktop/AutoExtrude.cmd) · [Поворотный стол](output/Kinetra-0.8.0-preview.8-win64-desktop/Planar.cmd) · [Шаровая опора](output/Kinetra-0.8.0-preview.8-win64-desktop/Spherical.cmd) · [Винт с рычагом](output/Kinetra-0.8.0-preview.8-win64-desktop/Screw.cmd) · [Вал во втулке](output/Kinetra-0.8.0-preview.8-win64-desktop/Cylinder.cmd) · [Каретка с ограничением хода](output/Kinetra-0.8.0-preview.8-win64-desktop/LimitedSlide.cmd) · [Пластина с ограничением угла](output/Kinetra-0.8.0-preview.8-win64-desktop/LimitedRotation.cmd) · [Открыть «Манипулятор»](Кинетра-3D.cmd) · [Сборка для Windows x64](output/Kinetra-0.8.0-preview.8-win64-desktop.zip) · [Галерея интерфейса](output/ui-r71/index.html)
 
 Для отверстия начертите окружность на грани и выберите **Выдавливание → Вырезать**. Возвращение команды «Создать форму» отложено и отмечено в [рабочем плане](docs/rust-plan.md).
+
+**Труба**. Откройте [пример с ломаной](Кинетра-Труба.cmd) или завершите эскиз и выберите **Создание → Труба**. Щёлкните по кривой. Флажок «Выбирать цепочку» продолжает путь до развилки. Снимите его для одного участка. Ctrl + щелчок добавляет или убирает кривую. Доля пути 1 означает весь путь, 0,5 — половину. Выберите профиль и наружный размер. Для полой трубы задайте толщину стенки или размер отверстия. Проверьте форму в 3D-виде и нажмите «Применить». [Готовая труба Ø30 со стенкой 7,5 мм](examples/pipe-result.sldrcad)
 
 **Вращение**. В примере **Revolve.cmd** выберите контур втулки и вертикальную линию слева от него. Тяните стрелку по дуге или введите угол. При повороте на 270° видно ступенчатое отверстие. Для целой детали задайте 360°. Осью может быть прямое ребро эскиза, тела или компонента, а также вспомогательная ось в плоскости эскиза. [Посмотреть на экране](output/ui-r71/75-revolve-angle-100.png)
 
@@ -51,13 +64,13 @@
 
 В дереве двойной щелчок по названию открывает переименование, глаз управляет видимостью, а правая кнопка открывает меню объекта.
 
-Откройте [пример с рычагом и ползуном](output/Kinetra-0.8.0-preview.7-win64-desktop/Pairs.cmd), выберите подвижную деталь и задайте приращение в «Приводе соединений». [Как создать пару и задать движение](docs/view3d-r57.md) · [Команды и ограничения R56](docs/view3d-r56.md)
+Откройте [пример с рычагом и ползуном](output/Kinetra-0.8.0-preview.8-win64-desktop/Pairs.cmd), выберите подвижную деталь и задайте приращение в «Приводе соединений». [Как создать пару и задать движение](docs/view3d-r57.md) · [Команды и ограничения R56](docs/view3d-r56.md)
 
 На вкладке «Тела» нажмите название группы под значками, чтобы увидеть все команды. На примере из 16 компонентов можно проверить смещение грани, оболочку и построение плоскости под углом. Для прежней раскладки выберите «Вид → Расширенный интерфейс».
 
 ## Проекты с деталями, сборкой и Arduino
 
-[Запустить Arduino](Кинетра-Uno.cmd) · [Сборка Uno и Nano для Windows x64](output/Kinetra-0.8.0-preview.7-win64-desktop.zip) · [Собрать схему с нуля](docs/arduino-uno.md) · [Скетч Blink](examples/Blink/Blink.ino) · [Схема](examples/Blink/Blink.sldrcircuit)
+[Запустить Arduino](Кинетра-Uno.cmd) · [Сборка Uno и Nano для Windows x64](output/Kinetra-0.8.0-preview.8-win64-desktop.zip) · [Собрать схему с нуля](docs/arduino-uno.md) · [Скетч Blink](examples/Blink/Blink.ino) · [Схема](examples/Blink/Blink.sldrcircuit)
 
 Во вкладке [Примеры](docs/arduino-examples.png) собраны восемнадцать схем со скетчами для света, аналоговых сигналов и моторов. Нажмите на карточку, чтобы открыть редактируемую копию, или на треугольник, чтобы сразу запустить симуляцию. [Что проверить в каждом примере](docs/arduino-uno.md#вкладка-примеры)
 
@@ -157,7 +170,7 @@
 
 Запустите программу и нажмите «Узел с ограничениями». В проекте семь тел и самостоятельный эскиз. «История» позволяет сохранить версию, «Компоненты» открывает размещение и выгрузку STEP с таблицей CSV.
 
-Для воспроизведения сборки Windows в PowerShell 7 из корня проекта выполните `./tools/p0-setup.ps1` один раз, затем `./tools/release.ps1`. При повторном выпуске скрипт создаёт папку с отметкой времени. В Linux с Rust 1.95, компилятором C, pkg-config, curl и tar используйте `bash tools/release-linux.sh`. Этот сценарий пока не проверен на Ubuntu и РЕД ОС.
+Для воспроизведения сборки Windows в PowerShell 7 из корня проекта выполните `./tools/p0-setup.ps1` один раз, затем `./tools/release.ps1`. При повторном выпуске скрипт создаёт папку с отметкой времени. В Linux с Rust 1.95, компилятором C, pkg-config, curl и tar используйте `bash tools/release-linux.sh`. Для сборки RPM см. [руководство по РЕД ОС](packaging/README.md).
 
 ## Обработка рёбер, зеркало и массивы
 

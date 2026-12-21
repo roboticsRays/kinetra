@@ -1008,7 +1008,7 @@ impl Editor {
             spec.component.mates.push(pending);
         }
         let mut d = self.doc.clone();
-        d.parts[i] = Rc::new(spec.make()?);
+        d.parts[i] = Rc::new(self.doc.parts[i].with_joint_spec(spec)?);
         d.selected = Some(i);
         d.solve()?;
         Ok(d)

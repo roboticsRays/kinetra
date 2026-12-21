@@ -1438,6 +1438,8 @@ fn extrusion_grip_updates_body_and_undo() {
     }
 }
 
+mod operations_bench;
+
 #[test]
 fn automatic_extrusion_crosses_sketch_without_releasing_arrow() -> Result<()> {
     let size = [1800, 1080];
@@ -1558,7 +1560,7 @@ fn automatic_extrusion_offset_and_explicit_component() -> Result<()> {
     assert_eq!(w.editor.doc.parts.len(), 2);
     let part = &w.editor.doc.parts[1];
     assert!(part.spec.component.group.is_empty());
-    assert!((part.body.bounds()?.0[2] - 16.).abs() < 1e-6);
+    assert!((part.body()?.bounds()?.0[2] - 16.).abs() < 1e-6);
     Ok(())
 }
 
@@ -1692,6 +1694,12 @@ fn inspector_reference() {
         w.click(w.visible(&optics, "Отмена"));
         assert!(w.editor.nav.optics.is_none());
         assert!(w.editor.model_tool.is_some());
+        w.frame(vec![]);
+        w.click(apply);
+        assert!(w.editor.model_tool.is_some(), "Для цилиндра ещё не выбрана опора");
+        assert_eq!(w.editor.doc.parts.len(), 1);
+        let numeric = w.frame(vec![]);
+        w.click(w.visible(&numeric, "Задать координатами"));
         w.frame(vec![]);
         w.click(apply);
         assert!(w.editor.model_tool.is_none(), "{}", w.editor.message);
@@ -2130,6 +2138,52 @@ fn assembly_pair_commands_open_the_corresponding_parameters() -> Result<()> {
 }
 
 #[test]
+fn pipe_selects_sketch_element_and_previews_chain() -> Result<()> {
+    let size = [1440, 900];
+    let mut w = Workbench::new(1, 100, size);
+    w.capture = std::env::var_os("SKETCH_INPUT_CAPTURE").map(|_| Atlas::default());
+    w.editor.draft = None;
+    w.editor.open_pipe(&home::sample_path("pipe-path.sldrcad"));
+    for _ in 0..3 { w.frame(vec![]); }
+    let rect = w.editor.nav.scene_frame.unwrap().0;
+    let mut cam = w.editor.camera;
+    cam.zoom *= 1.32;
+    let proj = crate::view::Projection::new(cam, rect.size().into(), [-100., -80., 0.], [100., 75., 0.]);
+    let [x,y,_] = proj.point([0.,75.,0.]);
+    w.click(rect.min + vec2(x,y));
+    let out = w.frame(vec![]);
+    w.visible(&out, "Кривых в пути — 6");
+    w.visible(&out, "Ø отверстия");
+    w.visible(&out, "Новое тело");
+    w.visible(&out, "Предпросмотр");
+    assert!(w.editor.doc.parts.is_empty());
+    w.save_frame("pipe-chain",100,size);
+    w.click(w.visible(&out,"Выбирать цепочку"));
+    let out=w.frame(vec![]);
+    w.visible(&out, "Кривых в пути — 1");
+    w.click(w.visible(&out,"15,00"));
+    w.key(Key::A,true);
+    w.frame(vec![Event::Text("10".into())]);
+    w.key(Key::Tab,false);
+    let out=w.frame(vec![]);
+    w.visible(&out,"10,00");
+    w.save_frame("pipe-single",100,size);
+    w.click(w.visible(&out,"Круг"));
+    let out=w.frame(vec![]);
+    w.click(w.visible(&out,"Квадрат"));
+    let out=w.frame(vec![]);
+    w.visible(&out,"Сторона");
+    w.click(w.visible(&out,"Полая труба"));
+    let out=w.frame(vec![]);
+    w.click(w.visible(&out,"Применить"));
+    assert_eq!(w.editor.doc.parts.len(),1);
+    assert!((w.editor.doc.parts[0].volume - 90000.).abs() < 0.01);
+    w.editor.travel(false);
+    assert!(w.editor.doc.parts.is_empty());
+    Ok(())
+}
+
+#[test]
 fn solid_native_reference() -> Result<()> {
     let size=[1800,1080];let mut w=Workbench::new(1,100,size);
     w.editor.load_manipulator()?;
@@ -2144,9 +2198,13 @@ fn solid_native_reference() -> Result<()> {
         if name=="01-create" {
             w.visible(&menu,"Автоматическое моделирование");
             w.visible(&menu,"Выдавливание");
-            assert!(!menu.shapes.iter().any(|s| matches!(&s.shape, Shape::Text(t)
-                if matches!(t.galley.text(),"Отверстие"|"Создать форму"))));
+        } else if name=="06-insert" {
+            w.visible(&menu,"Вставить компонент");
+            w.visible(&menu,"Вставить сетку");
         }
+        assert!(!menu.shapes.iter().any(|s| matches!(&s.shape, Shape::Text(t)
+            if matches!(t.galley.text(), "Отверстие" | "Создать форму"
+                | "Производная модель" | "Вставить производную модель"))));
         w.save_frame(name,100,size);w.key(Key::Escape,false);
     }
     let scene=w.editor.nav.scene_frame.unwrap().0;
@@ -2206,6 +2264,56 @@ fn solid_native_reference() -> Result<()> {
 }
 
 #[test]
+fn press_pull_selects_clicked_sketch_region() {
+    let mut w=Workbench::new(3,100,[1680,1000]);
+    w.editor.cylinder_example(0);
+    w.editor.cancel_model_tool();
+    w.editor.solid_action("press_pull");
+    for _ in 0..3{w.frame(vec![]);}
+    let r=w.editor.nav.scene_frame.unwrap().0;
+    w.click(r.center());
+    w.frame(vec![]);
+    let pull=w.editor.pull.as_ref().expect("Выдавливание по щелчку в окружности");
+    assert_eq!(pull.status(false),"Профили · 1");
+    assert!(w.editor.doc.parts.is_empty());
+}
+
+#[test]
+fn solid_on_canvas_placement_and_press_pull_dispatch()->Result<()>{
+    let mut w=Workbench::new(3,100,[1800,1080]);
+    w.editor.draft=None;
+    w.editor.doc=Document::default();
+    for _ in 0..2 { w.frame(vec![]); }
+    w.editor.solid_action("box");
+    w.frame(vec![]);
+    let out=w.frame(vec![]);
+    let plane=out.shapes.iter().find_map(|s|match &s.shape{
+        Shape::Text(t) if t.pos.y>190. && t.galley.text()==PLANES[0]=>Some(t.pos+t.galley.size()*0.5),
+        _=>None,
+    }).expect("Плоскость основания");
+    w.click(plane);
+    let r=w.editor.nav.scene_frame.unwrap().0;
+    w.click(r.center()-vec2(130.,20.));
+    w.click(r.center()+vec2(125.,40.));
+    for _ in 0..3{w.frame(vec![]);}
+    assert!(w.editor.doc.parts.is_empty());
+    let out=w.frame(vec![]); w.click(w.visible(&out,"Применить"));
+    assert_eq!(w.editor.doc.parts.len(),1,"{}",w.editor.message);
+    for _ in 0..2{w.frame(vec![]);}
+    w.editor.solid_action("press_pull");
+    let _=w.frame(vec![]);
+    let r=w.editor.nav.scene_frame.unwrap().0;
+    w.click(r.center());
+    w.frame(vec![]);
+    assert!(w.editor.model_tool.is_none());
+    let out=w.frame(vec![]);
+    w.visible(&out,"Смещение грани");
+    w.click(w.visible(&out,"Отмена"));
+    assert_eq!(w.editor.doc.parts.len(),1);
+    Ok(())
+}
+
+#[test]
 fn placed_joint_from_two_components_to_flag_drag() -> Result<()> {
     let size = [1800,1080];
     let mut w=Workbench::new(1,100,size);
@@ -2240,11 +2348,15 @@ fn placed_joint_from_two_components_to_flag_drag() -> Result<()> {
     let (a,b)=w.editor.test_joint_handle(r).unwrap();
     let button=|pos,pressed|Event::PointerButton{pos,button:PointerButton::Primary,pressed,modifiers:Default::default()};
     w.frame(vec![Event::PointerMoved(a)]);
+    let still_size = w.editor.texture.as_ref().unwrap().1;
     w.frame(vec![button(a,true)]);
     w.frame(vec![Event::PointerMoved(b)]);
+    let moving_size = w.editor.texture.as_ref().unwrap().1;
+    assert!(moving_size[0] < still_size[0] && moving_size[1] < still_size[1]);
     w.save_frame("17-drag",100,size);
     w.frame(vec![button(b,false)]);
     w.frame(vec![]);
+    assert_eq!(w.editor.texture.as_ref().unwrap().1, still_size);
     let rotated=w.editor.doc.parts[1].spec.component.pose;
     assert!(rotated!=initial,"{}",w.editor.message);
     assert!(rotated.frame()[0][0].abs()<1e-4);

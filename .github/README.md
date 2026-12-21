@@ -1,10 +1,38 @@
 # <img src="../assets/ui/kinetra-icon.png" width="40" alt="" align="absmiddle"> Кинетра
 
-Настольная САПР на Rust для параметрического моделирования, выпуска чертежей по ЕСКД и моделирования схем Arduino. Текущая версия — **0.8.0-preview.7**.
+Настольная САПР для Windows и РЕД ОС. В «Кинетре» можно построить деталь по эскизу, проверить движение сборки, оформить чертёж по ЕСКД и запустить схему Arduino в симуляторе.
 
-[Скачать установщик Windows x64](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.7/Kinetra-Setup-0.8.0-preview.7-win64.exe) · [Все выпуски и SHA-256](https://github.com/roboticsRays/kinetra/releases)
+[Сайт Кинетры](https://kinetra3d.ru/) · [Что нового в 0.8.0-preview.8](https://github.com/roboticsRays/kinetra/releases/tag/v0.8.0-preview.8) · [Все выпуски](https://github.com/roboticsRays/kinetra/releases)
 
-Запустите установщик и выберите папку. Для обновления откройте **Справка → Проверить обновления**. Загрузите предложенную версию, сохраните проект, нажмите **Запустить установщик** и закройте Кинетру. Выберите ту же папку, чтобы обновить программу. Если работали с переносной сборкой, после установки пользуйтесь новым ярлыком в меню «Пуск».
+## Скачать Кинетру 0.8.0-preview.8
+
+| Система | Установщик | Контрольная сумма |
+| --- | --- | --- |
+| Windows x64 | [Скачать EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.8/Kinetra-Setup-0.8.0-preview.8-win64.exe) | [SHA-256 для EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.8/Kinetra-Setup-0.8.0-preview.8-win64.exe.sha256) |
+| РЕД ОС 7.3 «Муром» x86-64 | [Скачать RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.8/kinetra-0.8.0-0.preview.8.1.redos7_3.x86_64.rpm) | [SHA-256 для RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.8/kinetra-0.8.0-0.preview.8.1.redos7_3.x86_64.rpm.sha256) |
+
+Обе сборки предварительные, без цифровой подписи. Перед обновлением сохраните копии важных проектов.
+
+### Windows x64
+
+Закройте «Кинетру», запустите EXE и выберите папку установки. Для обновления укажите прежнюю папку. Откройте программу через ярлык в меню «Пуск». Следующие выпуски можно загрузить через **Справка → Проверить обновления**. [Подробнее об установке и обновлении](../docs/windows-release.md).
+
+### РЕД ОС 7.3 «Муром»
+
+Сохраните RPM и его файл `.sha256` в отдельную пустую папку. Откройте в ней терминал и проверьте пакет.
+
+```bash
+sha256sum -c kinetra-*.rpm.sha256
+```
+
+Если проверка прошла успешно, установите пакет через DNF и запустите программу от обычного пользователя.
+
+```bash
+sudo dnf install ./kinetra-*.rpm
+kinetra
+```
+
+Для графического интерфейса нужен сеанс X11 или Wayland. [Установка без сети, примеры и удаление](../docs/redos.md).
 
 ![Манипулятор в редакторе 3D-сборок](../output/Kinetra-desktop/00-3D-100.png)
 
@@ -14,10 +42,16 @@
 | --- | --- | --- |
 | Построить эскиз с размерами | [Эскиз фланца](../examples/flange-sketch.sldrcad) | [Редактор эскизов](../docs/sketcher-ui-r55.md) |
 | Проверить движение сборки | [Манипулятор](../examples/Манипулятор.sldrcad) | [Работа с проектами](../docs/project-workflow.md) |
+| Построить трубу по траектории | [Исходный эскиз](../examples/pipe-path.sldrcad) и [результат](../examples/pipe-result.sldrcad) | [Инструменты 3D-вида](../docs/view3d-tools.md) |
+| Изменить маршрут провода | [Схема](../examples/ArduinoDrawing/Wires.sldrcad) и [два листа PDF](../output/pdf/ESKD-Arduino-wires.pdf) | [Редактор схем](../docs/eskd-editor.md) |
 | Оформить чертёж | [Модель фланца](../examples/flange.sldrcad) и [лист PDF](../output/pdf/ESKD-flange.pdf) | [Редактор ЕСКД](../docs/eskd-editor.md) |
 | Собрать и запустить схему | [Сервопривод SG90](../examples/SerialSG90) | [Симулятор Arduino](../docs/arduino-uno.md) |
 
-## Сборка для Windows x64
+## Сборка из исходников
+
+Для РЕД ОС доступна [сборка RPM в Linux или из Windows](../packaging/README.md). Пакет можно проверить на целевой машине с помощью [verify-redos.sh](../tools/verify-redos.sh).
+
+### Windows x64
 
 Откройте PowerShell 7. Понадобятся Git, Python 3 с pip и доступ в интернет для первой загрузки зависимостей.
 
@@ -36,7 +70,7 @@ Set-Location kinetra
 - [Настольное приложение](../apps/desktop) и [командная строка](../apps/cli)
 - [Модули CAD и симулятора](../crates)
 - [Примеры](../examples), [тесты](../tests) и [документация](../docs)
-- [Страница загрузки](../website)
+- [Опубликованный сайт](https://kinetra3d.ru/) и [шаблон страницы](../website)
 
 Для сборки сайта после первого выпуска запустите `python website/build.py --pack` из корня репозитория с Python 3.11 или новее. Скрипт проверит контрольные суммы дистрибутива из `Кинетра.cmd` и создаст `output/Kinetra-site/index.html` и `output/Kinetra-site.zip`.
 

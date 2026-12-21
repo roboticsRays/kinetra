@@ -182,9 +182,10 @@ impl Profile {
         if self.features.len() > 64 {
             return Err("Предел — 64 операции на теле".into());
         }
+        let depth = self.depth.abs();
         let tessellate = |body: &solidarcad_step::Body, volume: f64| -> Result<Mesh> {
             let (record, _) = body.to_record()?;
-            let size = volume.cbrt().max(self.depth.abs());
+            let size = volume.cbrt().max(depth);
             let (plan, stats) =
                 solidcore_tess::plan(&record, &MeshTolerance::display_of(size), size)
                     .map_err(|e| format!("{e:?}"))?;
@@ -231,45 +232,93 @@ impl Profile {
         // Bounds of the B-rep, before and after placement. Display tessellation
         // does not necessarily sample extrema of circles and trimmed faces.
         let local_box = body.bounds().ok().filter(valid_box);
-        let local = if self.component.pose != assembly::Pose::default() {
-            self.component.pose.apply(&body)?;
-            let world = tessellate(&body, volume)?;
-            Some(std::mem::replace(&mut mesh, world))
-        } else {
-            None
-        };
-        let world_box = if local.is_some() {
-            body.bounds().ok().filter(valid_box)
-        } else {
-            local_box
-        };
-        Ok(Part {
+        let mut part = Part {
             local_box,
-            world_box,
+            world_box: Default::default(),
             pick_body: Default::default(),
-            local,
+            local: None,
+            local_body: Rc::new(body),
+            world_body: Default::default(),
             spec: self,
             mesh,
-            step: solidarcad_step::step(&body)?,
-            body,
+            step: Default::default(),
             volume,
-        })
+        };
+        if part.spec.component.pose != assembly::Pose::default() {
+            let world = tessellate(part.body()?, volume)?;
+            part.local = Some(Rc::new(std::mem::replace(&mut part.mesh, world)));
+        }
+        Ok(part)
     }
 }
 type BodyBox = ([f64; 3], [f64; 3]);
 fn valid_box((a, b): &BodyBox) -> bool {
     (0..3).all(|k| a[k].is_finite() && b[k].is_finite() && a[k] <= b[k])
 }
+// The software rasterizer also allocates depth and picking buffers for each
+// pixel. Keep these bounded during motion; the first still frame restores
+// full detail. Projection, hit testing and grips stay in viewport points.
+fn motion_frame(r: Rect, fast: bool, camera: Camera) -> ([usize; 2], Camera) {
+    let edge = if fast { 640.0 } else { 900.0 };
+    let scale = (edge / r.width().max(r.height())).min(1.0);
+    let size = [r.width(), r.height()].map(|v| (v * scale).round().max(2.) as usize);
+    (size, Camera { occlusion: false, ..camera })
+}
+// All tool views use the same deadline. Use logical viewport coordinates
+// for grips and ray tests, even when the raster temporarily has fewer pixels.
+fn preview_frame(ui: &Ui, r: Rect, fast: bool, cam: Camera, until: f64, dragging: bool) -> ([usize; 2], Camera) {
+    let remaining = until - ui.input(|s| s.time);
+    if remaining > 0. {
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(remaining));
+    }
+    if dragging || remaining > 0. {
+        motion_frame(r, fast, cam)
+    } else {
+        ([r.width(),r.height()].map(|n| n.round().max(2.) as usize),cam)
+    }
+}
 struct Part {
     local_box: Option<BodyBox>,
-    world_box: Option<BodyBox>,
+    world_box: std::cell::OnceCell<Option<BodyBox>>,
     pick_body: std::cell::OnceCell<solidcraft_engine::kernel::Body>,
-    body: solidarcad_step::Body,
-    local: Option<Mesh>,
+    local_body: Rc<solidarcad_step::Body>,
+    world_body: std::cell::OnceCell<Rc<solidarcad_step::Body>>,
+    local: Option<Rc<Mesh>>,
     spec: Profile,
     mesh: Mesh,
-    step: String,
+    step: std::cell::OnceCell<String>,
     volume: f64,
+}
+impl Part {
+    // Keep the exact local solid immutable across joint poses. The viewport
+    // needs just a mesh. References, measurements and commits need the solid.
+    fn body(&self) -> Result<&solidarcad_step::Body> {
+        let pose = self.spec.component.pose;
+        if pose == assembly::Pose::default() {
+            return Ok(&self.local_body);
+        }
+        if let Some(body) = self.world_body.get() {
+            return Ok(body);
+        }
+        let body = self.local_body.copy()?;
+        pose.apply(&body)?;
+        Ok(self.world_body.get_or_init(|| Rc::new(body)))
+    }
+    fn world_box(&self) -> Option<BodyBox> {
+        if self.spec.component.pose == assembly::Pose::default() {
+            return self.local_box;
+        }
+        *self.world_box.get_or_init(|| self.body().ok()?.bounds().ok().filter(valid_box))
+    }
+    // STEP belongs to a specific world placement. Only export and linked
+    // projections need the serialization; a failed conversion is retryable.
+    fn step(&self) -> Result<&String> {
+        if let Some(text) = self.step.get() {
+            return Ok(text);
+        }
+        let text = solidarcad_step::step(self.body()?)?;
+        Ok(self.step.get_or_init(|| text))
+    }
 }
 #[derive(Clone, Default)]
 struct Document {
@@ -839,6 +888,12 @@ impl Editor {
             Err(e) => self.message = e.to_string(),
         }
     }
+    pub(super) fn open_pipe(&mut self, path: &str) {
+        match self.load_workspace(path, path) {
+            Ok(()) => self.solid_action("pipe"),
+            Err(e) => self.message = e.to_string(),
+        }
+    }
     pub(super) fn open_extrusion(&mut self, path: &str) {
         if let Err(e) = self.load_workspace(path, path) {
             self.message = e.to_string();
@@ -924,7 +979,10 @@ impl Editor {
         });
         doc.sync_sequence(&self.doc);
         doc.sync_build(&self.doc);
-        if let Err(e) = doc.check_build() {
+        // Validate the final exact placement before recording a history step.
+        if let Err(e) = doc.check_build().and_then(|_| {
+            doc.parts.iter().try_for_each(|part| part.body().map(|_| ()))
+        }) {
             self.message = format!("Изменение не применено · {e}");
             return;
         }
@@ -1087,7 +1145,7 @@ impl Editor {
         }
         let bytes = if mode == 2 {
             self.doc.parts[self.doc.selected.ok_or("Выберите тело")?]
-                .step
+                .step()?
                 .as_bytes()
                 .to_vec()
         } else {
@@ -1795,14 +1853,41 @@ impl Editor {
         let (r, res) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         self.nav.scene_frame = Some((r, ui.ctx().pixels_per_point()));
         let painter = ui.painter_at(r);
+        if !playing && self.model_tool.as_ref().is_some_and(|p| p.key() == "pipe") {
+            self.navigate_scene(ui, &res, r);
+            if self.nav.grid {
+                self.scene_grid(&painter, r);
+            }
+            self.pipe_scene(ui, &painter, r, &res);
+            self.draw_triad(&painter, r);
+            return;
+        }
+        if !playing && self.interaction_scene(ui,&res,r,&painter) {
+            self.draw_triad(&painter,r);
+            return;
+        }
         let joint_input = playing || self.handle_joint_scene(ui, &res, r);
         let fit =
             !joint_input && !self.pull.as_ref().is_some_and(|c| c.dragging()) && self.navigate_scene(ui, &res, r);
+        // Keep the cheaper frame between successive wheel / orbit events.
+        // Schedule the final full-resolution frame even if the pointer stops.
+        let now = ui.input(|s| s.time);
+        if !fit && self.texture.as_ref().is_some_and(|(cam,_,_)|
+            cam.yaw != self.camera.yaw || cam.tilt != self.camera.tilt || cam.roll != self.camera.roll ||
+            cam.pan != self.camera.pan || cam.zoom != self.camera.zoom) {
+            self.nav.motion_until = now + 0.12;
+        }
+        let navigating = now < self.nav.motion_until;
+        if navigating {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(
+                self.nav.motion_until - now,
+            ));
+        }
         if self.nav.grid {
             self.scene_grid(&painter, r);
         }
         if self.picking_plane && !self.sk_ui.faces {
-            if let Some(i) = plane_picker(&res, &painter, r, self.camera, self.nav.plane_scale()) {
+            if let Some(i) = plane_picker(&res, &painter, r, self.camera, self.nav.plane_scale(), "Выберите плоскость эскиза") {
                 self.plane = i;
                 self.create_sketch();
             }
@@ -1885,21 +1970,24 @@ impl Editor {
             );
             return;
         }
-        let factor = if playing {
-            (1850. / r.width().max(r.height())).min(1.2)
-        } else if self.nav.fast {
+        let factor = if self.nav.fast {
             (1000. / r.width().max(r.height())).min(1.)
         } else {
             (2800. / r.width().max(r.height())).min(2.)
         };
-        let size = [
-            (r.width() * factor).max(2.) as usize,
-            (r.height() * factor).max(2.) as usize,
-        ];
+        let (size, render_camera) = if playing || self.dragging_joint() || navigating {
+            motion_frame(r, self.nav.fast, self.camera)
+        } else {
+            let size = [
+                (r.width() * factor).max(2.) as usize,
+                (r.height() * factor).max(2.) as usize,
+            ];
+            (size, self.camera)
+        };
         if self
             .texture
             .as_ref()
-            .is_none_or(|(cam, s, _)| *cam != self.camera || *s != size)
+            .is_none_or(|(cam, s, _)| *cam != render_camera || *s != size)
         {
             let trial=self.doc.selected.and_then(|i|self.trial_body(i).cloned().map(|p|(i,p)));
             let parts: Vec<_> = self
@@ -1915,8 +2003,8 @@ impl Editor {
                 .position(|i| Some(i) == self.doc.selected)
                 .unwrap_or_default();
             let cam = Camera {
-                zoom: self.camera.zoom * 1.14,
-                ..self.camera
+                zoom: render_camera.zoom * 1.14,
+                ..render_camera
             };
             let face = self
                 .face
@@ -1961,7 +2049,7 @@ impl Editor {
             };
 
             self.texture = Some((
-                self.camera,
+                render_camera,
                 size,
                 ui.ctx().load_texture("scene", img, TextureOptions::LINEAR),
             ));
@@ -1998,7 +2086,7 @@ impl Editor {
                         })
                         .min_by(|a, b| a.0.total_cmp(&b.0));
                     if let Some((dist, id)) = best
-                        && dist < 8. * factor
+                        && dist < 8. * size[0] as f32 / r.width()
                     {
                         if let Some(j) = self.controls.picked.iter().position(|&n| n == id) {
                             self.controls.picked.remove(j);
@@ -2709,6 +2797,7 @@ fn plane_picker(
     r: Rect,
     cam: Camera,
     extent: f32,
+    title:&str,
 ) -> Option<usize> {
     let c = r.center() + vec2(0., 10.) + Vec2::from(cam.pan) * r.width().min(r.height());
     let scale = (r.width() * 0.28)
@@ -2768,7 +2857,7 @@ fn plane_picker(
         painter.text(
             c - vec2(0., bounds.height() * 0.5 + 30.),
             Align2::CENTER_CENTER,
-            "Выберите плоскость эскиза",
+            title,
             FontId::proportional(19.),
             INK,
         );

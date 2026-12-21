@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-kinetra-cad">
+    <comment>Kinetra CAD document</comment>
+    <comment xml:lang="ru">Документ Кинетры</comment>
+    <glob pattern="*.sldrcad"/>
+    <icon name="kinetra"/>
+  </mime-type>
+  <mime-type type="application/x-kinetra-project">
+    <comment>Kinetra project</comment>
+    <comment xml:lang="ru">Проект Кинетры</comment>
+    <glob pattern="*.sldrproj"/>
+    <icon name="kinetra"/>
+  </mime-type>
+</mime-info>

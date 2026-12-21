@@ -148,7 +148,7 @@ pub(super) fn annotate(
         if !allowed.contains(&format!("B{id}")) {
             continue;
         }
-        let size = part.world_box.map_or(1., |(a, b)| {
+        let size = part.world_box().map_or(1., |(a, b)| {
             (a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2])
         });
         let slack =

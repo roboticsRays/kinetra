@@ -1914,11 +1914,11 @@ impl Studio2 {
             }
             self.projections.extend(edges.into_values());
         } else {
-            let body = &doc
+            let body = doc
                 .parts
                 .get(self.source)
                 .ok_or("Для проекции создайте тело")?
-                .body;
+                .body()?;
             if self.tool == "@intersect" {
                 self.projections = solidarcad_step::slice_edges(body, plane, self.level)?
             } else {
@@ -2586,10 +2586,17 @@ impl Studio2 {
                         {
                             let mut next = b.clone();
                             next.reference_mount = frame;
+                            let step = match p.step() {
+                                Ok(text) => text.clone().into(),
+                                Err(e) => {
+                                    self.report = e.to_string();
+                                    continue;
+                                }
+                            };
                             next.reference = Some(Reference {
                                 source_id: p.spec.model_id,
                                 source: Some(i),
-                                step: p.step.clone().into(),
+                                step,
                             });
                             match self.refresh(&next) {
                                 Ok(()) => {
@@ -4505,7 +4512,7 @@ impl Profile {
             if reference.source_id != 0 && reference.source_id != part.spec.model_id {
                 return Err("Изменился идентификатор опорного тела".into());
             }
-            let step = &part.step;
+            let step = part.step()?;
             if step != &*reference.step {
                 reference.step = step.clone().into();
                 changed = true
@@ -4584,7 +4591,7 @@ mod tests {
         let restored: Profile = serde_json::from_str(&saved).unwrap();
         let part = restored.make().unwrap();
         assert!((part.volume - (2000. - 25. * std::f64::consts::PI) * 6.).abs() < 1e-4);
-        assert!(part.step.contains("CYLINDRICAL_SURFACE"));
+        assert!(part.step().unwrap().contains("CYLINDRICAL_SURFACE"));
     }
     #[test]
     fn expressions_and_undo() {
@@ -5385,7 +5392,7 @@ mod coverage {
             reference: Some(Reference {
                 source: None,
                 source_id: 0,
-                step: source.step.into(),
+                step: source.step().unwrap().clone().into(),
             }),
             ..Default::default()
         };

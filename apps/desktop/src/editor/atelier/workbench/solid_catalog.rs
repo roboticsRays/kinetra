@@ -2,7 +2,6 @@
 use super::Row;
 pub(super) const CREATE: &[Row] = &[
     ("%sketch", "addsketch", "Создать эскиз"),
-    ("%derive", "derive3", "Производная модель"),
     ("-", "", ""),
     ("%auto", "auto3", "Автоматическое моделирование"),
     ("%extrude", "extrude", "Выдавливание"),
@@ -156,7 +155,6 @@ pub(super) const INSERT: &[Row] = &[
     ("%insert", "part3", "Вставить компонент"),
     ("%fastener", "fastener3", "Вставить крепёж"),
     ("%copy", "copy3", "Копировать с соединениями"),
-    ("%derive", "derive3", "Вставить производную модель"),
     ("%mcmaster", "mcmaster3", "Компонент из McMaster-Carr"),
     ("%maker", "maker3", "Деталь от производителя"),
     ("%traceparts", "trace3", "Компоненты из TraceParts"),

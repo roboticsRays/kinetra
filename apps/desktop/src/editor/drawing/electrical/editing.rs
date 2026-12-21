@@ -1,4 +1,20 @@
+use super::wires::WireEdit;
 use super::*;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Select,
+    Labels,
+    Wires,
+}
+
+pub(super) fn shortcuts(ui: &Ui) -> bool {
+    !ui.ctx().wants_keyboard_input()
+        && !ui
+            .ctx()
+            .memory(|m| m.any_popup_open() || m.top_modal_layer().is_some())
+        && ui.input(|i| !i.modifiers.command && !i.modifiers.alt)
+}
 
 struct Drag {
     from: Pos2,
@@ -9,7 +25,8 @@ struct Drag {
 pub(in crate::editor::drawing) struct Edit {
     selected: Option<String>,
     drag: Option<Drag>,
-    labels_only: bool,
+    mode: Mode,
+    wire: WireEdit,
     step: f64,
     problem: Option<String>,
 }
@@ -18,7 +35,8 @@ impl Default for Edit {
         Self {
             selected: None,
             drag: None,
-            labels_only: false,
+            mode: Mode::Select,
+            wire: WireEdit::default(),
             step: 1.,
             problem: None,
         }
@@ -33,16 +51,16 @@ impl Diagram {
             .filter(|t| t.bounds.pad(tolerance).inside(point))
             .min_by_key(|t| (!t.bounds.inside(point), !t.label))
     }
-    fn layout(&self, c: &Settings) -> Layout {
+    pub(super) fn layout(&self, c: &Settings) -> Layout {
         if self.stale {
-            return Layout::new();
+            return Layout::default();
         }
         c.circuit_layouts
             .get(&self.name)
             .cloned()
             .unwrap_or_default()
     }
-    fn save(&self, c: &mut Settings, layout: Layout) {
+    pub(super) fn save(&self, c: &mut Settings, layout: Layout) {
         if layout.is_empty() {
             c.circuit_layouts.remove(&self.name);
         } else {
@@ -54,38 +72,54 @@ impl Diagram {
 impl Edit {
     pub fn reset(&mut self) {
         self.selected = None;
+        self.wire = WireEdit::default();
         self.drag = None;
         self.problem = None;
     }
     pub fn cancel_drag(&mut self) {
+        self.wire.drag = None;
         self.drag = None;
     }
     pub fn ribbon(&mut self, ui: &mut Ui, d: &Diagram, c: &mut Settings) {
         bank(ui, "ЭЛЕКТРОСХЕМА", |ui| {
-            for (labels, icon, name, tip) in [
+            for (mode, icon, name, tip) in [
                 (
-                    false,
+                    Mode::Select,
                     "MousePointer2",
                     "Выбор",
-                    "Перемещать элементы и надписи",
+                    "Перемещать элементы, надписи и линии",
                 ),
                 (
-                    true,
+                    Mode::Labels,
                     "Type",
                     "Надписи",
                     "Выбирать только позиционные обозначения, названия и номиналы",
                 ),
+                (
+                    Mode::Wires,
+                    "Cable",
+                    "Соединения",
+                    "Выбирать только линии и точки изгиба",
+                ),
             ] {
-                if tool(ui, icon, name, self.labels_only == labels)
+                if tool(ui, icon, name, self.mode == mode)
                     .on_hover_text(tip)
                     .clicked()
                 {
                     self.reset();
-                    self.labels_only = labels;
+                    self.mode = mode;
                 }
             }
+            ui.add_enabled_ui(self.selected(d).is_some_and(|t| !t.label), |ui| {
+                if tool(ui, "RotateCcw", "Поворот", false)
+                    .on_hover_text("Повернуть выделенный элемент на −90° (Shift+R)")
+                    .clicked()
+                {
+                    self.rotate(d, c, 3);
+                }
+            });
             if tool(ui, "LayoutTemplate", "Авторасстановка", false)
-                .on_hover_text("Вернуть все элементы и подписи этого листа на исходные места")
+                .on_hover_text("Сбросить позиции, повороты и ручные маршруты этого листа")
                 .clicked()
             {
                 c.circuit_layouts.remove(&d.name);
@@ -97,6 +131,26 @@ impl Edit {
         let key = self.selected.as_ref()?;
         d.targets.iter().find(|t| t.key == *key)
     }
+    fn rotate(&mut self, d: &Diagram, c: &mut Settings, by: u8) {
+        let Some(t) = self.selected(d).filter(|t| !t.label) else {
+            return;
+        };
+        let mut layout = d.layout(c);
+        let angle = (layout.turns.get(&t.key).copied().unwrap_or_default() % 4 + by) % 4;
+        if angle == 0 {
+            layout.turns.remove(&t.key);
+        } else {
+            layout.turns.insert(t.key.clone(), angle);
+        }
+        match d.render(c, &layout) {
+            Ok(_) => {
+                d.save(c, layout);
+                self.problem = None;
+            }
+            Err(e) => self.problem = Some(e.to_string()),
+        }
+    }
+
     fn shift(
         &mut self,
         d: &Diagram,
@@ -107,12 +161,12 @@ impl Edit {
     ) -> Option<Sheet> {
         let mut layout = d.layout(c);
         if offset == [0., 0.] {
-            layout.remove(&target.key);
+            layout.offsets.remove(&target.key);
         } else {
-            layout.insert(target.key.clone(), offset);
+            layout.offsets.insert(target.key.clone(), offset);
         }
         match d.render(c, &layout) {
-            Ok((sheet, _)) => {
+            Ok((sheet, _, _)) => {
                 self.problem = None;
                 if commit {
                     d.save(c, layout);
@@ -140,7 +194,27 @@ impl Edit {
             ui.strong(&t.title);
             let [x, y] = t.bounds.center();
             ui.small(format!("Центр   X {} мм    Y {} мм", fmt(x), fmt(y)));
-            let offset = d.layout(c).get(&t.key).copied().unwrap_or_default();
+            if !t.label {
+                ui.horizontal(|ui| {
+                    let angle = d.layout(c).turns.get(&t.key).copied().unwrap_or_default() % 4;
+                    ui.label(format!("Угол {}°", angle as u16 * 90));
+                    if ui
+                        .button("−90°")
+                        .on_hover_text("Против часовой стрелки  Shift+R")
+                        .clicked()
+                    {
+                        self.rotate(d, c, 3);
+                    }
+                    if ui
+                        .button("+90°")
+                        .on_hover_text("По часовой стрелке  R")
+                        .clicked()
+                    {
+                        self.rotate(d, c, 1);
+                    }
+                });
+            }
+            let offset = d.layout(c).offsets.get(&t.key).copied().unwrap_or_default();
             ui.horizontal(|ui| {
                 for (title, axis, by) in [
                     ("X −", 0, -1.),
@@ -165,10 +239,38 @@ impl Edit {
                 self.shift(d, c, t, [0., 0.], true);
             }
         }
+        self.wire.panel(ui, d, c, &mut self.problem);
+        if self.mode == Mode::Wires {
+            if d.distributed {
+                ui.small("На этом листе цепи обозначены номерами. Сплошных соединений нет.");
+            }
+            if ui
+                .add_enabled(
+                    !d.layout(c).routes.is_empty(),
+                    eframe::egui::Button::new("Автомаршрут всего листа"),
+                )
+                .on_hover_text("Сохранить расстановку и убрать ручные изгибы")
+                .clicked()
+            {
+                let mut layout = d.layout(c);
+                layout.routes.clear();
+                match d.render(c, &layout) {
+                    Ok(_) => {
+                        d.save(c, layout);
+                        self.reset();
+                    }
+                    Err(e) => self.problem = Some(e.to_string()),
+                }
+            }
+        }
         if let Some(err) = &self.problem {
             ui.colored_label(Color32::DARK_RED, err);
         }
-        ui.small("Тяните за корпус или подпись. Стрелки сдвигают выделенное, Shift уменьшает шаг до 0,1 мм. Esc отменяет перенос.");
+        if self.mode == Mode::Wires || self.wire.selected.is_some() {
+            ui.small("Тяните участок или точку. Двойной щелчок по линии добавляет точку, Delete убирает её. Shift даёт шаг 0,1 мм. Esc отменяет перенос.");
+        } else {
+            ui.small("Тяните корпус или подпись. Стрелки сдвигают, R и Shift+R поворачивают элемент. Shift даёт шаг 0,1 мм. Esc отменяет перенос.");
+        }
     }
 
     pub fn interact(
@@ -198,10 +300,20 @@ impl Edit {
             painter.rect_stroke(bounds, 2., Stroke::new(1.3, color), StrokeKind::Outside);
         };
         let tol = (4. / scale as f64).min(2.);
-        let hovered = response
-            .hover_pos()
-            .filter(|_| response.hovered())
-            .and_then(|p| d.pick(paper(p), tol, self.labels_only));
+        let mode = self.mode;
+        let target = |p| {
+            if mode == Mode::Wires {
+                None
+            } else {
+                d.pick(paper(p), tol, mode == Mode::Labels)
+            }
+        };
+        let cursor = response.hover_pos().filter(|_| response.hovered());
+        let hovered = cursor.and_then(target);
+        let wire_tol = (5. / scale as f64).clamp(0.65, 2.4);
+        let wire = cursor
+            .filter(|_| hovered.is_none() && mode != Mode::Labels)
+            .and_then(|p| self.wire.pick(d, paper(p), wire_tol));
         if response.secondary_clicked()
             || ui.input(|i| i.key_pressed(Key::Escape) || i.pointer.secondary_pressed())
         {
@@ -216,6 +328,7 @@ impl Edit {
         if response.clicked_by(PointerButton::Primary) {
             self.reset();
             self.selected = hovered.map(|t| t.key.clone());
+            self.wire.selected = wire.clone();
             if response.double_clicked()
                 && let Some(t) = hovered
             {
@@ -224,14 +337,29 @@ impl Edit {
         }
         if response.drag_started_by(PointerButton::Primary)
             && let Some(from) = ui.input(|i| i.pointer.press_origin())
-            && let Some(t) = d.pick(paper(from), tol, self.labels_only)
         {
-            self.selected = Some(t.key.clone());
-            self.drag = Some(Drag {
-                from,
-                scale,
-                original: d.layout(c).get(&t.key).copied().unwrap_or_default(),
-            });
+            if let Some(t) = target(from) {
+                self.reset();
+                self.selected = Some(t.key.clone());
+                self.drag = Some(Drag {
+                    from,
+                    scale,
+                    original: d.layout(c).offsets.get(&t.key).copied().unwrap_or_default(),
+                });
+            } else if mode != Mode::Labels
+                && let Some(pick) = self.wire.pick(d, paper(from), wire_tol)
+            {
+                self.reset();
+                self.wire.selected = Some(pick);
+                self.wire.drag = Some(from);
+            }
+        }
+        if self.drag.is_none() {
+            self.wire
+                .interact(ui, d, c, &response, wire, step, &mut self.problem);
+            if self.wire.drag.is_some() || response.drag_stopped_by(PointerButton::Primary) {
+                return;
+            }
         }
         if let Some(drag) = &self.drag
             && let Some(t) = self.selected(d)
@@ -260,11 +388,18 @@ impl Edit {
         }
         if let Some(t) = self.selected(d) {
             highlight(t.bounds, [0., 0.], BLUE);
-            if !ui.ctx().wants_keyboard_input()
-                && !ui
-                    .ctx()
-                    .memory(|m| m.any_popup_open() || m.top_modal_layer().is_some())
-            {
+            if shortcuts(ui) {
+                if ui.input(|i| i.key_pressed(Key::R)) {
+                    self.rotate(
+                        d,
+                        c,
+                        if ui.input(|i| i.modifiers.shift) {
+                            3
+                        } else {
+                            1
+                        },
+                    );
+                }
                 for (key, axis, by) in [
                     (Key::ArrowLeft, 0, -1.),
                     (Key::ArrowRight, 0, 1.),
@@ -273,7 +408,8 @@ impl Edit {
                 ] {
                     if ui.input(|i| i.key_pressed(key) && !i.modifiers.command && !i.modifiers.alt)
                     {
-                        let mut offset = d.layout(c).get(&t.key).copied().unwrap_or_default();
+                        let mut offset =
+                            d.layout(c).offsets.get(&t.key).copied().unwrap_or_default();
                         offset[axis] += step * by;
                         self.shift(d, c, t, offset, true);
                     }

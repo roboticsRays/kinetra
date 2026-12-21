@@ -91,7 +91,7 @@ impl Pose {
         self.r = self.r.map(f);
         self.t = add(center, f(sub(self.t, center)));
     }
-    pub fn apply(self, body: &solidarcad_step::Body) -> Result<()> {
+    fn validate(self) -> Result<()> {
         let [x, y, z] = self.r;
         if length(sub(cross(x, y), z)) > 1e-7
             || self.r.iter().any(|&v| (length(v) - 1.).abs() > 1e-7)
@@ -100,6 +100,11 @@ impl Pose {
         {
             return Err("Неверное размещение".into());
         }
+        Ok(())
+    }
+    pub fn apply(self, body: &solidarcad_step::Body) -> Result<()> {
+        self.validate()?;
+        let [x, y, z] = self.r;
         let row = |v: V| [v[0], v[1], v[2], 0.];
         let [a, b, c] = self.t;
         body.transform(&[row(x), row(y), row(z), [a, b, c, 1.]])?;
@@ -196,7 +201,52 @@ struct Ref {
 }
 impl Part {
     pub(super) fn local(&self) -> &Mesh {
-        self.local.as_ref().unwrap_or(&self.mesh)
+        self.local.as_deref().unwrap_or(&self.mesh)
+    }
+    // Editing a mate changes component metadata first. The solver will place
+    // this body and all its followers in dependency order. A pull, join or
+    // linked sketch can still change its shape; that path must run make().
+    fn with_joint_spec(&self, mut spec: Profile) -> Result<Self> {
+        let next = std::mem::replace(&mut spec.component, self.spec.component.clone());
+        let same_shape = spec == self.spec;
+        spec.component = next;
+        if !same_shape {
+            return spec.make();
+        }
+        let pose = spec.component.pose;
+        pose.validate()?;
+        let mut part = Self {
+            spec,
+            local_box: self.local_box,
+            local_body: Rc::clone(&self.local_body),
+            local: self.local.clone(),
+            mesh: self.mesh.clone(),
+            world_box: Default::default(),
+            world_body: Default::default(),
+            pick_body: Default::default(),
+            step: Default::default(),
+            volume: self.volume,
+        };
+        if pose == self.spec.component.pose {
+            part.world_body = self.world_body.clone();
+            part.world_box = self.world_box.clone();
+            part.step = self.step.clone();
+            return Ok(part);
+        }
+        // Never accumulate frame-to-frame error. Transform the original
+        // samples and normals, preserving all face and edge identifiers.
+        if let Some(local) = &self.local {
+            part.mesh.clone_from(local);
+        } else {
+            part.local = Some(Rc::new(self.mesh.clone()));
+        }
+        for v in part.mesh.positions.iter_mut().chain(part.mesh.edges.iter_mut().flatten()) {
+            *v = pose.point([v.x, v.y, v.z]).into();
+        }
+        for n in &mut part.mesh.normals {
+            *n = pose.dir([n.x, n.y, n.z]).into();
+        }
+        Ok(part)
     }
     fn cylinder_radius(&self, id: u32) -> Result<f64> {
         let body = self.pick_geometry()?;
@@ -685,7 +735,9 @@ impl Document {
                     spec.component.pose = pose;
                     spec.component.mates = mates;
                     spec.sync_pulls(self)?;
-                    if self.rebuild_node(i, spec, floor)? {
+                    if floor.is_none() {
+                        self.parts[i] = Rc::new(self.parts[i].with_joint_spec(spec)?);
+                    } else if self.rebuild_node(i, spec, floor)? {
                         return Ok(true);
                     }
                 }
@@ -720,7 +772,8 @@ impl Document {
         let finished = self.finished_parts().collect::<Vec<_>>();
         for (k, &(i, a)) in finished.iter().enumerate() {
             for &(j, b) in &finished[k + 1..] {
-                let v = solidarcad_step::overlap(&a.body, &b.body).map_err(|e| e.to_string());
+                let v = a.body().and_then(|left| solidarcad_step::overlap(left, b.body()?))
+                    .map_err(|e| e.to_string());
                 if !matches!(v,Ok(x) if x<=1e-7) {
                     hits.push((i, j, v))
                 }
@@ -1138,6 +1191,45 @@ mod tests {
             .iter()
             .find(|&&id| p.reference(id, false).is_ok_and(|f| dot(f.n, n) > 0.99))
             .unwrap()
+    }
+    #[test]
+    fn rigid_motion_preserves_local_geometry_and_refreshes_world_caches() -> Result<()> {
+        let start = cube(2.).make()?;
+        let source = start.step()?.clone();
+        let mut next = start.spec.clone();
+        next.component.pose.rotate(BASIS[2], std::f64::consts::FRAC_PI_2, [0.; 3]);
+        next.component.pose.t = [7., 13., 5.];
+        let moved = start.with_joint_spec(next.clone())?;
+        let pose = next.component.pose;
+        assert!(moved.step.get().is_none() && moved.world_body.get().is_none());
+        assert!(Rc::ptr_eq(&moved.local_body, &start.local_body));
+        assert_eq!(moved.mesh.tri_face, start.mesh.tri_face);
+        assert_eq!(moved.mesh.edge_faces, start.mesh.edge_faces);
+        for (a, b) in start.mesh.positions.iter().zip(&moved.mesh.positions)
+            .chain(start.mesh.edges.iter().flatten().zip(moved.mesh.edges.iter().flatten()))
+        {
+            assert!(length(sub(pose.point([a.x,a.y,a.z]), [b.x,b.y,b.z])) < 1e-10);
+        }
+        for (a, b) in start.mesh.normals.iter().zip(&moved.mesh.normals) {
+            assert!(length(sub(pose.dir([a.x,a.y,a.z]), [b.x,b.y,b.z])) < 1e-10);
+        }
+        let rebuilt = next.make()?;
+        let (lo, hi) = moved.body()?.bounds()?;
+        let (expected_lo, expected_hi) = rebuilt.body()?.bounds()?;
+        assert!(length(sub(lo, expected_lo)) < 1e-7 && length(sub(hi, expected_hi)) < 1e-7);
+        assert_eq!(moved.world_box(), Some((lo, hi)));
+        assert_eq!(moved.volume, start.volume);
+        assert_ne!(moved.step()?, &source);
+        assert_eq!(start.step()?, &source);
+        let back = moved.with_joint_spec(start.spec.clone())?;
+        assert_eq!(back.body()?.bounds()?, start.body()?.bounds()?);
+        assert_eq!(back.mesh.positions, start.mesh.positions);
+        assert!(Rc::ptr_eq(back.local.as_ref().unwrap(), moved.local.as_ref().unwrap()));
+        // A shape edit concurrent with a pose change must not reuse stale geometry.
+        next.depth *= 2.;
+        let deeper = start.with_joint_spec(next)?;
+        assert!((deeper.volume - 2. * start.volume).abs() < 1e-6);
+        Ok(())
     }
     #[test]
     fn overlap_and_contact() {

@@ -162,7 +162,7 @@ impl Profile {
 }
 impl Part {
     pub(super) fn bounds(&self, axis: usize) -> [f64; 2] {
-        if let Some((lo, hi)) = self.world_box {
+        if let Some((lo, hi)) = self.world_box() {
             return [lo[axis], hi[axis]];
         }
         Self::mesh_bounds(&self.mesh, axis)
@@ -568,7 +568,7 @@ impl Document {
                 format!("\"{prefix}{}\"", v.replace('"', "\"\""))
             };
             let file = format!("part-{:03}.step", position + 1);
-            write_file(&folder.join(&file), p.step.as_bytes(), false)?;
+            write_file(&folder.join(&file), p.step()?.as_bytes(), false)?;
             csv.push_str(&format!(
                 "{};{};{};{};{};{};{}\r\n",
                 position + 1,

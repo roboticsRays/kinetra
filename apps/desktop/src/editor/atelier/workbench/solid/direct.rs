@@ -167,7 +167,7 @@ impl Editor {
             self.texture = None;
         }
     }
-    pub(super) fn start_direct(&mut self, key: &'static str) {
+    pub(in crate::editor) fn start_direct(&mut self, key: &'static str) {
         self.cancel_model_tool();
         self.controls = Controls::default();
         self.sk_ui.solid.properties = false;

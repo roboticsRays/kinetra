@@ -1,2 +1,2 @@
 @echo off
-start "" "%~dp0output\Kinetra-0.8.0-preview.7-win64-desktop\Kinetra.exe" %*
+start "" "%~dp0output\Kinetra-0.8.0-preview.8-win64-desktop\Kinetra.exe" %*

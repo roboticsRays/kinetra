@@ -1,6 +1,6 @@
 [package]
 name = "kinetra-desktop"
-version = "0.8.0-preview.7"
+version = "0.8.0-preview.8"
 edition = "2024"
 publish = false
 workspace = "../../crates/cad-solidcraft"
