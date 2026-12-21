@@ -1,0 +1,537 @@
+{
+  "views": {
+    "home": null,
+    "axes": null,
+    "notes": [],
+    "named": {}
+  },
+  "variables": [
+    {
+      "id": 1,
+      "name": "Height3",
+      "favorite": true,
+      "expression": "10",
+      "unit": "mm",
+      "comment": "Высота"
+    },
+    {
+      "id": 2,
+      "name": "Half3",
+      "expression": "Height3 / 2",
+      "unit": "mm",
+      "comment": "Половина высоты"
+    }
+  ],
+  "selected": 0,
+  "drawing": {
+    "marks": [],
+    "spec": false,
+    "cut": {
+      "mode": 0,
+      "view": 0,
+      "level": 0.0,
+      "gap": 0.0
+    },
+    "leaders": [],
+    "all": true,
+    "a4": false,
+    "hidden": true,
+    "dims": true,
+    "scale": 0,
+    "name": "",
+    "code": "",
+    "author": "",
+    "check": "",
+    "material": "",
+    "org": "",
+    "note": "",
+    "date": ""
+  },
+  "versions": [],
+  "sketches": [
+    {
+      "next_stage": 0,
+      "model_id": 1,
+      "shared": null,
+      "suppressed": [],
+      "book": {
+        "depth_expr": "",
+        "offset_expr": "",
+        "source_plane": 0,
+        "source_world": false,
+        "ops": [
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                0
+              ],
+              "connect": false,
+              "radius": 4
+            }
+          ]
+        ],
+        "region": 0,
+        "boundary": [
+          "c1"
+        ],
+        "choices": [
+          {
+            "outer": [
+              "c1"
+            ],
+            "holes": [],
+            "witness": [
+              2.6645352591003757e-15,
+              3.2870526722729274e-16
+            ]
+          }
+        ],
+        "frame": null
+      },
+      "component": {
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 10.0,
+      "offset": 0.0
+    },
+    {
+      "mount": [
+        [
+          1.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0
+        ],
+        [
+          0.0,
+          0.0,
+          20.0
+        ]
+      ],
+      "next_stage": 0,
+      "model_id": 2,
+      "shared": null,
+      "suppressed": [],
+      "book": {
+        "depth_expr": "",
+        "offset_expr": "",
+        "source_plane": 0,
+        "source_world": false,
+        "ops": [
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                0
+              ],
+              "connect": false,
+              "radius": 2
+            }
+          ]
+        ],
+        "region": 0,
+        "boundary": [
+          "c1"
+        ],
+        "choices": [
+          {
+            "outer": [
+              "c1"
+            ],
+            "holes": [],
+            "witness": [
+              -1.3322676295501878e-15,
+              1.1846006467368596e-16
+            ]
+          }
+        ],
+        "frame": null
+      },
+      "component": {
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 10.0,
+      "offset": 0.0
+    },
+    {
+      "next_stage": 0,
+      "model_id": 3,
+      "shared": null,
+      "suppressed": [],
+      "book": {
+        "depth_expr": "",
+        "offset_expr": "",
+        "source_plane": 0,
+        "source_world": false,
+        "ops": [
+          [
+            "line",
+            {
+              "connect": false,
+              "points": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  20
+                ]
+              ]
+            }
+          ]
+        ],
+        "region": 0,
+        "frame": null
+      },
+      "component": {
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "plane": 1,
+      "tool": "Poly",
+      "points": [],
+      "depth": 10.0,
+      "offset": 0.0
+    }
+  ],
+  "hidden": [],
+  "format": "solidarcad.sketch/23",
+  "profiles": [
+    {
+      "base": {
+        "key": "loft",
+        "args": {},
+        "sections": [
+          {
+            "id": 1,
+            "book": {
+              "depth_expr": "",
+              "offset_expr": "",
+              "source_plane": 0,
+              "source_world": false,
+              "ops": [
+                [
+                  "circle.center",
+                  {
+                    "center": [
+                      0,
+                      0
+                    ],
+                    "connect": false,
+                    "radius": 4
+                  }
+                ]
+              ],
+              "region": 0,
+              "boundary": [
+                "c1"
+              ],
+              "choices": [
+                {
+                  "outer": [
+                    "c1"
+                  ],
+                  "holes": [],
+                  "witness": [
+                    2.6645352591003757e-15,
+                    3.2870526722729274e-16
+                  ]
+                }
+              ],
+              "frame": null
+            },
+            "variables": [
+              {
+                "id": 1,
+                "name": "Height3",
+                "favorite": true,
+                "expression": "10",
+                "unit": "mm",
+                "comment": "Высота"
+              },
+              {
+                "id": 2,
+                "name": "Half3",
+                "expression": "Height3 / 2",
+                "unit": "mm",
+                "comment": "Половина высоты"
+              }
+            ],
+            "local": {
+              "r": [
+                [
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              ],
+              "t": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            "curves": [
+              "c1"
+            ]
+          },
+          {
+            "id": 2,
+            "book": {
+              "depth_expr": "",
+              "offset_expr": "",
+              "source_plane": 0,
+              "source_world": false,
+              "ops": [
+                [
+                  "circle.center",
+                  {
+                    "center": [
+                      0,
+                      0
+                    ],
+                    "connect": false,
+                    "radius": 2
+                  }
+                ]
+              ],
+              "region": 0,
+              "boundary": [
+                "c1"
+              ],
+              "choices": [
+                {
+                  "outer": [
+                    "c1"
+                  ],
+                  "holes": [],
+                  "witness": [
+                    -1.3322676295501878e-15,
+                    1.1846006467368596e-16
+                  ]
+                }
+              ],
+              "frame": null
+            },
+            "variables": [
+              {
+                "id": 1,
+                "name": "Height3",
+                "favorite": true,
+                "expression": "10",
+                "unit": "mm",
+                "comment": "Высота"
+              },
+              {
+                "id": 2,
+                "name": "Half3",
+                "expression": "Height3 / 2",
+                "unit": "mm",
+                "comment": "Половина высоты"
+              }
+            ],
+            "local": {
+              "r": [
+                [
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              ],
+              "t": [
+                0.0,
+                0.0,
+                20.0
+              ]
+            },
+            "curves": [
+              "c1"
+            ]
+          }
+        ]
+      },
+      "next_stage": 0,
+      "model_id": 4,
+      "shared": null,
+      "suppressed": [],
+      "component": {
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 12.0,
+      "offset": 0.0
+    }
+  ]
+}

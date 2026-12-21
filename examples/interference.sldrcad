@@ -1,0 +1,45 @@
+{
+  "format": "solidarcad.sketch/5",
+  "profiles": [
+    {
+      "plane": 0,
+      "depth": 10,
+      "offset": 0,
+      "tool": "Rect",
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          10,
+          10
+        ]
+      ],
+      "component": {
+        "name": "Опора",
+        "fixed": true
+      }
+    },
+    {
+      "plane": 0,
+      "depth": 10,
+      "offset": 0,
+      "tool": "Rect",
+      "points": [
+        [
+          5,
+          0
+        ],
+        [
+          15,
+          10
+        ]
+      ],
+      "component": {
+        "name": "Ползун",
+        "fixed": false
+      }
+    }
+  ]
+}

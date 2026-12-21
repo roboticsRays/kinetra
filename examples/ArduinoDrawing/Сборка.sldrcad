@@ -1,0 +1,453 @@
+{
+  "variables": [],
+  "selected": 0,
+  "drawing": {
+    "marks": [],
+    "spec": false,
+    "cut": {
+      "mode": 0,
+      "view": 0,
+      "level": 0.0,
+      "gap": 0.0
+    },
+    "leaders": [],
+    "all": true,
+    "a4": false,
+    "hidden": true,
+    "dims": true,
+    "scale": 0,
+    "name": "Фланцевый узел",
+    "code": "РБТ.00.000 СБ",
+    "author": "",
+    "check": "",
+    "material": "",
+    "org": "",
+    "note": "",
+    "date": ""
+  },
+  "versions": [],
+  "sketches": [],
+  "hidden": [],
+  "format": "solidarcad.sketch/10",
+  "profiles": [
+    {
+      "next_stage": 0,
+      "model_id": 1,
+      "shared": null,
+      "suppressed": [],
+      "book": {
+        "depth_expr": "",
+        "offset_expr": "",
+        "source_plane": 0,
+        "source_world": false,
+        "ops": [
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                0
+              ],
+              "diameter": 110
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                0
+              ],
+              "diameter": 30
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                45,
+                0
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                31.8198,
+                31.8198
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                45
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                -31.8198,
+                31.8198
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                -45,
+                0
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                -31.8198,
+                -31.8198
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                -45
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                31.8198,
+                -31.8198
+              ],
+              "diameter": 10
+            }
+          ]
+        ],
+        "region": 0,
+        "boundary": [
+          "c1"
+        ],
+        "choices": [
+          {
+            "outer": [
+              "c1"
+            ],
+            "holes": [
+              [
+                "c10"
+              ],
+              [
+                "c2"
+              ],
+              [
+                "c3"
+              ],
+              [
+                "c4"
+              ],
+              [
+                "c5"
+              ],
+              [
+                "c6"
+              ],
+              [
+                "c7"
+              ],
+              [
+                "c8"
+              ],
+              [
+                "c9"
+              ]
+            ],
+            "witness": [
+              -32.40555806822525,
+              3.968536296283573e-15
+            ]
+          }
+        ],
+        "frame": null
+      },
+      "component": {
+        "source": {
+          "file": "Фланец.sldrcad",
+          "bodies": [
+            1,
+            2,
+            3
+          ],
+          "offset": 0
+        },
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "Фланец",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 12.0,
+      "offset": 0.0
+    },
+    {
+      "next_stage": 0,
+      "model_id": 2,
+      "shared": null,
+      "suppressed": [],
+      "book": {
+        "depth_expr": "",
+        "offset_expr": "",
+        "source_plane": 0,
+        "source_world": false,
+        "ops": [
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                0
+              ],
+              "diameter": 64
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                0
+              ],
+              "diameter": 30
+            }
+          ]
+        ],
+        "region": 0,
+        "boundary": [
+          "c1"
+        ],
+        "choices": [
+          {
+            "outer": [
+              "c1"
+            ],
+            "holes": [
+              [
+                "c2"
+              ]
+            ],
+            "witness": [
+              -19.474694289613517,
+              2.3849622026148428e-15
+            ]
+          }
+        ],
+        "frame": null
+      },
+      "component": {
+        "source": {
+          "file": "Фланец.sldrcad",
+          "bodies": [
+            1,
+            2,
+            3
+          ],
+          "offset": 1
+        },
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "Бурт",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 10.0,
+      "offset": 12.0
+    },
+    {
+      "next_stage": 0,
+      "model_id": 3,
+      "shared": null,
+      "suppressed": [],
+      "book": {
+        "depth_expr": "",
+        "offset_expr": "",
+        "source_plane": 0,
+        "source_world": false,
+        "ops": [
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                0
+              ],
+              "diameter": 48
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                0
+              ],
+              "diameter": 30
+            }
+          ]
+        ],
+        "region": 0,
+        "boundary": [
+          "c1"
+        ],
+        "choices": [
+          {
+            "outer": [
+              "c1"
+            ],
+            "holes": [
+              [
+                "c2"
+              ]
+            ],
+            "witness": [
+              -15.698271936631139,
+              1.9224838479340046e-15
+            ]
+          }
+        ],
+        "frame": null
+      },
+      "component": {
+        "source": {
+          "file": "Фланец.sldrcad",
+          "bodies": [
+            1,
+            2,
+            3
+          ],
+          "offset": 2
+        },
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "Ступица",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 22.0,
+      "offset": 22.0
+    }
+  ]
+}

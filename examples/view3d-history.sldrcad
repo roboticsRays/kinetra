@@ -1,0 +1,195 @@
+{
+  "format": "solidarcad.sketch/13",
+  "selected": 0,
+  "profiles": [
+    {
+      "model_id": 1,
+      "tool": "Poly",
+      "points": [],
+      "plane": 0,
+      "depth": 12,
+      "offset": 0,
+      "base": {
+        "key": "box",
+        "args": {
+          "length": 80,
+          "width": 50,
+          "height": 12,
+          "corner": [
+            -40,
+            -25,
+            0
+          ]
+        }
+      },
+      "details": [
+        {
+          "id": 1,
+          "after": 0,
+          "kind": {
+            "Model": {
+              "key": "hole",
+              "args": {
+                "position": [
+                  -25,
+                  0,
+                  12
+                ],
+                "diameter": 10
+              },
+              "anchor": {
+                "predecessor": null,
+                "normal": [
+                  0,
+                  0,
+                  1
+                ],
+                "level": 12,
+                "outer": true
+              }
+            }
+          }
+        },
+        {
+          "id": 2,
+          "after": 0,
+          "kind": {
+            "Model": {
+              "key": "hole",
+              "args": {
+                "position": [
+                  25,
+                  0,
+                  12
+                ],
+                "diameter": 10
+              },
+              "anchor": {
+                "predecessor": 1,
+                "normal": [
+                  0,
+                  0,
+                  1
+                ],
+                "level": 12,
+                "outer": true
+              }
+            }
+          }
+        },
+        {
+          "id": 3,
+          "after": 0,
+          "kind": {
+            "Model": {
+              "key": "cylinder",
+              "args": {
+                "base": [
+                  0,
+                  0,
+                  10
+                ],
+                "radius": 14,
+                "height": 18,
+                "operation": "join"
+              }
+            }
+          }
+        },
+        {
+          "id": 4,
+          "after": 0,
+          "kind": {
+            "Model": {
+              "key": "hole",
+              "args": {
+                "position": [
+                  0,
+                  0,
+                  28
+                ],
+                "diameter": 14
+              }
+            }
+          }
+        }
+      ],
+      "resume_at": 3,
+      "stage_labels": {
+        "1": [
+          "Левое отверстие",
+          "Основание"
+        ],
+        "2": [
+          "Правое отверстие",
+          "Основание"
+        ],
+        "3": [
+          "Бобышка",
+          "Ступица"
+        ],
+        "4": [
+          "Центральное отверстие",
+          "Ступица"
+        ]
+      }
+    }
+  ],
+  "views": {
+    "home": null,
+    "named": {
+      "Сверху": {
+        "tilt": 0,
+        "yaw": 0
+      },
+      "Разрез Y": {
+        "section": [
+          1,
+          0.5,
+          true
+        ],
+        "lens": "Hybrid"
+      },
+      "Перспектива": {
+        "lens": "Perspective",
+        "ground": "Projected"
+      }
+    },
+    "sets": {
+      "Опора": [
+        1
+      ]
+    },
+    "notes": [],
+    "cuts": {
+      "По оси отверстий": [
+        1,
+        0.5,
+        true
+      ],
+      "Поперечное": [
+        0,
+        0.5,
+        false
+      ]
+    },
+    "nodes": [
+      {
+        "key": "construct.plane.offset",
+        "name": "Верх ступицы",
+        "args": {
+          "base": "XY",
+          "offset": 28
+        }
+      },
+      {
+        "key": "construct.axis.two_planes",
+        "name": "Ось детали",
+        "args": {
+          "a": "XZ",
+          "b": "YZ"
+        }
+      }
+    ]
+  }
+}

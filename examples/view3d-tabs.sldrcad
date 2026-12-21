@@ -1,0 +1,58 @@
+{
+  "format": "solidarcad.sketch/12",
+  "selected": 0,
+  "profiles": [
+    {
+      "model_id": 1,
+      "component": {
+        "name": "Стенка"
+      },
+      "tool": "Poly",
+      "points": [],
+      "plane": 0,
+      "depth": 10,
+      "offset": 0,
+      "base": {
+        "key": "box",
+        "args": {
+          "length": 30,
+          "width": 3,
+          "height": 20,
+          "corner": [
+            5,
+            20,
+            3
+          ]
+        }
+      }
+    },
+    {
+      "model_id": 2,
+      "component": {
+        "name": "Дно"
+      },
+      "tool": "Poly",
+      "points": [],
+      "plane": 0,
+      "depth": 10,
+      "offset": 0,
+      "base": {
+        "key": "box",
+        "args": {
+          "length": 40,
+          "width": 40,
+          "height": 3,
+          "corner": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    }
+  ],
+  "views": {
+    "home": null,
+    "named": {}
+  }
+}

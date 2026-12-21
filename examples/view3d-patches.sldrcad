@@ -1,0 +1,23 @@
+{
+  "format":"solidarcad.sketch/16",
+  "selected":0,
+  "profiles":[
+    {
+      "model_id":1,
+      "component":{"name":"Заготовка"},
+      "tool":"Poly","points":[],"plane":0,"depth":10,"offset":0,
+      "base":{"key":"box","args":{"length":40,"width":20,"height":10,"corner":[0,0,0]}}
+    },
+    {
+      "model_id":2,
+      "component":{"name":"Секущая опора"},
+      "tool":"Poly","points":[],"plane":0,"depth":20,"offset":0,
+      "base":{"key":"box","args":{"length":10,"width":30,"height":20,"corner":[10,-5,18]}},
+      "details":[
+        {"id":1,"after":0,"kind":{"Model":{"key":"split_face","args":{"faces":[[10,2,23]],"plane":{"origin":[0,8,0],"normal":[0,1,0]}}}}}
+      ],
+      "stage_labels":{"1":["Два участка при X = 10",""]}
+    }
+  ],
+  "views":{"home":null,"named":{},"sequence":[[2,1]]}
+}

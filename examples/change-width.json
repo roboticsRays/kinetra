@@ -1,0 +1,14 @@
+{
+  "format": "solidarcad.proposal/1",
+  "id": "demo-17",
+  "project": "panel-demo",
+  "baseRevision": 12,
+  "changes": [
+    {
+      "action": "parameter.set",
+      "parameter": "width",
+      "value": 100,
+      "unit": "mm"
+    }
+  ]
+}

@@ -1,0 +1,409 @@
+use super::*;
+
+fn line(ui: &mut Ui, h: f32) -> Rect {
+    ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover())
+        .0
+}
+fn tick(ui: &mut Ui, title: &str, h: f32, on: bool, enabled: bool) -> bool {
+    let r = line(ui, h);
+    let response = hit(ui, r, ("display", title), enabled);
+    let c = r.right_center() - vec2(14., 0.);
+    if response.hovered() && enabled {
+        ui.painter().rect_filled(r, 4., WASH);
+    }
+    left(
+        ui,
+        r.left_center(),
+        title,
+        if r.width() < 252. { 12.5 } else { 14. },
+        false,
+        if enabled { NAVY } else { OFF },
+    );
+    outline(
+        ui,
+        centered(c, 16.),
+        4.,
+        if on { BLUE } else { WHITE },
+        if on {
+            BLUE
+        } else {
+            Color32::from_rgb(169, 189, 220)
+        },
+    );
+    if on {
+        ui.painter().add(Shape::line(
+            vec![c + vec2(-4., 0.), c + vec2(-1., 3.), c + vec2(4., -3.)],
+            Stroke::new(1.35, WHITE),
+        ));
+    }
+    response.clicked()
+}
+impl Studio2 {
+    pub(super) fn definition(&self) -> (&'static str, Color32) {
+        if self.scene.error.is_some() {
+            ("Ошибка эскиза", Color32::from_rgb(190, 54, 75))
+        } else if self.scene.lines.is_empty() && self.scene.points.len() <= 1 {
+            ("Пустой эскиз", MUTED)
+        } else if !self.scene.redundant.is_empty() {
+            ("Избыточные связи", Color32::from_rgb(185, 100, 30))
+        } else if self.scene.status.starts_with("Определён") {
+            ("Полностью определён", GREEN)
+        } else {
+            ("Не полностью определён", MUTED)
+        }
+    }
+}
+impl Editor {
+    pub(super) fn sketch_palette(&mut self, ui: &mut Ui, m: Metrics) {
+        let Some(a) = self.pen() else { return };
+        let tool = a.tool.clone();
+        let detail = self.sk_ui.details;
+        let editing = tool != "@select" || !a.picks.is_empty() || !a.report.is_empty();
+        let r = ui.available_rect_before_wrap();
+        let (head, end, margin) = if m.small {
+            (38., 48., 10.)
+        } else {
+            (60., 69., 16.)
+        };
+        let p = ui.painter();
+        p.vline(r.left(), r.y_range(), Stroke::new(1., LINE));
+        p.hline(r.x_range(), r.top() + head - 1., Stroke::new(1., LINE));
+        p.hline(r.x_range(), r.bottom() - end, Stroke::new(1., LINE));
+        let at = r.min + vec2(margin, head * 0.5);
+        let title = match detail {
+            "$history" => "История",
+            "$filters" => "Фильтры выбора",
+            "$params" => "Параметры",
+            "dims" => "Размеры",
+            "relations" => "Зависимости",
+            "objects" => "Объекты",
+            _ => "Палитра эскиза",
+        };
+        let icon = centered(at + vec2(12., 0.), 24.);
+        if detail.is_empty() && tool != "@select" {
+            tool_icon(ui, &tool, "PenTool", icon, true);
+        } else {
+            glyph(ui, "PenTool", icon.center(), 20., true);
+        }
+        left(
+            ui,
+            at + vec2(34., 0.),
+            title,
+            if m.small { 15. } else { 17. },
+            true,
+            INK,
+        );
+        if image_button(
+            ui,
+            centered(pos2(r.right() - 29., at.y), 28.),
+            if detail.is_empty() { "PanelRight" } else { "X" },
+            "Свернуть панель",
+            false,
+            true,
+        )
+        .clicked()
+        {
+            if detail.is_empty() {
+                self.shell.hide_right = true;
+            } else {
+                self.reveal("");
+            }
+        }
+        let ok = Rect::from_center_size(
+            r.center_bottom() - vec2(0., end * 0.5),
+            vec2(
+                r.width() - 2. * margin - 2.,
+                if m.small { 32. } else { 39. },
+            ),
+        );
+        let enabled = self.ready_to_finish();
+        let res = hit(ui, ok, "confirm-sketch", enabled);
+        let col = if enabled { BLUE } else { OFF };
+        outline(
+            ui,
+            ok,
+            5.,
+            if res.hovered() && enabled {
+                PALE
+            } else {
+                WHITE
+            },
+            if enabled {
+                Color32::from_rgb(188, 214, 255)
+            } else {
+                LINE
+            },
+        );
+        check(ui, ok.center() - vec2(62., 0.), col);
+        center(
+            ui,
+            ok.center() + vec2(11., 0.),
+            "Завершить эскиз",
+            14.,
+            true,
+            col,
+        );
+        if res.clicked() {
+            self.sk_command("$finish");
+            return;
+        }
+        let rect = Rect::from_min_max(r.min + vec2(margin, head), r.max - vec2(margin, end));
+        let mut list = ui.new_child(UiBuilder::new().max_rect(rect));
+        list.shrink_clip_rect(rect);
+        list.spacing_mut().text_edit_width = rect.width().min(190.);
+        ScrollArea::vertical()
+            .id_salt(("sk-options", detail, &tool, editing))
+            .auto_shrink([false, false])
+            .show(&mut list, |ui| {
+                let Some(d) = &mut self.draft else { return };
+                ui.add_space(if m.small { 6. } else { 14. });
+                if !detail.is_empty() {
+                    if let (Some(a), Some(b)) = (&mut d.studio, &mut d.spec.book) {
+                        match detail {
+                            "$history" => a.history_ui(ui, b),
+                            "$params" => a.sketch_parameters(ui, b),
+                            "$filters" => {
+                                for (v, t) in a.filters.iter_mut().zip([
+                                    "Точки",
+                                    "Кривые",
+                                    "Размеры",
+                                    "Ограничения",
+                                ]) {
+                                    ui.checkbox(v, t);
+                                }
+                            }
+                            "dims" | "relations" => {
+                                let mut pick = None;
+                                for (id, name, _) in &a.scene.rules {
+                                    if a.scene.dimension_ids.contains(id) == (detail == "dims")
+                                        && ui
+                                            .selectable_label(
+                                                a.picks.contains(id),
+                                                format!("{name} · {id}"),
+                                            )
+                                            .clicked()
+                                    {
+                                        pick = Some(id.clone());
+                                    }
+                                }
+                                if let Some(id) = pick {
+                                    a.choose("@select");
+                                    a.picks = vec![id];
+                                    self.sk_ui.details = "";
+                                }
+                                if ui.button("Все объекты эскиза").clicked() {
+                                    self.sk_ui.details = "objects";
+                                }
+                            }
+                            _ => a.list(ui, b),
+                        }
+                    }
+                    return;
+                }
+                if editing {
+                    Studio2::panel(d, ui, &self.doc);
+                    ui.separator();
+                }
+                let Some(a) = d.studio.as_mut() else { return };
+                ui.spacing_mut().item_spacing = Vec2::ZERO;
+                let scale = if m.small {
+                    0.715
+                } else {
+                    (rect.height() / 660.).clamp(0.85, 1.)
+                };
+                let card = line(ui, 70. * scale);
+                outline(ui, card, 8., TINT, Color32::from_rgb(210, 228, 255));
+                let x = if card.width() < 253. { 37. } else { 45. };
+                glyph(
+                    ui,
+                    "Plane",
+                    card.left_center() + vec2(x * 0.5, 0.),
+                    22.,
+                    true,
+                );
+                left(
+                    ui,
+                    card.left_center() + vec2(x, -10.),
+                    &format!(
+                        "Эскиз {} · {}",
+                        d.saved.unwrap_or(self.doc.sketches.len()) + 1,
+                        PLANES[d.spec.plane]
+                    ),
+                    14.5,
+                    true,
+                    INK,
+                );
+                let (status, color) = a.definition();
+                let at = card.left_center() + vec2(x, 12.);
+                if color == GREEN {
+                    ui.painter()
+                        .circle_stroke(at + vec2(7., 0.), 6.4, Stroke::new(1., color));
+                    check(ui, at + vec2(7., 0.), color);
+                }
+                left(
+                    ui,
+                    at + vec2(if color == GREEN { 20. } else { 0. }, 0.),
+                    status,
+                    if card.width() < 255. { 11. } else { 12.5 },
+                    false,
+                    color,
+                );
+                hit(ui, card, "status", false).on_hover_text(&a.scene.status);
+                if image_button(
+                    ui,
+                    centered(card.right_center() - vec2(22., 0.), 26.),
+                    "RefreshCw",
+                    "Пересчитать эскиз",
+                    false,
+                    true,
+                )
+                .clicked()
+                {
+                    if let Some(b) = &d.spec.book {
+                        a.cache = None;
+                        if let Err(e) = a.refresh(b) {
+                            a.report = e.to_string();
+                        }
+                    }
+                }
+                let mut action = None;
+                let mut fit = false;
+                for (i, t) in ["Параметры", "Отображение", "Построение"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let head = line(ui, (if i == 0 { 49. } else { 46. }) * scale);
+                    left(ui, head.left_center(), t, 15., true, INK);
+                    chev(
+                        ui,
+                        head.right_center() - vec2(8., 0.),
+                        !self.sk_ui.folded[i],
+                        NAVY,
+                    );
+                    if hit(ui, head, t, true).clicked() {
+                        self.sk_ui.folded[i] ^= true;
+                    }
+                    if !self.sk_ui.folded[i] {
+                        let v = &a.scene.view;
+                        let h = 31. * scale;
+                        match i {
+                            0 => {
+                                let r = line(ui, 39. * scale);
+                                left(ui, r.left_center(), "Тип линии", 14., false, NAVY);
+                                let group = Rect::from_center_size(
+                                    r.right_center() - vec2(54., 0.),
+                                    vec2(108., 32. * scale),
+                                );
+                                outline(ui, group, 6., WHITE, LINE);
+                                for (k, name) in ["Основная", "Вспомогательная", "Осевая"]
+                                    .into_iter()
+                                    .enumerate()
+                                {
+                                    let c = group.left_center() + vec2(19. + k as f32 * 35., 0.);
+                                    let rect = Rect::from_center_size(c, vec2(33., 26. * scale));
+                                    let res = hit(ui, rect, name, true).on_hover_text(name);
+                                    if res.clicked() {
+                                        a.palette.style = k;
+                                        a.guide = k != 0;
+                                    }
+                                    if k == a.palette.style || res.hovered() {
+                                        ui.painter().rect_filled(rect, 4., PALE);
+                                    }
+                                    let delta = vec2(8., -5.8);
+                                    let pen = Stroke::new(1.25, BLUE);
+                                    if k == 0 {
+                                        ui.painter().line_segment([c - delta, c + delta], pen);
+                                    } else if k == 1 {
+                                        ui.painter().add(Shape::dashed_line(
+                                            &[c - delta, c + delta],
+                                            pen,
+                                            3.,
+                                            2.,
+                                        ));
+                                    } else {
+                                        ui.painter().rect_stroke(
+                                            centered(c, 13.),
+                                            0.,
+                                            pen,
+                                            StrokeKind::Inside,
+                                        );
+                                        ui.painter().add(Shape::dashed_line(
+                                            &[c - vec2(9., 0.), c + vec2(9., 0.)],
+                                            pen,
+                                            2.,
+                                            1.5,
+                                        ));
+                                    }
+                                }
+                                let r = line(ui, 40. * scale);
+                                left(ui, r.left_center(), "Вид по нормали", 14., false, NAVY);
+                                glyph(ui, "Plane", r.right_center() - vec2(15., 0.), 18., true);
+                                if hit(ui, r, "normal", true).clicked() {
+                                    fit = true;
+                                }
+                                if tick(ui, "Сетка эскиза", h, !v.hide_grid, true) {
+                                    action = Some(("grid", v.hide_grid));
+                                }
+                                if tick(ui, "Привязка к сетке", h, d.snap && !v.no_snap, true)
+                                {
+                                    d.snap = !d.snap || v.no_snap;
+                                    if v.no_snap {
+                                        action = Some(("snap", true));
+                                    }
+                                }
+                                if tick(ui, "Сечение", h, v.slice, d.on_face.is_some()) {
+                                    action = Some(("slice", !v.slice));
+                                }
+                            }
+                            1 => {
+                                for (name, id, on) in [
+                                    ("Профили", "show_profile", !v.hide_profile),
+                                    ("Точки", "show_points", !v.hide_points),
+                                    (
+                                        "Размеры",
+                                        "show_dimensions",
+                                        a.show_dims && !v.hide_dimensions,
+                                    ),
+                                    (
+                                        "Зависимости",
+                                        "show_constraints",
+                                        a.show && !v.hide_constraints,
+                                    ),
+                                    (
+                                        "Спроецированная геометрия",
+                                        "show_projected",
+                                        !v.hide_projected,
+                                    ),
+                                    (
+                                        "Вспомогательная геометрия",
+                                        "show_construction",
+                                        !v.hide_construction,
+                                    ),
+                                ] {
+                                    if tick(ui, name, h, on, true) {
+                                        action = Some((id, !on));
+                                    }
+                                }
+                            }
+                            _ => {
+                                if tick(ui, "3D-эскиз", h, v.three_d, true) {
+                                    action = Some(("sketch_3d", !v.three_d));
+                                }
+                            }
+                        }
+                        ui.add_space(10. * scale);
+                    }
+                    if i < 2 {
+                        let y = ui.cursor().min.y;
+                        ui.painter().hline(r.x_range(), y, Stroke::new(1., LINE));
+                    }
+                }
+                if fit {
+                    self.sk_command("$normal");
+                }
+                if let Some((id, v)) = action {
+                    self.option(id, v);
+                }
+            });
+    }
+}

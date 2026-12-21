@@ -1,0 +1,27 @@
+[package]
+name = "solidarcad-desktop"
+version = "0.8.0-preview.5"
+edition = "2024"
+publish = false
+workspace = "../../crates/cad-solidcraft"
+
+[features]
+manual-audit = []
+
+[dependencies]
+base64 = "0.22.1"
+cad-values = { path = "../../tmp/sc/solidcore/crates/cad-values" }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+kurbo = "0.13.1"
+svgtypes = "0.16.2"
+ttf-parser = "0.25.1"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+wgpu = { version = "24", default-features = false, features = ["dx12"] }
+solidarcad-step = { path = "../../crates/cad-solidcraft" }
+solidarcad-contracts = { path = "../../crates/contracts" }
+solidarcad-firmware = { path = "../../crates/firmware" }
+solidcore-tess = { path = "../../tmp/sc/solidcore/crates/solidcore-tess" }
+eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland"] }
+solidcraft-engine-cam = { package = "solidarcad-engine-cam", path = "../../crates/cad-solidcraft/engine-cam" }
+solidcraft-engine = { path = "../../tmp/sc/crates/engine", default-features = false, features = ["solidcore"] }

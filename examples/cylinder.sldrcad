@@ -1,0 +1,210 @@
+{
+  "views": {
+    "home": null,
+    "axes": null,
+    "notes": [],
+    "named": {}
+  },
+  "variables": [],
+  "selected": 0,
+  "drawing": {
+    "marks": [],
+    "spec": false,
+    "cut": {
+      "mode": 0,
+      "view": 0,
+      "level": 0.0,
+      "gap": 0.0
+    },
+    "leaders": [],
+    "all": true,
+    "a4": false,
+    "hidden": true,
+    "dims": true,
+    "scale": 0,
+    "name": "",
+    "code": "",
+    "author": "",
+    "check": "",
+    "material": "",
+    "org": "",
+    "note": "",
+    "date": ""
+  },
+  "versions": [],
+  "sketches": [
+    {
+      "next_stage": 0,
+      "model_id": 1,
+      "shared": null,
+      "suppressed": [],
+      "book": {
+        "depth_expr": "",
+        "offset_expr": "",
+        "source_plane": 0,
+        "source_world": false,
+        "ops": [
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                0
+              ],
+              "connect": false,
+              "radius": 50
+            }
+          ]
+        ],
+        "region": 0,
+        "frame": null
+      },
+      "component": {
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 12.0,
+      "offset": 0.0
+    }
+  ],
+  "hidden": [],
+  "format": "solidarcad.sketch/11",
+  "profiles": [
+    {
+      "pull": {
+        "source": null,
+        "direction": "One",
+        "reverse": false,
+        "start": 0.0,
+        "distance": [
+          80.0,
+          5.0
+        ],
+        "limits": [
+          null,
+          null
+        ],
+        "beyond": [
+          0.0,
+          0.0
+        ]
+      },
+      "next_stage": 0,
+      "model_id": 2,
+      "shared": 1,
+      "suppressed": [],
+      "book": {
+        "depth_expr": "",
+        "offset_expr": "",
+        "source_plane": 0,
+        "source_world": false,
+        "ops": [
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                0
+              ],
+              "connect": false,
+              "radius": 50
+            }
+          ]
+        ],
+        "region": 0,
+        "boundary": [
+          "c1"
+        ],
+        "choices": [
+          {
+            "outer": [
+              "c1"
+            ],
+            "holes": [],
+            "witness": [
+              1.4210854715202004e-14,
+              2.2398753672764625e-15
+            ]
+          }
+        ],
+        "frame": null
+      },
+      "component": {
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 80.0,
+      "offset": 0.0
+    }
+  ]
+}

@@ -1,0 +1,341 @@
+{
+  "views": {
+    "home": null,
+    "axes": null,
+    "notes": [],
+    "named": {}
+  },
+  "variables": [],
+  "selected": 1,
+  "drawing": {
+    "marks": [],
+    "spec": false,
+    "cut": {
+      "mode": 0,
+      "view": 0,
+      "level": 0.0,
+      "gap": 0.0
+    },
+    "leaders": [],
+    "all": true,
+    "a4": false,
+    "hidden": true,
+    "dims": true,
+    "scale": 0,
+    "name": "",
+    "code": "",
+    "author": "",
+    "check": "",
+    "material": "",
+    "org": "",
+    "note": "",
+    "date": ""
+  },
+  "versions": [],
+  "sketches": [
+    {
+      "next_stage": 0,
+      "model_id": 2,
+      "shared": null,
+      "suppressed": [],
+      "book": {
+        "depth_expr": "",
+        "offset_expr": "",
+        "source_plane": 0,
+        "source_world": false,
+        "ops": [
+          [
+            "line",
+            {
+              "points": [
+                [
+                  5,
+                  -2
+                ],
+                [
+                  5,
+                  10
+                ],
+                [
+                  15,
+                  20
+                ],
+                [
+                  15,
+                  25
+                ]
+              ]
+            }
+          ]
+        ],
+        "region": 0,
+        "frame": null
+      },
+      "component": {
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 10.0,
+      "offset": 0.0
+    }
+  ],
+  "hidden": [],
+  "format": "solidarcad.sketch/17",
+  "profiles": [
+    {
+      "base": {
+        "key": "box",
+        "args": {
+          "corner": [
+            0,
+            0,
+            0
+          ],
+          "height": 10,
+          "length": 40,
+          "width": 20
+        }
+      },
+      "next_stage": 1,
+      "model_id": 1,
+      "shared": null,
+      "suppressed": [],
+      "component": {
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "Блок",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "details": [
+        {
+          "id": 1,
+          "disabled": false,
+          "expressions": [
+            "",
+            "",
+            "",
+            ""
+          ],
+          "after": 0,
+          "kind": {
+            "Model": {
+              "key": "split_body",
+              "args": {
+                "curves": [
+                  "l1",
+                  "l2",
+                  "l3"
+                ],
+                "extend": true,
+                "plane": "chain",
+                "whole_curves": true
+              },
+              "chain": {
+                "id": 2,
+                "book": {
+                  "depth_expr": "",
+                  "offset_expr": "",
+                  "source_plane": 0,
+                  "source_world": false,
+                  "ops": [
+                    [
+                      "line",
+                      {
+                        "points": [
+                          [
+                            5,
+                            -2
+                          ],
+                          [
+                            5,
+                            10
+                          ],
+                          [
+                            15,
+                            20
+                          ],
+                          [
+                            15,
+                            25
+                          ]
+                        ]
+                      }
+                    ]
+                  ],
+                  "region": 0,
+                  "frame": null
+                },
+                "variables": [],
+                "local": {
+                  "r": [
+                    [
+                      1.0,
+                      0.0,
+                      0.0
+                    ],
+                    [
+                      0.0,
+                      1.0,
+                      0.0
+                    ],
+                    [
+                      0.0,
+                      0.0,
+                      1.0
+                    ]
+                  ],
+                  "t": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                },
+                "curves": [
+                  "l1",
+                  "l2",
+                  "l3"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 10.0,
+      "offset": 0.0
+    },
+    {
+      "base": {
+        "key": "split_result",
+        "args": {
+          "curves": [
+            "l1",
+            "l2",
+            "l3"
+          ],
+          "extend": true,
+          "piece": 1,
+          "plane": "chain",
+          "source_step": 1,
+          "whole_curves": true
+        },
+        "tool": {
+          "id": 1,
+          "record": "{\"version\":5,\"tolerance\":0.00002,\"regions\":[{\"shells\":[0],\"void\":false},{\"shells\":[0],\"void\":false}],\"shells\":[{\"kind\":\"faces\",\"faces\":[{\"face\":0,\"forward\":true},{\"face\":1,\"forward\":false},{\"face\":2,\"forward\":false},{\"face\":3,\"forward\":true},{\"face\":4,\"forward\":true},{\"face\":5,\"forward\":true},{\"face\":6,\"forward\":true}],\"wires\":[]}],\"faces\":[{\"surface\":{\"kind\":\"plane\",\"origin\":[44.59674775249769,-14.596747752497691,0.0],\"u_axis\":[-1.0,0.0,0.0],\"v_axis\":[0.0,1.0,0.0]},\"domain\":[[0.0,49.19349550499538],[0.0,49.19349550499538]],\"loops\":[{\"kind\":\"edges\",\"edges\":[{\"edge\":0,\"forward\":false,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.1666666666666666,0.1666666666666666,1.0,1.0],\"points\":[[39.59674775249769,14.596747752497691],[39.59674775249769,24.59674775249769]]}},{\"edge\":1,\"forward\":false,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,0.125,0.125],\"points\":[[44.59674775249769,14.596747752497691],[39.59674775249769,14.596747752497691]]}},{\"edge\":2,\"forward\":false,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,1.0,1.0],\"points\":[[44.59674775249769,34.59674775249769],[44.59674775249769,14.596747752497691]]}},{\"edge\":3,\"forward\":false,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.625,0.625,1.0,1.0],\"points\":[[29.59674775249769,34.59674775249769],[44.59674775249769,34.59674775249769]]}},{\"edge\":4,\"forward\":false,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,1.0,1.0],\"points\":[[39.5967477524977,24.59674775249769],[29.596747752497695,34.59674775249769]]}}]}]},{\"surface\":{\"kind\":\"plane\",\"origin\":[15.0,20.0,-3.23606797749979],\"u_axis\":[-0.7071067811865476,-0.7071067811865476,0.0],\"v_axis\":[0.0,0.0,1.0]},\"domain\":[[0.0,14.142135623730953],[0.0,16.47213595499958]],\"loops\":[{\"kind\":\"edges\",\"edges\":[{\"edge\":4,\"forward\":false,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,1.0,1.0],\"points\":[[14.142135623730956,3.23606797749979],[1.7763568394002505e-15,3.23606797749979]]}},{\"edge\":7,\"forward\":true,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.19645709495966046,0.19645709495966046,0.8035429050403395,0.8035429050403395],\"points\":[[14.142135623730951,3.23606797749979],[14.142135623730951,13.23606797749979]]}},{\"edge\":6,\"forward\":false,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,1.0,1.0],\"points\":[[2.5121479338940403e-15,13.23606797749979],[14.142135623730955,13.23606797749979]]}},{\"edge\":5,\"forward\":false,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,1.0,1.0],\"points\":[[0.0,3.2360679774997863],[0.0,13.236067977499797]]}}]}]},{\"surface\":{\"kind\":\"plane\",\"origin\":[5.0,10.0,-3.23606797749979],\"u_axis\":[0.0,-1.0,0.0],\"v_axis\":[0.0,0.0,1.0]},\"domain\":[[0.0,12.0],[0.0,16.47213595499958]],\"loops\":[{\"kind\":\"edges\",\"edges\":[{\"edge\":0,\"forward\":false,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.1666666666666666,0.1666666666666666,1.0,1.0],\"points\":[[10.0,3.23606797749979],[-1.7763568394002505e-15,3.23606797749979]]}},{\"edge\":9,\"forward\":false,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,1.0,1.0],\"points\":[[10.0,13.23606797749979],[10.0,3.23606797749979]]}},{\"edge\":8,\"forward\":false,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,0.8333333333333334,0.8333333333333334],\"points\":[[0.0,13.23606797749979],[10.0,13.23606797749979]]}},{\"edge\":7,\"forward\":false,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.19645709495966046,0.19645709495966046,0.8035429050403395,0.8035429050403395],\"points\":[[0.0,3.23606797749979],[0.0,13.23606797749979]]}}]}]},{\"surface\":{\"kind\":\"plane\",\"origin\":[44.59674775249769,-14.596747752497691,10.0],\"u_axis\":[0.0,1.0,0.0],\"v_axis\":[-1.0,0.0,0.0]},\"domain\":[[0.0,49.19349550499538],[0.0,49.19349550499538]],\"loops\":[{\"kind\":\"edges\",\"edges\":[{\"edge\":8,\"forward\":false,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,0.8333333333333334,0.8333333333333334],\"points\":[[24.59674775249769,39.59674775249769],[14.596747752497691,39.59674775249769]]}},{\"edge\":6,\"forward\":false,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,1.0,1.0],\"points\":[[34.59674775249769,29.596747752497695],[24.59674775249769,39.59674775249769]]}},{\"edge\":10,\"forward\":true,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.6250000000000001,0.6250000000000001,1.0,1.0],\"points\":[[34.59674775249769,29.596747752497695],[34.59674775249769,44.59674775249769]]}},{\"edge\":11,\"forward\":true,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,1.0,1.0],\"points\":[[34.59674775249769,44.59674775249769],[14.596747752497691,44.59674775249769]]}},{\"edge\":12,\"forward\":true,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,0.125,0.125],\"points\":[[14.596747752497691,44.59674775249769],[14.596747752497691,39.59674775249769]]}}]}]},{\"surface\":{\"kind\":\"plane\",\"origin\":[0.0,0.0,0.0],\"u_axis\":[1.0,0.0,0.0],\"v_axis\":[-0.0,0.0,1.0]},\"domain\":[[0.0,40.0],[0.0,10.0]],\"loops\":[{\"kind\":\"edges\",\"edges\":[{\"edge\":9,\"forward\":false,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,1.0,1.0],\"points\":[[5.0,10.0],[5.0,0.0]]}},{\"edge\":12,\"forward\":false,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,0.125,0.125],\"points\":[[0.0,10.0],[5.0,10.0]]}},{\"edge\":13,\"forward\":false,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,1.0,1.0],\"points\":[[0.0,0.0],[0.0,10.0]]}},{\"edge\":1,\"forward\":true,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,0.125,0.125],\"points\":[[0.0,0.0],[5.0,0.0]]}}]}]},{\"surface\":{\"kind\":\"plane\",\"origin\":[0.0,20.0,0.0],\"u_axis\":[0.0,-1.0,0.0],\"v_axis\":[0.0,0.0,1.0]},\"domain\":[[0.0,20.0],[0.0,10.0]],\"loops\":[{\"kind\":\"edges\",\"edges\":[{\"edge\":14,\"forward\":false,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,1.0,1.0],\"points\":[[0.0,0.0],[0.0,10.0]]}},{\"edge\":2,\"forward\":true,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,1.0,1.0],\"points\":[[0.0,0.0],[20.0,0.0]]}},{\"edge\":13,\"forward\":true,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,1.0,1.0],\"points\":[[20.0,0.0],[20.0,10.0]]}},{\"edge\":11,\"forward\":false,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,1.0,1.0],\"points\":[[0.0,10.0],[20.0,10.0]]}}]}]},{\"surface\":{\"kind\":\"plane\",\"origin\":[40.0,20.0,0.0],\"u_axis\":[-1.0,0.0,0.0],\"v_axis\":[0.0,0.0,1.0]},\"domain\":[[0.0,40.0],[0.0,10.0]],\"loops\":[{\"kind\":\"edges\",\"edges\":[{\"edge\":5,\"forward\":false,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,1.0,1.0],\"points\":[[25.0,-3.552713678800501e-15],[25.0,10.000000000000007]]}},{\"edge\":3,\"forward\":true,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.625,0.625,1.0,1.0],\"points\":[[25.0,0.0],[40.0,0.0]]}},{\"edge\":14,\"forward\":true,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.0,0.0,1.0,1.0],\"points\":[[40.0,0.0],[40.0,10.0]]}},{\"edge\":10,\"forward\":false,\"pcurve\":{\"kind\":\"spline\",\"knots\":[0.6250000000000001,0.6250000000000001,1.0,1.0],\"points\":[[25.000000000000004,10.0],[40.0,10.0]]}}]}]}],\"edges\":[{\"curve\":{\"kind\":\"line\",\"start\":[5.0,-2.0,0.0],\"end\":[5.0,10.000000000000002,0.0]},\"interval\":[0.1666666666666666,1.0],\"vertices\":[0,1],\"tolerance\":0.00002,\"uses\":[{\"face\":0,\"loop\":0,\"position\":0,\"upper\":true},{\"face\":2,\"loop\":0,\"position\":0,\"upper\":true}]},{\"curve\":{\"kind\":\"line\",\"start\":[0.0,0.0,0.0],\"end\":[40.0,0.0,0.0]},\"interval\":[0.0,0.125],\"vertices\":[2,0],\"tolerance\":0.00002,\"uses\":[{\"face\":0,\"loop\":0,\"position\":1,\"upper\":true},{\"face\":4,\"loop\":0,\"position\":3,\"upper\":false}]},{\"curve\":{\"kind\":\"line\",\"start\":[0.0,20.0,0.0],\"end\":[0.0,0.0,0.0]},\"interval\":[0.0,1.0],\"vertices\":[3,2],\"tolerance\":0.00002,\"uses\":[{\"face\":0,\"loop\":0,\"position\":2,\"upper\":true},{\"face\":5,\"loop\":0,\"position\":1,\"upper\":false}]},{\"curve\":{\"kind\":\"line\",\"start\":[40.0,20.0,0.0],\"end\":[0.0,20.0,0.0]},\"interval\":[0.625,1.0],\"vertices\":[4,3],\"tolerance\":0.00002,\"uses\":[{\"face\":0,\"loop\":0,\"position\":3,\"upper\":true},{\"face\":6,\"loop\":0,\"position\":1,\"upper\":false}]},{\"curve\":{\"kind\":\"line\",\"start\":[4.999999999999995,9.999999999999998,0.0],\"end\":[14.999999999999996,20.0,0.0]},\"interval\":[0.0,1.0],\"vertices\":[1,4],\"tolerance\":0.00002,\"uses\":[{\"face\":0,\"loop\":0,\"position\":4,\"upper\":true},{\"face\":1,\"loop\":0,\"position\":0,\"upper\":true}]},{\"curve\":{\"kind\":\"line\",\"start\":[15.0,20.0,-3.552713678800501e-15],\"end\":[15.0,20.0,10.000000000000007]},\"interval\":[0.0,1.0],\"vertices\":[4,5],\"tolerance\":0.00002,\"uses\":[{\"face\":1,\"loop\":0,\"position\":3,\"upper\":true},{\"face\":6,\"loop\":0,\"position\":0,\"upper\":true}]},{\"curve\":{\"kind\":\"line\",\"start\":[14.999999999999996,20.0,10.0],\"end\":[4.9999999999999964,10.0,10.0]},\"interval\":[0.0,1.0],\"vertices\":[5,6],\"tolerance\":0.00002,\"uses\":[{\"face\":1,\"loop\":0,\"position\":2,\"upper\":true},{\"face\":3,\"loop\":0,\"position\":1,\"upper\":true}]},{\"curve\":{\"kind\":\"line\",\"start\":[5.0,10.0,-3.23606797749979],\"end\":[5.0,10.0,13.23606797749979]},\"interval\":[0.19645709495966046,0.8035429050403395],\"vertices\":[1,6],\"tolerance\":0.00002,\"uses\":[{\"face\":1,\"loop\":0,\"position\":1,\"upper\":false},{\"face\":2,\"loop\":0,\"position\":3,\"upper\":true}]},{\"curve\":{\"kind\":\"line\",\"start\":[5.0,10.0,10.0],\"end\":[5.0,-2.0,10.0]},\"interval\":[0.0,0.8333333333333334],\"vertices\":[6,7],\"tolerance\":0.00002,\"uses\":[{\"face\":2,\"loop\":0,\"position\":2,\"upper\":true},{\"face\":3,\"loop\":0,\"position\":0,\"upper\":true}]},{\"curve\":{\"kind\":\"line\",\"start\":[5.0,0.0,10.0],\"end\":[5.0,0.0,0.0]},\"interval\":[0.0,1.0],\"vertices\":[7,0],\"tolerance\":0.00002,\"uses\":[{\"face\":2,\"loop\":0,\"position\":1,\"upper\":true},{\"face\":4,\"loop\":0,\"position\":0,\"upper\":true}]},{\"curve\":{\"kind\":\"line\",\"start\":[40.0,20.0,10.0],\"end\":[0.0,20.0,10.0]},\"interval\":[0.6250000000000001,1.0],\"vertices\":[5,8],\"tolerance\":0.00002,\"uses\":[{\"face\":3,\"loop\":0,\"position\":2,\"upper\":false},{\"face\":6,\"loop\":0,\"position\":3,\"upper\":true}]},{\"curve\":{\"kind\":\"line\",\"start\":[0.0,20.0,10.0],\"end\":[0.0,0.0,10.0]},\"interval\":[0.0,1.0],\"vertices\":[8,9],\"tolerance\":0.00002,\"uses\":[{\"face\":3,\"loop\":0,\"position\":3,\"upper\":false},{\"face\":5,\"loop\":0,\"position\":3,\"upper\":true}]},{\"curve\":{\"kind\":\"line\",\"start\":[0.0,0.0,10.0],\"end\":[40.0,0.0,10.0]},\"interval\":[0.0,0.125],\"vertices\":[9,7],\"tolerance\":0.00002,\"uses\":[{\"face\":3,\"loop\":0,\"position\":4,\"upper\":false},{\"face\":4,\"loop\":0,\"position\":1,\"upper\":true}]},{\"curve\":{\"kind\":\"line\",\"start\":[0.0,0.0,0.0],\"end\":[0.0,0.0,10.0]},\"interval\":[0.0,1.0],\"vertices\":[2,9],\"tolerance\":0.00002,\"uses\":[{\"face\":4,\"loop\":0,\"position\":2,\"upper\":true},{\"face\":5,\"loop\":0,\"position\":2,\"upper\":false}]},{\"curve\":{\"kind\":\"line\",\"start\":[0.0,20.0,0.0],\"end\":[0.0,20.0,10.0]},\"interval\":[0.0,1.0],\"vertices\":[3,8],\"tolerance\":0.00002,\"uses\":[{\"face\":5,\"loop\":0,\"position\":0,\"upper\":true},{\"face\":6,\"loop\":0,\"position\":2,\"upper\":false}]}],\"vertices\":[{\"point\":[5.0,0.0,0.0],\"tolerance\":0.00002},{\"point\":[5.0,10.0,0.0],\"tolerance\":0.00002},{\"point\":[0.0,0.0,0.0],\"tolerance\":0.00002},{\"point\":[0.0,20.0,0.0],\"tolerance\":0.00002},{\"point\":[15.0,20.0,0.0],\"tolerance\":0.00002},{\"point\":[14.999999999999996,20.0,10.0],\"tolerance\":0.00002},{\"point\":[5.0,10.0,10.0],\"tolerance\":0.00002},{\"point\":[5.0,0.0,10.0],\"tolerance\":0.00002},{\"point\":[0.0,20.0,10.0],\"tolerance\":0.00002},{\"point\":[0.0,0.0,10.0],\"tolerance\":0.00002}]}"
+        }
+      },
+      "next_stage": 0,
+      "model_id": 3,
+      "shared": null,
+      "suppressed": [],
+      "component": {
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "Блок · часть 2",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 12.0,
+      "offset": 0.0
+    }
+  ]
+}

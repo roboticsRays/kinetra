@@ -1,0 +1,104 @@
+{
+  "format": "solidarcad.sketch/7",
+  "drawing": {
+    "name": "Планка",
+    "code": "ЭСК.001"
+  },
+  "profiles": [
+    {
+      "plane": 0,
+      "depth": 8,
+      "offset": 0,
+      "tool": "Poly",
+      "points": [],
+      "component": {
+        "name": "Планка",
+        "code": "ЭСК.001"
+      },
+      "book": {
+        "region": 0,
+        "ops": [
+          [
+            "parameters.add",
+            {
+              "name": "Width",
+              "expression": "100 mm"
+            }
+          ],
+          [
+            "parameters.add",
+            {
+              "name": "Bore",
+              "expression": "8 mm"
+            }
+          ],
+          [
+            "rectangle.rounded",
+            {
+              "p0": [
+                "-Width / 2",
+                -30
+              ],
+              "p1": [
+                "Width / 2",
+                30
+              ],
+              "radius": 8
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                "-Width / 2 + 15 mm",
+                0
+              ],
+              "diameter": "Bore"
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                "Width / 2 - 15 mm",
+                0
+              ],
+              "diameter": "Bore"
+            }
+          ],
+          [
+            "slot.center_to_center",
+            {
+              "p0": [
+                -12,
+                0
+              ],
+              "p1": [
+                12,
+                0
+              ],
+              "width": 10
+            }
+          ],
+          [
+            "line",
+            {
+              "points": [
+                [
+                  -60,
+                  0
+                ],
+                [
+                  60,
+                  0
+                ]
+              ],
+              "construction": true,
+              "connect": false
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

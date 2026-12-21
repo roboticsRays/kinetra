@@ -1,0 +1,187 @@
+{
+  "views": {
+    "home": null,
+    "axes": null,
+    "notes": [],
+    "named": {}
+  },
+  "variables": [],
+  "selected": null,
+  "drawing": {
+    "placement": {
+      "top_view": true,
+      "left_view": true,
+      "shift": [
+        0.0,
+        0.0
+      ],
+      "spacing": [
+        30.0,
+        30.0
+      ]
+    },
+    "diameters": true,
+    "axes": true,
+    "measurements": [],
+    "adjustments": [],
+    "font": "B",
+    "lines": [],
+    "marks": [],
+    "spec": false,
+    "cut": {
+      "mode": 0,
+      "view": 0,
+      "level": 0.0,
+      "gap": 0.0
+    },
+    "leaders": [],
+    "all": true,
+    "a4": false,
+    "hidden": true,
+    "dims": true,
+    "scale": 0,
+    "name": "",
+    "code": "",
+    "author": "",
+    "check": "",
+    "material": "",
+    "org": "",
+    "note": "",
+    "date": ""
+  },
+  "versions": [],
+  "sketches": [
+    {
+      "mount": null,
+      "next_stage": 0,
+      "model_id": 1,
+      "shared": null,
+      "suppressed": [],
+      "book": {
+        "ops": [
+          [
+            "line",
+            {
+              "points": [
+                [
+                  0,
+                  -2
+                ],
+                [
+                  0,
+                  30
+                ]
+              ],
+              "construction": true,
+              "connect": false
+            }
+          ],
+          [
+            "line",
+            {
+              "points": [
+                [
+                  5,
+                  0
+                ],
+                [
+                  24,
+                  0
+                ],
+                [
+                  25,
+                  1
+                ],
+                [
+                  25,
+                  6
+                ],
+                [
+                  24,
+                  7
+                ],
+                [
+                  15,
+                  7
+                ],
+                [
+                  12,
+                  10
+                ],
+                [
+                  12,
+                  25
+                ],
+                [
+                  10,
+                  27
+                ],
+                [
+                  7,
+                  27
+                ],
+                [
+                  7,
+                  19
+                ],
+                [
+                  5,
+                  19
+                ],
+                [
+                  5,
+                  0
+                ]
+              ],
+              "connect": true
+            }
+          ]
+        ]
+      },
+      "component": {
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "plane": 1,
+      "tool": "Poly",
+      "points": [],
+      "depth": 2.0,
+      "offset": 0.0
+    }
+  ],
+  "hidden": [],
+  "format": "solidarcad.sketch/11",
+  "profiles": []
+}

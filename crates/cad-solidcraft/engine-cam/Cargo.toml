@@ -1,0 +1,18 @@
+# Use the same cam commands as SolidCraft. Its workspace manifest also
+# enables the WASM plugin host. The offline desktop only needs Solidcore.
+[package]
+name = "solidarcad-engine-cam"
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[lib]
+path = "../../../tmp/sc/crates/engine-cam/src/lib.rs"
+
+[dependencies]
+serde_json = "1"
+solidcraft-engine = { path = "../../../tmp/sc/crates/engine", default-features = false, features = ["solidcore"] }
+solidcraft-kernel = { path = "../../../tmp/sc/crates/kernel", default-features = false, features = ["solidcore"] }
+solidcraft-feature-cam = { path = "../../../tmp/sc/crates/feature-cam" }
+solidcraft-sketch = { path = "../../../tmp/sc/crates/sketch", default-features = false }
+

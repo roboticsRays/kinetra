@@ -1,0 +1,22 @@
+{
+  "format": "solidarcad.fixture/1",
+  "name": "Пластина",
+  "unit": "mm",
+  "height": 50,
+  "thickness": 4,
+  "diameter": 6,
+  "inset": 10,
+  "cases": [
+    {
+      "width": 80,
+      "axisDistance": 60,
+      "volume": 15773.805329
+    },
+    {
+      "width": 100,
+      "axisDistance": 80,
+      "volume": 19773.805329
+    }
+  ],
+  "volumeTolerance": 0.001
+}

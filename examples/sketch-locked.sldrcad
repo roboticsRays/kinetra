@@ -1,0 +1,99 @@
+{
+  "format": "solidarcad.sketch/7",
+  "profiles": [],
+  "sketches": [
+    {
+      "plane": 0,
+      "offset": 0,
+      "depth": 8,
+      "tool": "Poly",
+      "points": [],
+      "book": {
+        "ops": [
+          [
+            "line",
+            {
+              "points": [
+                [
+                  -50,
+                  40
+                ],
+                [
+                  50,
+                  40
+                ]
+              ],
+              "infer": true,
+              "ids": [
+                "top"
+              ]
+            }
+          ],
+          [
+            "line",
+            {
+              "points": [
+                "mid:top",
+                [
+                  17.5,
+                  -20
+                ]
+              ],
+              "ids": [
+                "stem"
+              ]
+            }
+          ],
+          [
+            "constraint.vertical",
+            {
+              "line": "stem"
+            }
+          ],
+          [
+            "dimension",
+            {
+              "entities": [
+                "top"
+              ],
+              "type": "length",
+              "value": 100
+            }
+          ],
+          [
+            "dimension",
+            {
+              "entities": [
+                "stem"
+              ],
+              "type": "length",
+              "value": 60
+            }
+          ],
+          [
+            "move_point",
+            {
+              "point": "stem.end",
+              "to": [
+                0,
+                0
+              ]
+            }
+          ],
+          [
+            "drag_end",
+            {
+              "constraint": {
+                "command": "sketch.constraint.coincident",
+                "params": {
+                  "a": "stem.end",
+                  "b": "origin"
+                }
+              }
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

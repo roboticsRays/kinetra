@@ -1,0 +1,15 @@
+[
+  "solidarcad.lab/2",
+  {
+    "uno": true, "controller": "Nano",
+    "board": [36,224],
+    "parts": [
+      {"kind": "Oscilloscope", "pos": [466,76], "value": 28}
+    ],
+    "wires": [
+      {"a": [0,9], "b": [1,0], "color": 4, "via": [[142,136]]},
+      {"a": [0,6], "b": [1,1], "color": 2, "via": [[208,212]]},
+      {"a": [0,29], "b": [1,2], "color": 1, "via": [[362,410],[436,410],[436,288]]}
+    ]
+  }
+]

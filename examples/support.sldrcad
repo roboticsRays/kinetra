@@ -1,0 +1,402 @@
+{
+  "format": "solidarcad.sketch/7",
+  "selected": 5,
+  "drawing": {
+    "code": "СК.01.004",
+    "name": "Опора вала",
+    "material": "Сталь 45"
+  },
+  "profiles": [
+    {
+      "component": {
+        "name": "Основание"
+      },
+      "plane": 0,
+      "offset": 0,
+      "depth": 14,
+      "tool": "Poly",
+      "points": [],
+      "book": {
+        "ops": [
+          [
+            "rectangle.rounded",
+            {
+              "p0": [
+                -80,
+                -40
+              ],
+              "p1": [
+                80,
+                40
+              ],
+              "radius": 12
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                -64,
+                -24
+              ],
+              "diameter": 11
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                -64,
+                24
+              ],
+              "diameter": 11
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                64,
+                -24
+              ],
+              "diameter": 11
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                64,
+                24
+              ],
+              "diameter": 11
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "component": {
+        "name": "Стойка"
+      },
+      "plane": 1,
+      "offset": -21,
+      "depth": 42,
+      "tool": "Poly",
+      "points": [
+        [
+          -33,
+          14
+        ],
+        [
+          33,
+          14
+        ],
+        [
+          33,
+          35.3947
+        ],
+        [
+          28.875,
+          30.3191
+        ],
+        [
+          24.75,
+          26.5765
+        ],
+        [
+          20.625,
+          23.7274
+        ],
+        [
+          16.5,
+          21.5617
+        ],
+        [
+          12.375,
+          19.9624
+        ],
+        [
+          8.25,
+          18.86
+        ],
+        [
+          4.125,
+          18.2133
+        ],
+        [
+          0,
+          18
+        ],
+        [
+          -4.125,
+          18.2133
+        ],
+        [
+          -8.25,
+          18.86
+        ],
+        [
+          -12.375,
+          19.9624
+        ],
+        [
+          -16.5,
+          21.5617
+        ],
+        [
+          -20.625,
+          23.7274
+        ],
+        [
+          -24.75,
+          26.5765
+        ],
+        [
+          -28.875,
+          30.3191
+        ],
+        [
+          -33,
+          35.3947
+        ]
+      ]
+    },
+    {
+      "component": {
+        "name": "Ребро 1"
+      },
+      "plane": 1,
+      "offset": -6,
+      "depth": 12,
+      "tool": "Poly",
+      "points": [
+        [
+          -33,
+          14
+        ],
+        [
+          -55,
+          14
+        ],
+        [
+          -38,
+          45
+        ],
+        [
+          -33,
+          35.35
+        ]
+      ]
+    },
+    {
+      "component": {
+        "name": "Ребро 2"
+      },
+      "plane": 1,
+      "offset": -6,
+      "depth": 12,
+      "tool": "Poly",
+      "points": [
+        [
+          33,
+          14
+        ],
+        [
+          55,
+          14
+        ],
+        [
+          38,
+          45
+        ],
+        [
+          33,
+          35.35
+        ]
+      ]
+    },
+    {
+      "component": {
+        "name": "Корпус"
+      },
+      "plane": 1,
+      "offset": -28,
+      "depth": 56,
+      "tool": "Poly",
+      "points": [],
+      "book": {
+        "ops": [
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                58
+              ],
+              "diameter": 80
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                58
+              ],
+              "diameter": 40
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "component": {
+        "name": "Фланец"
+      },
+      "plane": 1,
+      "offset": 28,
+      "depth": 9,
+      "tool": "Poly",
+      "points": [],
+      "book": {
+        "ops": [
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                58
+              ],
+              "diameter": 64
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                58
+              ],
+              "diameter": 40
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                -18.385,
+                39.614999999999995
+              ],
+              "diameter": 5
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                -18.385,
+                76.385
+              ],
+              "diameter": 5
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                18.385,
+                39.614999999999995
+              ],
+              "diameter": 5
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                18.385,
+                76.385
+              ],
+              "diameter": 5
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "component": {
+        "name": "Задний фланец"
+      },
+      "plane": 1,
+      "offset": -37,
+      "depth": 9,
+      "tool": "Poly",
+      "points": [],
+      "book": {
+        "ops": [
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                58
+              ],
+              "diameter": 64
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                58
+              ],
+              "diameter": 40
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                -18.385,
+                39.614999999999995
+              ],
+              "diameter": 5
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                -18.385,
+                76.385
+              ],
+              "diameter": 5
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                18.385,
+                39.614999999999995
+              ],
+              "diameter": 5
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                18.385,
+                76.385
+              ],
+              "diameter": 5
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

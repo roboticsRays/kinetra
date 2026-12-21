@@ -1,0 +1,84 @@
+{
+  "format": "solidarcad.sketch/17",
+  "selected": 0,
+  "profiles": [
+    {
+      "model_id": 1,
+      "component": {
+        "name": "Блок"
+      },
+      "tool": "Poly",
+      "points": [],
+      "plane": 0,
+      "depth": 10,
+      "offset": 0,
+      "base": {
+        "key": "box",
+        "args": {
+          "length": 40,
+          "width": 20,
+          "height": "Height3",
+          "corner": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    }
+  ],
+  "sketches": [
+    {
+      "model_id": 2,
+      "tool": "Poly",
+      "points": [],
+      "plane": 0,
+      "depth": 10,
+      "offset": 0,
+      "book": {
+        "ops": [
+          [
+            "line",
+            {
+              "points": [
+                [
+                  5,
+                  -2
+                ],
+                [
+                  5,
+                  10
+                ],
+                [
+                  15,
+                  20
+                ],
+                [
+                  15,
+                  25
+                ]
+              ]
+            }
+          ]
+        ]
+      }
+    }
+  ],
+  "variables": [
+    {
+      "name": "Height3",
+      "id": 1,
+      "expression": "10",
+      "unit": "mm",
+      "comment": "Высота",
+      "favorite": true
+    },
+    {
+      "name": "Half3",
+      "id": 2,
+      "expression": "Height3 / 2",
+      "unit": "mm",
+      "comment": "Половина высоты"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "format": "solidarcad.sketch/7",
+  "profiles": [],
+  "sketches": [{
+    "plane": 0, "offset": 0, "depth": 8, "tool": "Poly", "points": [],
+    "book": {
+      "ops": [
+        ["line", {"points":[[-50,24],[50,24]], "ids":["top"], "infer":true}],
+        ["line", {"points":["mid:top",[0,-36]], "ids":["leg"], "infer":true}]
+      ]
+    }
+  }]
+}

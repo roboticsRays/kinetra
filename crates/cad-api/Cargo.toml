@@ -1,0 +1,11 @@
+[package]
+name = "solidarcad-cad-api"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+solidarcad-contracts.workspace = true

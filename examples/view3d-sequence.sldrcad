@@ -1,0 +1,29 @@
+{
+  "format":"solidarcad.sketch/16",
+  "selected":0,
+  "profiles":[
+    {
+      "model_id":1,
+      "component":{"name":"Левая опора"},
+      "tool":"Poly","points":[],"plane":0,"depth":10,"offset":0,
+      "base":{"key":"box","args":{"length":40,"width":20,"height":10,"corner":[-45,-10,0]}},
+      "details":[
+        {"id":1,"after":0,"kind":{"Model":{"key":"hole","args":{"position":[-35,0,10],"diameter":8}}}},
+        {"id":2,"after":0,"kind":{"Model":{"key":"hole","args":{"position":[-15,0,10],"diameter":6}}}}
+      ],
+      "stage_labels":{"1":["Отверстие Ø8",""],"2":["Отверстие Ø6",""]}
+    },
+    {
+      "model_id":2,
+      "component":{"name":"Правая опора"},
+      "tool":"Poly","points":[],"plane":0,"depth":10,"offset":0,
+      "base":{"key":"box","args":{"length":40,"width":20,"height":10,"corner":[5,-10,0]}},
+      "details":[
+        {"id":1,"after":0,"kind":{"Model":{"key":"hole","args":{"position":[15,0,10],"diameter":6}}}},
+        {"id":2,"after":0,"kind":{"Model":{"key":"hole","args":{"position":[35,0,10],"diameter":8}}}}
+      ],
+      "stage_labels":{"1":["Отверстие Ø6",""],"2":["Отверстие Ø8",""]}
+    }
+  ],
+  "views":{"home":null,"named":{},"sequence":[[2,1],[1,1],[2,2],[1,2]]}
+}

@@ -1,0 +1,65 @@
+﻿<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ Title="Кинетра  —  Панель контроллера" Width="1150" Height="750" MinWidth="840" MinHeight="620" WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="14" Foreground="#173448" Background="White" UseLayoutRounding="True">
+ <Window.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#CCD9DF"/>
+   <Setter Property="Padding" Value="13,8"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Foreground" Value="#183B50"/><Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border Name="Box" CornerRadius="5" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="{TemplateBinding Padding}">
+     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#009E90"/></Trigger>
+     <Trigger Property="IsPressed" Value="True"><Setter TargetName="Box" Property="Opacity" Value="0.7"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Box" Property="Opacity" Value="0.45"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="TextBox"><Setter Property="Width" Value="94"/><Setter Property="Padding" Value="6"/><Setter Property="BorderBrush" Value="#C6D6DF"/><Setter Property="TextAlignment" Value="Right"/></Style>
+ </Window.Resources>
+ <DockPanel>
+  <DockPanel DockPanel.Dock="Top" Background="#122F43" Height="60">
+   <TextBlock FontWeight="Bold" FontSize="23" Foreground="White" Margin="22,0" VerticalAlignment="Center">Кинетра</TextBlock>
+   <TextBlock DockPanel.Dock="Right" Text="P0   /   WINDOWS" Foreground="#9DCECF" FontSize="12" Margin="24,0" VerticalAlignment="Center"/>
+   <TextBlock Text="Панель контроллера" VerticalAlignment="Center" Foreground="#E1EDF1" Margin="18,0"/>
+  </DockPanel>
+  <Border DockPanel.Dock="Bottom" Background="#F8FAFC" Padding="20,9" BorderBrush="#CDDCE3" BorderThickness="0,1,0,0">
+   <TextBlock Name="Status" TextWrapping="Wrap" MaxHeight="57" Foreground="#006E65"/>
+  </Border>
+  <ScrollViewer DockPanel.Dock="Left" Width="296" VerticalScrollBarVisibility="Auto">
+   <StackPanel Margin="20">
+    <TextBlock Text="Параметры · мм" FontWeight="SemiBold" FontSize="19" Margin="0,0,0,12"/>
+    <StackPanel Name="Fields"/>
+    <Button Name="Apply" Content="Перестроить" Background="#007C70" Foreground="White" Margin="0,15,0,9" IsDefault="True"/>
+    <UniformGrid Columns="2"><Button Name="Undo" Content="Отменить" Margin="0,0,4,0"/><Button Name="Redo" Content="Повторить" Margin="4,0,0,0"/></UniformGrid>
+    <Separator Margin="0,20,0,14"/>
+    <TextBlock Text="Межосевое расстояние" Foreground="#526B79"/>
+    <TextBlock Name="Distance" FontSize="18" FontWeight="SemiBold" Margin="0,2,0,10"/>
+    <TextBlock Text="Объём детали" Foreground="#526B79"/>
+    <TextBlock Name="Volume" FontSize="18" FontWeight="SemiBold" Margin="0,2,0,12"/>
+    <Separator Margin="0,4,0,12"/>
+    <TextBlock Text="Экспорт модели" FontWeight="SemiBold" FontSize="17" Margin="0,0,0,10"/>
+    <UniformGrid Columns="3" Name="Export"/>
+   </StackPanel>
+  </ScrollViewer>
+  <Grid>
+   <Grid Name="Stage" ClipToBounds="True">
+    <Grid.Background><DrawingBrush TileMode="Tile" Viewport="0,0,22,22" ViewportUnits="Absolute">
+     <DrawingBrush.Drawing><DrawingGroup>
+      <GeometryDrawing Brush="#EDF3F6" Geometry="M0,0 L22,0 22,22 0,22 Z"/>
+      <GeometryDrawing Brush="#C3D4DE"><GeometryDrawing.Geometry><EllipseGeometry Center="11,11" RadiusX="0.85" RadiusY="0.85"/></GeometryDrawing.Geometry></GeometryDrawing>
+     </DrawingGroup></DrawingBrush.Drawing>
+    </DrawingBrush></Grid.Background>
+    <Viewport3D Name="Scene"/>
+   </Grid>
+   <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="18">
+    <Button Name="Iso" Content="Изометрия"/><Button Name="TopView" Content="Сверху" Margin="7,0"/><Button Name="Fit" Content="Вписать"/>
+   </StackPanel>
+   <StackPanel Margin="20" VerticalAlignment="Bottom" IsHitTestVisible="False">
+    <TextBlock Name="Dimensions" FontWeight="SemiBold" FontSize="16"/>
+    <TextBlock Text="Вращение мышью   ·   Масштаб колесом" Foreground="#506D7C" Margin="0,4,0,0"/>
+   </StackPanel>
+  </Grid>
+ </DockPanel>
+</Window>

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Run with bash from an Ubuntu or RED OS checkout with Rust 1.95 and native build tools.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+archive=tmp/sc.tar.gz
+mkdir -p tmp/sc output
+if [[ ! -d tmp/sc/solidcore || ! -d tmp/sc/crates/engine ]]; then
+    if [[ ! -f $archive ]]; then
+        curl --retry 3 -fsSL https://codeload.github.com/tangency-labs/solidcraft/tar.gz/b6d3fd5969dd84718e6aa4865e7967319d6fd7c9 -o "$archive"
+    fi
+    echo "387E1A7607739D2D81C19D664248850F9F91D9BA660D03D838913205E4C388F2  $archive" | sha256sum --check
+    tar -xzf "$archive" -C tmp/sc --strip-components=1
+fi
+manifest=crates/cad-solidcraft/Cargo.toml
+cargo test --locked --workspace
+cargo test --manifest-path "$manifest" --release --workspace --locked
+cargo build --manifest-path "$manifest" --release --locked -p solidarcad-desktop
+dist="output/Kinetra-0.7.3-linux-$(uname -m)"
+mkdir "$dist"
+cp crates/cad-solidcraft/target/release/solidarcad-desktop "$dist/Kinetra"
+cp examples/{support,flange,assembly,studio,pattern,face-demo,mated,interference,fit,section,spec,sketcher,sketch-3d,sketch-sector,sketch-snaps,sketch-locked}.sldrcad "$dist/"
+cp docs/release-0.7.md "$dist/README.md"
+cp docs/release-0.6.md "$dist/"
+cp docs/release-0.4.md "$dist/"
+mkdir "$dist/licenses"
+cp assets/ui/Lucide-LICENSE.txt "$dist/licenses/"
+cp assets/eskd/OpenGost-LICENSE.txt "$dist/licenses/"
+cp tmp/sc/{LICENSE-MIT,LICENSE-APACHE,NOTICE,THIRD-PARTY-LICENSES.txt,ATTRIBUTION.md} "$dist/licenses/"
+"$dist/Kinetra" --sketch-tools "$dist/sketch-tools.md"
+"$dist/Kinetra" --sketch "$dist/sketcher.sldrcad" "$dist/sketcher.svg"
+"$dist/Kinetra" --sketch "$dist/sketcher.sldrcad" "$dist/sketcher.dxf"
+"$dist/Kinetra" --export-components "$dist/sketcher.sldrcad" "$dist/SketchSTEP"
+"$dist/Kinetra" --export-components "$dist/sketch-sector.sldrcad" "$dist/SectorSTEP"
+grep -Eq '628[,.]3185' "$dist/SectorSTEP/components.csv"
+cp docs/release-0.3.md "$dist/"
+cp docs/release-0.2.md "$dist/"
+cp tmp/sc/solidcore/{LICENSE,NOTICE,ATTRIBUTION.md} "$dist/"
+"$dist/Kinetra" --export-components "$dist/mated.sldrcad" "$dist/STEP"
+for ext in pdf svg html; do
+    "$dist/Kinetra" --drawing "$dist/mated.sldrcad" "$dist/assembly.$ext"
+done
+test "$(find "$dist/STEP" -name '*.step' | wc -l)" -eq 7
+for sample in fit section; do
+    "$dist/Kinetra" --drawing "$dist/$sample.sldrcad" "$dist/$sample.pdf"
+done
+"$dist/Kinetra" --spec "$dist/fit.sldrcad" "$dist/spec.pdf"
+tar -czf "$dist.tar.gz" -C output "$(basename "$dist")"
+sha256sum "$dist.tar.gz"

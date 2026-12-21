@@ -1,0 +1,2 @@
+@echo off
+start "" "%~dp0Kinetra.exe" --edit-extrusion "%~dp0cylinder.sldrcad"

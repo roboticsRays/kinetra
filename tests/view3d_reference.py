@@ -1,0 +1,80 @@
+"""Verify the supplied 3D menus and re-read the manipulator with CadQuery.
+
+Pass the release folder as the only argument. With no arguments this checks
+the source tables, atlas and example without loading CAD libraries.
+"""
+import csv
+import json
+import math
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+src = root / "apps/desktop/src/editor/atelier/workbench"
+catalog = (src / "solid_catalog.rs").read_text(encoding="utf-8")
+icons = (root / "assets/ui/solid-icons.txt").read_text(encoding="utf-8").splitlines()
+assert len(icons) == len(set(icons))
+with (root / "output/SolidarCAD-3D/Tools-RU.csv").open(encoding="utf-8-sig") as f:
+    reference = list(csv.reader(f, delimiter=";"))[1:]
+shortcuts = dict(re.findall(r'"%([^"]+)" => "([^"]+)"', catalog))
+actual = []
+for key, group in [
+    ("CREATE", "Создание"), ("MODIFY", "Изменение"), ("ASSEMBLE", "Сборка"),
+    ("CONSTRUCT", "Построения"), ("INSPECT", "Анализ"), ("INSERT", "Вставка")
+]:
+    block = catalog.split("const " + key + ":")[1].split("];")[0]
+    for action, icon, name in re.findall(r'\(">?%([^"]+)", "([^"]+)", "([^"]+)"\)', block):
+        assert icon in icons, (action, icon)
+        actual.append((group, name, shortcuts.get(action, "")))
+# Keep the original prototype inventory as a baseline for all other commands.
+retired = {("Создание", "Отверстие"), ("Создание", "Создать форму")}
+assert len(reference) == 119
+reference = [row for row in reference if (row[0], row[2]) not in retired]
+assert len(actual) == len(reference) == 117
+assert not {"hole", "form"}.intersection(shortcuts)
+assert not any((group, name) in retired for group, name, _ in actual)
+strip = (src / "solid/strip.rs").read_text(encoding="utf-8").split("impl Editor")[0]
+pins = re.findall(r">?%[a-z_.]+", strip)
+assert not {"%hole", "%form"}.intersection(pins)
+assert {"%extrude", "%revolve", "%auto"}.issubset(pins)
+classic = (src / "catalog.rs").read_text(encoding="utf-8")
+assert '$hole' not in classic
+solid_rows = classic.split('"solid" => &[', 1)[1].split('],', 1)[0]
+solid_pins = re.search(r'const MODEL_QUICK:.*?= \[\s*&\[([^\]]+)\]', classic)
+assert solid_pins and max(map(int, re.findall(r'\d+', solid_pins[1]))) < solid_rows.count('("')
+for row, expected in zip(actual, reference):
+    assert row == (expected[0], expected[2], expected[3]), (row, expected)
+extensions = (src / "solid.rs").read_text(encoding="utf-8").split("const KINEMATIC_PAIRS:")[1].split("];")[0]
+pairs = re.findall(r'\("%([^"]+)", "([^"]+)", "([^"]+)"\)', extensions)
+assert [(key, name) for key, _, name in pairs] == [
+    ("revolute", "Вращательная пара"), ("prismatic", "Поступательная пара")
+]
+assert all(icon in icons for _, icon, _ in pairs)
+print("Verified 117 visible reference entries and 2 native assembly commands including icons.")
+
+release = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
+sample = (release or root / "examples") / "Манипулятор.sldrcad"
+data = json.loads(sample.read_text(encoding="utf-8"))
+assert len(data["profiles"]) == 16
+if release:
+    import cadquery as cq
+
+    assert sample.read_bytes() == (root / "examples" / sample.name).read_bytes()
+    assert sample.name in (release / "3D.cmd").read_text(encoding="utf-8")
+    with tempfile.TemporaryDirectory() as temp:
+        target = Path(temp) / "Manipulator"
+        subprocess.run([release / "SolidarCAD.exe", "--export-components", sample, target],
+                       check=True, timeout=180)
+        with (target / "components.csv").open(encoding="utf-8-sig") as f:
+            components = list(csv.reader(f, delimiter=";"))[1:]
+        assert len(components) == len(list(target.glob("*.step"))) == 16
+        assert components[11][2] == "Корпус запястья"
+        for row in components:
+            objects = cq.importers.importStep(str(target / row[-1])).solids().vals()
+            assert objects and all(obj.isValid() for obj in objects), row
+            volume = sum(obj.Volume() for obj in objects)
+            assert math.isclose(volume, float(row[-2].replace(",", ".")), abs_tol=0.0001), row
+        print("Verified 16 STEP components, solid validity and volumes.")

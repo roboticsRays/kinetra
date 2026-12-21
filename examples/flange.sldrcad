@@ -1,0 +1,193 @@
+{
+  "format": "solidarcad.sketch/7",
+  "selected": 0,
+  "drawing": {
+    "code": "СК.01.008",
+    "name": "Фланец",
+    "material": "Сталь 45"
+  },
+  "profiles": [
+    {
+      "component": {
+        "name": "Фланец"
+      },
+      "plane": 0,
+      "offset": 0,
+      "depth": 12,
+      "tool": "Poly",
+      "points": [],
+      "book": {
+        "ops": [
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                0
+              ],
+              "diameter": 110
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                0
+              ],
+              "diameter": 30
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                45,
+                0
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                31.8198,
+                31.8198
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                45
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                -31.8198,
+                31.8198
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                -45,
+                0
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                -31.8198,
+                -31.8198
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                -45
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                31.8198,
+                -31.8198
+              ],
+              "diameter": 10
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "component": {
+        "name": "Бурт"
+      },
+      "plane": 0,
+      "offset": 12,
+      "depth": 10,
+      "tool": "Poly",
+      "points": [],
+      "book": {
+        "ops": [
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                0
+              ],
+              "diameter": 64
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                0
+              ],
+              "diameter": 30
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "component": {
+        "name": "Ступица"
+      },
+      "plane": 0,
+      "offset": 22,
+      "depth": 22,
+      "tool": "Poly",
+      "points": [],
+      "book": {
+        "ops": [
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                0
+              ],
+              "diameter": 48
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                0
+              ],
+              "diameter": 30
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,135 @@
+{
+  "format": "solidarcad.sketch/22",
+  "selected": 0,
+  "profiles": [
+    {
+      "model_id": 1,
+      "component": {
+        "name": "Блок"
+      },
+      "tool": "Poly",
+      "points": [],
+      "plane": 0,
+      "depth": 10,
+      "offset": 0,
+      "base": {
+        "key": "box",
+        "args": {
+          "length": 40,
+          "width": 20,
+          "height": "Height3",
+          "corner": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    }
+  ],
+  "sketches": [
+    {
+      "model_id": 2,
+      "tool": "Poly",
+      "points": [],
+      "plane": 0,
+      "depth": 10,
+      "offset": 0,
+      "book": {
+        "ops": [
+          [
+            "line",
+            {
+              "points": [
+                [
+                  5,
+                  -2
+                ],
+                [
+                  5,
+                  10
+                ],
+                [
+                  15,
+                  20
+                ],
+                [
+                  15,
+                  25
+                ]
+              ]
+            }
+          ]
+        ]
+      }
+    }
+  ],
+  "variables": [
+    {
+      "name": "Height3",
+      "id": 1,
+      "expression": "10",
+      "unit": "mm",
+      "comment": "Высота",
+      "favorite": true
+    },
+    {
+      "name": "Half3",
+      "id": 2,
+      "expression": "Height3 / 2",
+      "unit": "mm",
+      "comment": "Половина высоты"
+    }
+  ],
+  "views": {
+    "home": null,
+    "named": {},
+    "configs": {
+      "columns": [
+        {
+          "param": "Height3"
+        }
+      ],
+      "rows": [
+        {
+          "name": "Низкий",
+          "id": 3,
+          "cells": [
+            "5"
+          ]
+        },
+        {
+          "name": "Стандарт",
+          "id": 4,
+          "cells": [
+            "10"
+          ]
+        },
+        {
+          "name": "Высокий",
+          "id": 5,
+          "cells": [
+            "15"
+          ]
+        }
+      ],
+      "active": "Стандарт",
+      "rules": [
+        {
+          "id": "R1",
+          "name": "Высота",
+          "enabled": true,
+          "condition": {
+            "type": "always"
+          },
+          "effect": {
+            "type": "parameter_range",
+            "parameter": "Height3",
+            "minimum": "2 mm",
+            "maximum": "20 mm"
+          }
+        }
+      ]
+    }
+  }
+}

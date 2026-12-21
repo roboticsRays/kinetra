@@ -1,0 +1,576 @@
+{
+  "views": {
+    "home": null,
+    "axes": null,
+    "notes": [],
+    "named": {}
+  },
+  "variables": [],
+  "selected": null,
+  "drawing": {
+    "marks": [],
+    "spec": false,
+    "cut": {
+      "mode": 0,
+      "view": 0,
+      "level": 0.0,
+      "gap": 0.0
+    },
+    "leaders": [],
+    "all": true,
+    "a4": false,
+    "hidden": true,
+    "dims": true,
+    "scale": 0,
+    "name": "",
+    "code": "",
+    "author": "",
+    "check": "",
+    "material": "",
+    "org": "",
+    "note": "",
+    "date": ""
+  },
+  "versions": [],
+  "sketches": [
+    {
+      "next_stage": 0,
+      "model_id": 1,
+      "shared": null,
+      "suppressed": [],
+      "book": {
+        "depth_expr": "",
+        "offset_expr": "",
+        "source_plane": 0,
+        "source_world": false,
+        "ops": [
+          [
+            "circle.center",
+            {
+              "center": [
+                0.0,
+                0.0
+              ],
+              "radius": 24.0
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                0.0,
+                0.0
+              ],
+              "radius": 18.0
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                -55.0,
+                0.0
+              ],
+              "radius": 6.0
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                55.0,
+                0.0
+              ],
+              "radius": 6.0
+            }
+          ],
+          [
+            "arc.three_point",
+            {
+              "end": [
+                10.472727272727273,
+                -30.237757580069896
+              ],
+              "start": [
+                -10.472727272727273,
+                -30.237757580069896
+              ],
+              "through": [
+                0.0,
+                -32.0
+              ]
+            }
+          ],
+          [
+            "arc.three_point",
+            {
+              "end": [
+                -59.58181818181818,
+                13.229018941280579
+              ],
+              "start": [
+                -59.58181818181818,
+                -13.229018941280579
+              ],
+              "through": [
+                -69.0,
+                0.0
+              ]
+            }
+          ],
+          [
+            "line",
+            {
+              "infer": false,
+              "points": [
+                [
+                  -10.472727272727273,
+                  -30.237757580069896
+                ],
+                [
+                  -59.58181818181818,
+                  -13.229018941280579
+                ]
+              ]
+            }
+          ],
+          [
+            "line",
+            {
+              "infer": false,
+              "points": [
+                [
+                  -10.472727272727273,
+                  30.237757580069896
+                ],
+                [
+                  -59.58181818181818,
+                  13.229018941280579
+                ]
+              ]
+            }
+          ],
+          [
+            "arc.three_point",
+            {
+              "end": [
+                10.472727272727273,
+                30.237757580069896
+              ],
+              "start": [
+                -10.472727272727273,
+                30.237757580069896
+              ],
+              "through": [
+                0.0,
+                32.0
+              ]
+            }
+          ],
+          [
+            "arc.three_point",
+            {
+              "end": [
+                59.58181818181818,
+                13.229018941280579
+              ],
+              "start": [
+                59.58181818181818,
+                -13.229018941280579
+              ],
+              "through": [
+                69.0,
+                0.0
+              ]
+            }
+          ],
+          [
+            "line",
+            {
+              "infer": false,
+              "points": [
+                [
+                  10.472727272727273,
+                  -30.237757580069896
+                ],
+                [
+                  59.58181818181818,
+                  -13.229018941280579
+                ]
+              ]
+            }
+          ],
+          [
+            "line",
+            {
+              "infer": false,
+              "points": [
+                [
+                  10.472727272727273,
+                  30.237757580069896
+                ],
+                [
+                  59.58181818181818,
+                  13.229018941280579
+                ]
+              ]
+            }
+          ],
+          [
+            "dimension",
+            {
+              "entities": [
+                "c1"
+              ],
+              "text_at": [
+                55.0,
+                44.0
+              ],
+              "type": "diameter"
+            }
+          ],
+          [
+            "dimension",
+            {
+              "entities": [
+                "c2"
+              ],
+              "text_at": [
+                47.0,
+                -38.0
+              ],
+              "type": "diameter"
+            }
+          ],
+          [
+            "dimension",
+            {
+              "entities": [
+                "c4"
+              ],
+              "text_at": [
+                75.0,
+                28.0
+              ],
+              "type": "diameter"
+            }
+          ],
+          [
+            "dimension",
+            {
+              "entities": [
+                "a2"
+              ],
+              "text_at": [
+                -78.0,
+                32.0
+              ],
+              "type": "radius"
+            }
+          ],
+          [
+            "dimension",
+            {
+              "entities": [
+                "a3"
+              ],
+              "text_at": [
+                -45.0,
+                44.0
+              ],
+              "type": "radius"
+            }
+          ],
+          [
+            "dimension",
+            {
+              "entities": [
+                "c3.center",
+                "c4.center"
+              ],
+              "text_at": [
+                0.0,
+                -48.0
+              ],
+              "type": "horizontal"
+            }
+          ]
+        ],
+        "actions": [
+          {
+            "id": 1,
+            "start": 0,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "c1.center",
+              "c1",
+              "k1"
+            ]
+          },
+          {
+            "id": 2,
+            "start": 1,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "c2.center",
+              "c2",
+              "k2"
+            ]
+          },
+          {
+            "id": 3,
+            "start": 2,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "c3.center",
+              "c3"
+            ]
+          },
+          {
+            "id": 4,
+            "start": 3,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "c4.center",
+              "c4"
+            ]
+          },
+          {
+            "id": 5,
+            "start": 4,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "a1.center",
+              "a1.start",
+              "a1.end",
+              "a1",
+              "k3"
+            ]
+          },
+          {
+            "id": 6,
+            "start": 5,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "a2.start",
+              "a2.end",
+              "a2"
+            ]
+          },
+          {
+            "id": 7,
+            "start": 6,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "l1"
+            ]
+          },
+          {
+            "id": 8,
+            "start": 7,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "l2.start",
+              "l2"
+            ]
+          },
+          {
+            "id": 9,
+            "start": 8,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "a3.center",
+              "a3.start",
+              "a3",
+              "k4"
+            ]
+          },
+          {
+            "id": 10,
+            "start": 9,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "a4.start",
+              "a4.end",
+              "a4"
+            ]
+          },
+          {
+            "id": 11,
+            "start": 10,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "l3"
+            ]
+          },
+          {
+            "id": 12,
+            "start": 11,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "l4"
+            ]
+          },
+          {
+            "id": 13,
+            "start": 12,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "k5"
+            ]
+          },
+          {
+            "id": 14,
+            "start": 13,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "k6"
+            ]
+          },
+          {
+            "id": 15,
+            "start": 14,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "k7"
+            ]
+          },
+          {
+            "id": 16,
+            "start": 15,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "k8"
+            ]
+          },
+          {
+            "id": 17,
+            "start": 16,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "k9"
+            ]
+          },
+          {
+            "id": 18,
+            "start": 17,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "k10"
+            ]
+          }
+        ],
+        "region": 0,
+        "boundary": [
+          "c1"
+        ],
+        "choices": [
+          {
+            "outer": [
+              "c1"
+            ],
+            "holes": [
+              [
+                "c2"
+              ]
+            ],
+            "witness": [
+              -20.482895925123938,
+              2.508431293197139e-15
+            ]
+          },
+          {
+            "outer": [
+              "a1",
+              "a2",
+              "a3",
+              "a4",
+              "l1",
+              "l2",
+              "l3",
+              "l4"
+            ],
+            "holes": [
+              [
+                "c1"
+              ],
+              [
+                "c3"
+              ],
+              [
+                "c4"
+              ]
+            ],
+            "witness": [
+              1.4806145777615028e-15,
+              -24.1802710592534
+            ]
+          }
+        ],
+        "frame": null
+      },
+      "component": {
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 12.0,
+      "offset": 0.0
+    }
+  ],
+  "hidden": [],
+  "format": "solidarcad.sketch/10",
+  "profiles": []
+}

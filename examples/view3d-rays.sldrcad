@@ -1,0 +1,107 @@
+{
+  "format": "solidarcad.sketch/16",
+  "selected": 0,
+  "profiles": [
+    {
+      "model_id": 1,
+      "component": {
+        "name": "Нижняя опора"
+      },
+      "tool": "Poly",
+      "points": [],
+      "plane": 0,
+      "depth": 10,
+      "offset": 0,
+      "base": {
+        "key": "box",
+        "args": {
+          "length": 40,
+          "width": 20,
+          "height": 10,
+          "corner": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "model_id": 2,
+      "component": {
+        "name": "Верхняя опора"
+      },
+      "tool": "Poly",
+      "points": [],
+      "plane": 0,
+      "depth": 10,
+      "offset": 0,
+      "base": {
+        "key": "box",
+        "args": {
+          "length": 40,
+          "width": 20,
+          "height": 10,
+          "corner": [
+            0,
+            0,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "model_id": 3,
+      "component": {
+        "name": "Ролик"
+      },
+      "tool": "Poly",
+      "points": [],
+      "plane": 0,
+      "depth": 10,
+      "offset": 0,
+      "base": {
+        "key": "cylinder",
+        "args": {
+          "base": [
+            20,
+            10,
+            35
+          ],
+          "height": 20,
+          "radius": 5
+        }
+      }
+    }
+  ],
+  "views": {
+    "home": null,
+    "named": {},
+    "nodes": [
+      {
+        "name": "Наклон 45°",
+        "key": "construct.plane.at_angle",
+        "args": {
+          "base": "XY",
+          "axis": "X",
+          "angle": 45
+        }
+      },
+      {
+        "name": "Верх опоры",
+        "key": "construct.plane.offset",
+        "args": {
+          "base": "XY",
+          "offset": 30
+        },
+        "extent": [
+          -5,
+          -5,
+          45,
+          25
+        ]
+      }
+    ]
+  }
+}
+

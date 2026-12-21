@@ -1,0 +1,19 @@
+{
+  "format":"solidarcad.sketch/12",
+  "selected":0,
+  "profiles":[
+    {
+      "model_id":1,
+      "component":{"name":"Блок"},
+      "tool":"Poly","points":[],"plane":0,"depth":10,"offset":0,
+      "base":{"key":"box","args":{"length":40,"width":20,"height":10,"corner":[0,0,0]}}
+    }
+  ],
+  "sketches":[
+    {
+      "model_id":2,
+      "tool":"Poly","points":[],"plane":0,"depth":10,"offset":0,
+      "book":{"ops":[["line",{"points":[[5,-2],[5,10],[15,20],[15,25]]}]]}
+    }
+  ]
+}

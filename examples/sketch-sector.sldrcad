@@ -1,0 +1,88 @@
+{
+  "format": "solidarcad.sketch/7",
+  "drawing": {
+    "name": "Сектор",
+    "code": "ЭСК.002"
+  },
+  "profiles": [
+    {
+      "plane": 0,
+      "depth": 8,
+      "offset": 0,
+      "tool": "Poly",
+      "points": [],
+      "component": {
+        "name": "Сектор",
+        "code": "ЭСК.002"
+      },
+      "book": {
+        "region": 0,
+        "ops": [
+          [
+            "spline.control_knots",
+            {
+              "points": [
+                [
+                  10,
+                  0
+                ],
+                [
+                  10,
+                  10
+                ],
+                [
+                  0,
+                  10
+                ]
+              ],
+              "degree": 2,
+              "knots": [
+                0,
+                0,
+                0,
+                1,
+                1,
+                1
+              ],
+              "weights": [
+                1,
+                0.7071067811865476,
+                1
+              ]
+            }
+          ],
+          [
+            "line",
+            {
+              "points": [
+                [
+                  0,
+                  10
+                ],
+                [
+                  0,
+                  0
+                ],
+                [
+                  10,
+                  0
+                ]
+              ],
+              "connect": true
+            }
+          ],
+          [
+            "set_color",
+            {
+              "color": [
+                15,
+                109,
+                115
+              ]
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

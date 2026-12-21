@@ -1,0 +1,58 @@
+{
+  "format": "solidarcad.sketch/12",
+  "selected": 0,
+  "profiles": [
+    {
+      "model_id": 1,
+      "component": {
+        "name": "Левый"
+      },
+      "tool": "Poly",
+      "points": [],
+      "plane": 0,
+      "depth": 10,
+      "offset": 0,
+      "base": {
+        "key": "box",
+        "args": {
+          "length": 20,
+          "width": 20,
+          "height": 20,
+          "corner": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "model_id": 2,
+      "component": {
+        "name": "Правый"
+      },
+      "tool": "Poly",
+      "points": [],
+      "plane": 0,
+      "depth": 10,
+      "offset": 0,
+      "base": {
+        "key": "box",
+        "args": {
+          "length": 20,
+          "width": 20,
+          "height": 20,
+          "corner": [
+            10,
+            0,
+            0
+          ]
+        }
+      }
+    }
+  ],
+  "views": {
+    "home": null,
+    "named": {}
+  }
+}

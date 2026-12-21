@@ -1,0 +1,119 @@
+{
+  "format": "solidarcad.sketch/13",
+  "profiles": [
+    {
+      "model_id": 1,
+      "tool": "Poly",
+      "points": [],
+      "plane": 0,
+      "depth": 12,
+      "offset": 0,
+      "base": {
+        "key": "box",
+        "args": {
+          "length": 80,
+          "width": 30,
+          "height": 10,
+          "corner": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "details": [
+        {
+          "id": 1,
+          "after": 0,
+          "kind": {
+            "Model": {
+              "key": "hole",
+              "args": {
+                "position": [
+                  10,
+                  15,
+                  10
+                ],
+                "diameter": 6.4,
+                "depth": 10
+              }
+            }
+          }
+        },
+        {
+          "id": 2,
+          "after": 0,
+          "kind": {
+            "Model": {
+              "key": "hole",
+              "args": {
+                "position": [
+                  30,
+                  15,
+                  10
+                ],
+                "diameter": 6.4,
+                "depth": 10
+              }
+            }
+          }
+        },
+        {
+          "id": 3,
+          "after": 0,
+          "kind": {
+            "Model": {
+              "key": "hole",
+              "args": {
+                "position": [
+                  50,
+                  15,
+                  10
+                ],
+                "diameter": 6.4,
+                "depth": 10
+              }
+            }
+          }
+        },
+        {
+          "id": 4,
+          "after": 0,
+          "kind": {
+            "Model": {
+              "key": "hole",
+              "args": {
+                "position": [
+                  70,
+                  15,
+                  10
+                ],
+                "diameter": 6.4,
+                "depth": 10
+              }
+            }
+          }
+        }
+      ],
+      "stage_labels": {
+        "1": [
+          "Отверстие 1",
+          "Крепёж"
+        ],
+        "2": [
+          "Отверстие 2",
+          "Крепёж"
+        ],
+        "3": [
+          "Отверстие 3",
+          "Крепёж"
+        ],
+        "4": [
+          "Отверстие 4",
+          "Крепёж"
+        ]
+      }
+    }
+  ],
+  "selected": 0
+}

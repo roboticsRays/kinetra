@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/kinetra-icon.png"><title>Кинетра · Панель</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#173044;font:15px "Segoe UI",sans-serif}header,section,label,footer,nav{display:flex;align-items:center;justify-content:space-between}
+header{background:#102e41;color:white;padding:0 26px;height:64px}strong{font-size:23px;letter-spacing:-1px}strong span{color:#69decb}header small{letter-spacing:2px;color:#aae5da}
+main{display:grid;grid-template-columns:306px 1fr;height:calc(100vh - 64px)}
+aside{padding:24px;border-right:1px solid #ccd9de;overflow:auto}h2{font-size:21px;margin:0 0 18px}
+label{margin:10px 0}input,button,a{padding:9px 11px;font:inherit;border:1px solid #c5d5dc;border-radius:6px;background:white;color:inherit}
+input{width:93px;text-align:right}button,a{cursor:pointer;text-decoration:none;font-weight:600}button:hover,a:hover{border-color:#008578;color:#007869}
+button:disabled{opacity:.5;cursor:default}#apply{width:100%;margin:12px 0;background:#007a70;color:white}
+nav{gap:7px}nav>*{flex:1;text-align:center}section{margin:18px 0;font-size:14px}hr{border:0;border-top:1px solid #d6e0e5;margin:23px 0}
+#stage{min-width:0;position:relative;background:radial-gradient(#cfdce2 .9px,transparent 1px) 0 0/22px 22px,#edf3f6}
+canvas{width:100%;height:100%;position:absolute;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+#view,footer{position:absolute;left:22px;right:22px}#view{top:22px;display:flex;gap:6px}footer{bottom:22px;color:#45616e;font-size:13px}
+#status{font-size:14px;min-height:42px;color:#007268}#status.error{color:#b12d22}
+@media(max-width:700px){main{display:flex;flex-direction:column-reverse;height:auto}#stage{height:45vh}header small,footer span{display:none}aside{padding:16px}}
+</style>
+<header><strong><img alt="Кинетра" src="/kinetra-logo.png" width="154" style="display:block;padding:5px 10px;background:white;border-radius:4px"></strong> Панель контроллера <small>ПРОТОТИП 01</small></header>
+<main><aside><h2>Параметры · мм</h2>
+<form id="params"></form>
+<nav><button id="undo">Отменить</button><button id="redo">Повторить</button></nav>
+<p id="status" role="status"></p><hr>
+<section>Межосевое <b id="distance">—</b></section>
+<section>Объём <b id="volume">—</b></section><hr>
+<h2>Экспорт модели</h2><nav id="downloads"></nav>
+</aside>
+<div id="stage"><canvas></canvas><div id="view"><button id="iso">Изометрия</button><button id="topView">Сверху</button></div>
+<footer><b id="size"></b><span>Вращение мышью · Масштаб колесом</span></footer></div></main>
+<script>
+const $=id=>document.getElementById(id);
+const form=$('params'), canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
+const defaults={width:80,height:50,thickness:4,diameter:6,inset:10};
+const keys=Object.keys(defaults);
+keys.forEach((key,i)=>{
+ const label=document.createElement('label');
+ label.textContent=['Ширина','Высота','Толщина','Ø отверстий','От края до оси'][i];
+ const input=document.createElement('input');
+ input.name=key; input.value=defaults[key]; input.inputMode='decimal';
+ label.append(input); form.append(label);
+});
+form.insertAdjacentHTML('beforeend','<button id="apply">Перестроить</button>');
+let yaw=.55,tilt=.66,zoom=1,triangles=[],model,historyList=[],index=-1,urls=[],busy=false;
+function decodeMesh(bytes,p){
+ const data=new DataView(bytes.buffer);
+ const n=data.getUint32(80,true);
+ if(n*50+84!==bytes.length)throw Error('Неверный STL');
+ const v=(i)=>[0,4,8].map(j=>data.getFloat32(i+j,true));
+ return Array.from({length:n},(_,i)=>{
+  const at=84+i*50;
+  const points=[12,24,36].map(j=>v(at+j).map((x,k)=>x-[p.width,p.height,p.thickness][k]/2));
+  return {normal:v(at),points};
+ });
+}
+function render(){
+ const w=canvas.width,h=canvas.height;
+ ctx.clearRect(0,0,w,h);
+ if(!model)return;
+ const scale=Math.min(w,h)*.79*zoom/Math.hypot(model.width,model.height,model.thickness);
+ const a=Math.sin(yaw),b=Math.cos(yaw),c=Math.sin(tilt),d=Math.cos(tilt);
+ function rotate([x,y,z]){
+  const y1=b*y-a*x;
+  return [x*b+y*a,-y1*c-z*d,z*c-y1*d];
+ }
+ // For this plate only, paint the visible caps over the side walls.
+ const faces=[];
+ for(const face of triangles){
+  const [nx,ny,nz]=rotate(face.normal);
+  if(nz<=0)continue;
+  const pts=face.points.map(rotate);
+  faces.push({pts,light:Math.round(45+20*nz-12*nx-12*ny),depth:pts.reduce((s,p)=>s+p[2],0)});
+ }
+ faces.sort((l,r)=>l.depth-r.depth);
+ for(const {pts,light} of faces){
+  ctx.beginPath();
+  for(const [x,y] of pts)ctx.lineTo(w/2+x*scale,h/2+y*scale);
+  ctx.closePath();
+  ctx.fillStyle=ctx.strokeStyle='hsl(199 39% '+light+'%)';
+  ctx.lineWidth=1;ctx.stroke();ctx.fill();
+ }
+}
+new ResizeObserver(()=>{canvas.width=canvas.clientWidth*devicePixelRatio;canvas.height=canvas.clientHeight*devicePixelRatio;render()}).observe(canvas);
+canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId);
+canvas.onpointermove=e=>{
+ if(!canvas.hasPointerCapture(e.pointerId))return;
+ yaw+=e.movementX*.01;tilt=Math.max(-Math.PI/2,Math.min(Math.PI/2,tilt+e.movementY*.01));render();
+};
+canvas.onwheel=e=>{e.preventDefault();zoom=Math.min(5,Math.max(.25,zoom*Math.exp(-e.deltaY*.001)));render()};
+$('iso').onclick=()=>{yaw=Math.PI/4;tilt=Math.asin(1/Math.sqrt(3));zoom=1;render()};
+$('topView').onclick=()=>{yaw=0;tilt=Math.PI/2;zoom=1;render()};
+function controls(){
+ for(const el of form.elements)el.disabled=busy;
+ $('undo').disabled=busy||index<1;
+ $('redo').disabled=busy||index+1>=historyList.length;
+}
+async function calculate(p,target){
+ if(busy)return;
+ busy=true;controls();
+ const msg=$('status');msg.className='';msg.textContent='Строим деталь…';
+ try{
+  const response=await fetch('/plate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});
+  if(!response.ok)throw Error(await response.text());
+  const r=await response.json();
+  const files=Object.entries(r.files).map(([ext,str])=>[ext,Uint8Array.from(atob(str),ch=>ch.charCodeAt(0))]);
+  triangles=decodeMesh(files.find(([ext])=>ext==='stl')[1],p);
+  model=p;
+  if(target===undefined){historyList.splice(index+1,Infinity,p);index++}else index=target;
+  keys.forEach(k=>form.elements[k].value=p[k]);
+  urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
+  $('downloads').replaceChildren();
+  for(const [ext,data] of files){
+   const a=document.createElement('a');a.textContent=ext.toUpperCase();a.download='panel-'+p.width+'.'+ext;
+   a.href=URL.createObjectURL(new Blob([data]));urls.push(a.href);$('downloads').append(a);
+  }
+  $('distance').textContent=r.distance.toLocaleString('ru')+' мм';
+  $('volume').textContent=r.volume.toLocaleString('ru')+' мм³';
+  $('size').textContent=[p.width,p.height,p.thickness].join(' × ')+' мм';
+  render();msg.textContent='✓ Объём и топология проверены';
+ }catch(e){msg.className='error';msg.textContent=e.message+(model?' Показана прежняя деталь.':'')}
+ finally{busy=false;controls()}
+}
+form.onsubmit=e=>{e.preventDefault();calculate(Object.fromEntries(keys.map(k=>[k,Number(form.elements[k].value.replace(',','.'))])))};
+$('undo').onclick=()=>calculate(historyList[index-1],index-1);
+$('redo').onclick=()=>calculate(historyList[index+1],index+1);
+calculate(defaults);
+</script></html>

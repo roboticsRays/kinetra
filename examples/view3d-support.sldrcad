@@ -1,0 +1,143 @@
+{
+  "format": "solidarcad.sketch/21",
+  "selected": 0,
+  "profiles": [
+    {
+      "model_id": 3,
+      "shared": 1,
+      "plane": 0,
+      "offset": -4,
+      "depth": 8,
+      "tool": "Poly",
+      "points": [],
+      "book": {
+        "ops": [
+          [
+            "rectangle.two_point",
+            {
+              "p0": [
+                -40,
+                -20
+              ],
+              "p1": [
+                40,
+                20
+              ],
+              "connect": false
+            }
+          ]
+        ]
+      },
+      "pull": {
+        "source": null,
+        "direction": "Symmetric",
+        "reverse": false,
+        "start": 0,
+        "distance": [
+          8,
+          5
+        ],
+        "limits": [
+          null,
+          null
+        ],
+        "beyond": [
+          0,
+          0
+        ]
+      }
+    }
+  ],
+  "sketches": [
+    {
+      "model_id": 1,
+      "plane": 0,
+      "offset": 0,
+      "depth": 8,
+      "tool": "Poly",
+      "points": [],
+      "book": {
+        "ops": [
+          [
+            "rectangle.two_point",
+            {
+              "p0": [
+                -40,
+                -20
+              ],
+              "p1": [
+                40,
+                20
+              ],
+              "connect": false
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "model_id": 2,
+      "plane": 0,
+      "offset": 0,
+      "depth": 10,
+      "tool": "Poly",
+      "points": [],
+      "book": {
+        "ops": [
+          [
+            "circle.center",
+            {
+              "center": [
+                -25,
+                0
+              ],
+              "radius": 6,
+              "connect": false
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                25,
+                0
+              ],
+              "radius": 6,
+              "connect": false
+            }
+          ]
+        ]
+      }
+    }
+  ],
+  "views": {
+    "named": {},
+    "home": null,
+    "supports": {
+      "1": "Опора"
+    },
+    "nodes": [
+      {
+        "key": "construct.plane.offset",
+        "name": "Опора",
+        "args": {
+          "base": "XY",
+          "offset": 12
+        }
+      }
+    ],
+    "finishes": {
+      "3": {
+        "body": {
+          "name": "Медь",
+          "rgba": [
+            196,
+            101,
+            56,
+            255
+          ]
+        }
+      }
+    }
+  }
+}

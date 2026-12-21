@@ -1,0 +1,46 @@
+{
+  "format": "solidarcad.sketch/8",
+  "selected": 0,
+  "variables": [
+    {"id": 1, "name": "W", "unit": "mm", "expression": "80 mm", "comment": "Общая ширина"},
+    {"id": 2, "name": "H", "unit": "mm", "expression": "W / 2", "comment": "Высота прямоугольника"}
+  ],
+  "profiles": [
+    {
+      "model_id": 1,
+      "plane": 0,
+      "offset": 0,
+      "depth": 8,
+      "tool": "Poly",
+      "points": [],
+      "book": {
+        "depth_expr": "W / 10",
+        "ops": [
+          ["draw.dimensioned", {
+            "command":"sketch.rectangle.two_point",
+            "params":{"p0":[1,1],"p1":[81,41]},
+            "dimensions":{"width":"W","height":"H"}
+          }]
+        ]
+      }
+    }
+  ],
+  "sketches": [
+    {
+      "model_id": 2,
+      "plane": 0,
+      "offset": 0,
+      "depth": 8,
+      "tool": "Poly",
+      "points": [],
+      "book": {
+        "ops": [
+          ["circle.center", {"center":[20,20],"radius":8}],
+          ["dimension", {"type":"diameter","entities":["c1"],"value":"W / 5"}],
+          ["line", {"points":[[5,20],[35,20]],"connect":false}],
+          ["centerline", {"curves":["l1"],"value":true}]
+        ]
+      }
+    }
+  ]
+}

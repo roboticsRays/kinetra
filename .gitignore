@@ -1,0 +1,35 @@
+/target/
+/crates/cad-solidcraft/target/
+/tmp/
+/node_modules/
+/tools/node_modules/
+*.log
+*.tmp
+__pycache__/
+
+# Local projects and scratch sketches. Distributed samples live in examples/.
+/Проекты/
+/*.ino
+/*.sldrcircuit
+
+# Exclude generated packages and old builds, keeping the documentation
+# and the input images used by website/build.py.
+/output/*
+!/output/Kinetra-desktop/
+/output/Kinetra-desktop/*
+!/output/Kinetra-desktop/*-100.png
+!/output/Kinetra-UI/
+/output/Kinetra-UI/*
+!/output/Kinetra-UI/*.png
+!/output/Kinetra-UI/Кинетра.html
+!/output/pdf/
+/output/pdf/*
+!/output/pdf/ESKD-*.pdf
+
+# Local settings and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.pfx
+*.key

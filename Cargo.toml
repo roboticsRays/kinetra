@@ -1,0 +1,17 @@
+[workspace]
+resolver = "3"
+exclude = ["tmp/sc", "crates/cad-solidcraft"]
+members = ["crates/contracts", "crates/cad-api", "apps/cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+solidarcad-contracts = { path = "crates/contracts" }
+solidarcad-cad-api = { path = "crates/cad-api" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+

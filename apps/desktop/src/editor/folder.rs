@@ -1,0 +1,1028 @@
+//! Folder projects are portable. Only names relative to the root are persisted.
+use super::*;
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+mod links;
+pub(super) struct Usage {
+    file: String,
+    source: u64,
+    name: String,
+    model: u64,
+    state: String,
+}
+#[cfg(test)]
+mod tests;
+
+const INDEX: &str = "project.sldrproj";
+const ASSEMBLY: &str = "Сборка.sldrcad";
+const FIRST: &str = "Деталь 1.sldrcad";
+const VERSION: &str = "solidarcad.project/1";
+
+#[derive(Serialize, Deserialize)]
+struct Manifest {
+    format: String,
+    assembly: String,
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub(super) struct Link {
+    pub file: String,
+    // Source model IDs in instance order, independent of global assembly IDs.
+    pub bodies: Vec<u64>,
+    pub offset: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<u64>,
+}
+
+#[derive(Default)]
+struct Tab {
+    doc: Document,
+    undo: Vec<Document>,
+    redo: Vec<Document>,
+    saved_revision: u64,
+    dirty: bool,
+    camera: Camera,
+    plane: usize,
+}
+
+pub(super) struct Project {
+    pub(super) root: PathBuf,
+    pub(super) names: Vec<String>,
+    tabs: BTreeMap<String, Tab>,
+}
+
+fn valid_name(s: &str) -> bool {
+    let head = s.split('.').next().unwrap_or("").trim().to_uppercase();
+    !head.is_empty()
+        && s.trim() == s
+        && !s.ends_with('.')
+        && !s
+            .chars()
+            .any(|c| c.is_control() || r#"<>:"/\|?*"#.contains(c))
+        && !matches!(head.as_str(), "CON" | "NUL" | "PRN" | "AUX")
+        && !["COM", "LPT"].iter().any(|p| {
+            head.strip_prefix(p)
+                .is_some_and(|v| v.len() == 1 && v.as_bytes()[0].is_ascii_digit())
+        })
+}
+fn cad_name(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    valid_name(name) && lower.ends_with(".sldrcad") && !lower.ends_with(".bak.sldrcad")
+}
+fn regular(p: &Path) -> bool {
+    fs::symlink_metadata(p).is_ok_and(|m| m.is_file())
+}
+fn filename(path: &str) -> &str {
+    Path::new(path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default()
+}
+
+impl Document {
+    pub(super) fn bytes(&self) -> Result<Vec<u8>> {
+        let bytes = serde_json::to_vec_pretty(&File {
+            views: self.views.clone(),
+            selected: self.selected,
+            drawing: self.drawing.clone(),
+            variables: self.variables.clone(),
+            versions: self.versions.clone(),
+            format: self.file_format().into(),
+            sketches: self.stored_sketches(),
+            hidden: self.stored_hidden(),
+            profiles: self.stored_profiles(),
+        })?;
+        if bytes.len() > 32_000_000 {
+            return Err("Файл CAD превышает 32 МБ".into());
+        }
+        Ok(bytes)
+    }
+}
+impl Project {
+    fn create(parent: &Path, name: &str, first: &Document, arduino: bool) -> Result<PathBuf> {
+        if !valid_name(name) {
+            return Err("Проверьте имя новой папки".into());
+        }
+        let root = std::path::absolute(parent.join(name))?;
+        let initial = first.bytes()?;
+        let empty = Document::default().bytes()?;
+        let index = serde_json::to_vec_pretty(&Manifest {
+            format: VERSION.into(),
+            assembly: ASSEMBLY.into(),
+        })?;
+        // Never reuse an existing directory, even if it appears empty.
+        fs::create_dir(&root)
+            .map_err(|e| format!("Не удалось создать папку {}. {e}", root.display()))?;
+        project::write_file(&root.join(FIRST), &initial, false)?;
+        project::write_file(&root.join(ASSEMBLY), &empty, false)?;
+        if arduino {
+            firmware::create_sketch(&root)?;
+        }
+        project::write_file(&root.join(INDEX), &index, false)?;
+        Ok(root.join(FIRST))
+    }
+    fn open(root: PathBuf) -> Result<Self> {
+        let index = root.join(INDEX);
+        if !regular(&index) || index.metadata()?.len() > 4096 {
+            return Err("Выберите папку с project.sldrproj или отдельный файл .sldrcad".into());
+        }
+        let info: Manifest = serde_json::from_slice(&fs::read(&index)?)?;
+        if info.format != VERSION || info.assembly != ASSEMBLY {
+            return Err("Неизвестный формат проекта".into());
+        }
+        let mut project = Self {
+            root,
+            names: vec![],
+            tabs: Default::default(),
+        };
+        project.scan()?;
+        Ok(project)
+    }
+    pub(super) fn scan(&mut self) -> Result<()> {
+        let mut names = vec![];
+        for entry in fs::read_dir(&self.root)? {
+            let item = entry?;
+            if item.file_type()?.is_file()
+                && let Ok(s) = item.file_name().into_string()
+                && cad_name(&s)
+            {
+                names.push(s);
+            }
+        }
+        for (name, t) in &self.tabs {
+            if t.dirty && !names.contains(name) {
+                names.push(name.clone());
+            }
+        }
+        names.sort_by_key(|s| (s != ASSEMBLY, s.to_lowercase()));
+        self.names = names;
+        Ok(())
+    }
+    fn path(&self, name: &str) -> Result<String> {
+        if !self.names.iter().any(|s| s == name)
+            || !cad_name(name)
+            || !regular(&self.root.join(name))
+        {
+            return Err(format!("В проекте отсутствует файл {name}").into());
+        }
+        Ok(self.root.join(name).display().to_string())
+    }
+    fn new_part(&mut self, name: &str, doc: &Document) -> Result<()> {
+        if !cad_name(name) || name.to_lowercase() == ASSEMBLY.to_lowercase() {
+            return Err("Укажите допустимое имя детали".into());
+        }
+        project::write_file(&self.root.join(name), &doc.bytes()?, false)?;
+        self.scan()
+    }
+}
+pub(super) fn resolve_project(source: &str) -> Result<Option<(Project, String)>> {
+    let path = std::path::absolute(source.trim())?;
+    let parent = path.parent().unwrap_or(&path);
+    let dir = path.is_dir();
+    let index = filename(source).eq_ignore_ascii_case(INDEX);
+    if !dir && !index && !(cad_name(filename(source)) && regular(&parent.join(INDEX))) {
+        return Ok(None);
+    }
+    let root = if dir { path } else { parent.to_owned() };
+    let p = Project::open(root)?;
+    let name = if dir || index { ASSEMBLY } else { filename(source) };
+    let target = p.path(name)?;
+    Ok(Some((p, target)))
+}
+
+impl Editor {
+    pub(super) fn has_pending_changes(&self) -> bool {
+        self.project.dirty
+            || self.code.dirty()
+            || self
+                .folder
+                .as_ref()
+                .is_some_and(|p| p.tabs.values().any(|t| t.dirty))
+    }
+    pub(super) fn project_location(&self) -> String {
+        self.folder
+            .as_ref()
+            .map_or_else(|| self.path.clone(), |p| p.root.display().to_string())
+    }
+    fn save_all(&mut self) -> Result<()> {
+        if self.folder.is_none() || self.draft.is_some() {
+            return Err("Сначала завершите эскиз и откройте проект".into());
+        }
+        if self.project.dirty {
+            self.file(3)?;
+        }
+        let p = self.folder.as_mut().unwrap();
+        for (name, t) in &mut p.tabs {
+            if t.dirty {
+                project::write_file(&p.root.join(name), &t.doc.bytes()?, true)?;
+                t.saved_revision = t.doc.revision;
+                t.dirty = false;
+            }
+        }
+        self.code.save_project_files()
+    }
+    pub(super) fn save_all_ui(&mut self) -> bool {
+        match self.save_all() {
+            Ok(()) => {
+                self.message = "Все файлы проекта сохранены".into();
+                true
+            }
+            Err(e) => {
+                self.message = e.to_string();
+                false
+            }
+        }
+    }
+    pub(super) fn restored_tab(&mut self, doc: Document, name: &str) -> Result<()> {
+        if let Some(p) = self.folder.as_mut() {
+            let mut file = name.to_owned();
+            for i in 2.. {
+                if !p.root.join(&file).try_exists()? {
+                    break;
+                }
+                file = format!("{} {i}.sldrcad", stem(name));
+            }
+            p.new_part(&file, &doc)?;
+            self.switch_tab(&file)?;
+        } else {
+            self.change(doc);
+            self.path = name.into();
+        }
+        Ok(())
+    }
+    pub(super) fn is_assembly(&self) -> bool {
+        self.folder.is_some() && filename(&self.path) == ASSEMBLY
+    }
+    pub(super) fn output_path(&self, suffix: &str, fallback: &str) -> String {
+        self.folder.as_ref().map_or_else(
+            || fallback.to_owned(),
+            |p| {
+                p.root
+                    .join(format!("{}{suffix}", stem(&self.path)))
+                    .display()
+                    .to_string()
+            },
+        )
+    }
+    pub(super) fn save_copy(&mut self, path: &str) -> Result<()> {
+        if !cad_name(filename(path)) {
+            return Err("Укажите новое имя файла .sldrcad".into());
+        }
+        project::write_file(Path::new(path), &self.doc.bytes()?, false)?;
+        if let Some(p) = &mut self.folder {
+            p.scan()?;
+        }
+        Ok(())
+    }
+    pub(super) fn load_workspace(&mut self, source: &str, destination: &str) -> Result<()> {
+        let mut target = destination.to_string();
+        let mut folder = None;
+        let mut code = firmware::Program::default();
+        let doc = if source.is_empty() {
+            Document::default()
+        } else {
+            if source == destination && let Some((p, file)) = resolve_project(source)? {
+                target = file;
+                code = firmware::Program::from_project(&p.root)?;
+                folder = Some(p);
+                File::load(&target)?
+            } else {
+                if !source.to_lowercase().ends_with(".sldrcad") {
+                    return Err("Выберите файл .sldrcad или папку проекта".into());
+                }
+                File::load(source)?
+            }
+        };
+        // Finish validating every file before changing the current workspace.
+        self.folder = folder;
+        self.code = code;
+        let plane = doc.selected.map_or(0, |i| doc.parts[i].spec.plane);
+        self.activate(
+            target,
+            Tab {
+                doc,
+                plane,
+                ..Default::default()
+            },
+        );
+        self.go_home();
+        if self.doc.home_zoom().is_some() && self.doc.parts.len()>1{self.clear_model_selection();}
+        if !source.is_empty() && source == destination {
+            self.remember(self.project_location());
+        }
+        Ok(())
+    }
+    fn activate(&mut self, path: String, t: Tab) {
+        self.uses_report = None;
+        self.nav.switch_document();
+        self.reset_solid_ui();
+        self.step_list = None;
+        self.step_copy.clear();
+        self.model_tool = None;
+        self.cancel_model_tool();
+        self.last_sketch = None;
+        self.sketch_overlay = Default::default();
+        self.path = path;
+        self.doc = t.doc;
+        self.undo = t.undo;
+        self.redo = t.redo;
+        self.saved_revision = t.saved_revision;
+        self.plane = t.plane;
+        self.camera = t.camera;
+        self.project = Default::default();
+        self.project.dirty = t.dirty;
+        self.assembly = Default::default();
+        self.sheet = Default::default();
+        self.config_panel = None;
+        self.parameter_panel = None;
+        self.controls = Default::default();
+        self.face = None;
+        self.texture = None;
+        self.solo = false;
+        self.shell.save_path = None;
+        self.shell.target = None;
+        self.shell.tree_filter.clear();
+        self.shell.hide_left = false;
+        self.shell.hide_right = false;
+        self.message.clear();
+        self.export = self.output_path(".step", "Тело.step");
+        self.navigate(WorkspaceMode::Model);
+    }
+    pub(super) fn switch_tab(&mut self, name: &str) -> Result<()> {
+        if self.draft.is_some() {
+            return Err("Сначала завершите эскиз".into());
+        }
+        let current = filename(&self.path).to_owned();
+        if current == name {
+            self.navigate(WorkspaceMode::Model);
+            return Ok(());
+        }
+        let p = self.folder.as_mut().ok_or("Нет проекта")?;
+        let path = if p.tabs.contains_key(name) {
+            p.root.join(name).display().to_string()
+        } else {
+            p.path(name)?
+        };
+        let tab = if let Some(tab) = p.tabs.remove(name) {
+            tab
+        } else {
+            let doc = File::load(&path)?;
+            let plane = doc.selected.map_or(0, |i| doc.parts[i].spec.plane);
+            Tab {
+                doc,
+                plane,
+                ..Default::default()
+            }
+        };
+        p.tabs.insert(
+            current,
+            Tab {
+                doc: std::mem::take(&mut self.doc),
+                undo: std::mem::take(&mut self.undo),
+                redo: std::mem::take(&mut self.redo),
+                camera: self.camera,
+                plane: self.plane,
+                dirty: self.project.dirty,
+                saved_revision: self.saved_revision,
+            },
+        );
+        self.activate(path, tab);
+        Ok(())
+    }
+    fn insert_file(&mut self, name: &str) -> Result<()> {
+        if name == ASSEMBLY {
+            return Err("Нельзя вставить сборку в себя".into());
+        }
+        let p = self.folder.as_ref().ok_or("Нет проекта")?;
+        let path = p.path(name)?;
+        let input = if filename(&self.path) == name {
+            self.doc.clone()
+        } else if let Some(tab) = p.tabs.get(name).filter(|tab| tab.dirty) {
+            tab.doc.clone()
+        } else {
+            File::load(&path)?
+        };
+        let mut assembly = if self.is_assembly() {
+            self.doc.clone()
+        } else if let Some(tab) = p.tabs.get(ASSEMBLY) {
+            tab.doc.clone()
+        } else {
+            File::load(&p.path(ASSEMBLY)?)?
+        };
+        assembly.append_components(input, Some(name))?;
+        self.switch_tab(ASSEMBLY)?;
+        self.change(assembly);
+        self.message = format!("Добавлено в сборку · {}", stem(name));
+        Ok(())
+    }
+    fn refresh_instance(&mut self) -> Result<()> {
+        self.refresh_links(Some(self.doc.selected.ok_or("Выберите компонент")?))?;
+        Ok(())
+    }
+}
+
+#[derive(PartialEq, Clone, Copy)]
+enum Action {
+    Create,
+    Open,
+    Part,
+    Import,
+}
+pub(super) struct Form {
+    action: Action,
+    name: String,
+    path: String,
+    include: bool,
+    discard: bool,
+    arduino: bool,
+    error: String,
+    browse: bool,
+    entries: Vec<(String, bool)>,
+}
+impl Form {
+    fn new(action: Action, path: String) -> Self {
+        Self {
+            action,
+            path,
+            name: String::new(),
+            include: false,
+            discard: false,
+            arduino: true,
+            error: String::new(),
+            browse: false,
+            entries: vec![],
+        }
+    }
+    fn browse_to(&mut self, folder: &Path) -> Result<()> {
+        let mut files = vec![];
+        for item in fs::read_dir(folder)?.flatten() {
+            let Ok(t) = item.file_type() else { continue };
+            let Ok(name) = item.file_name().into_string() else {
+                continue;
+            };
+            if t.is_dir()
+                || (self.action != Action::Create
+                    && t.is_file()
+                    && (cad_name(&name) || self.action == Action::Open && name == INDEX))
+            {
+                files.push((name, t.is_dir()));
+            }
+        }
+        files.sort_by_key(|(name, dir)| (!dir, name.to_lowercase()));
+        self.entries = files;
+        self.path = folder.display().to_string();
+        self.browse = true;
+        self.error.clear();
+        Ok(())
+    }
+    fn choose(&mut self, ui: &mut Ui) {
+        let mut next = None;
+        ui.horizontal(|ui| {
+            if ui
+                .add(TextEdit::singleline(&mut self.path).desired_width(364.))
+                .changed()
+            {
+                self.browse = false;
+            }
+            if ui.button("Обзор…").clicked() {
+                let p = PathBuf::from(self.path.trim());
+                next = Some(if p.is_file() {
+                    p.parent().unwrap().to_owned()
+                } else {
+                    p
+                });
+            }
+        });
+        if self.browse {
+            let dir = PathBuf::from(&self.path);
+            ScrollArea::vertical()
+                .id_salt("folder-picker")
+                .max_height(172.)
+                .show(ui, |ui| {
+                    if let Some(parent) = dir.parent()
+                        && ui.button("..   На уровень выше").clicked()
+                    {
+                        next = Some(parent.to_owned());
+                    }
+                    for (file, is_dir) in &self.entries {
+                        if ui
+                            .selectable_label(
+                                false,
+                                if *is_dir {
+                                    format!("[ {file} ]")
+                                } else {
+                                    file.clone()
+                                },
+                            )
+                            .clicked()
+                        {
+                            let p = dir.join(file);
+                            if *is_dir {
+                                next = Some(p);
+                            } else {
+                                self.path = p.display().to_string();
+                                self.browse = false;
+                                if self.action == Action::Import && self.name.is_empty() {
+                                    self.name = stem(file).to_owned();
+                                }
+                            }
+                        }
+                    }
+                });
+        }
+        if let Some(p) = next
+            && let Err(e) = self.browse_to(&p)
+        {
+            self.error = e.to_string();
+        }
+    }
+}
+impl Editor {
+    fn start_directory(&self) -> String {
+        let p = self
+            .folder
+            .as_ref()
+            .and_then(|f| f.root.parent().map(Path::to_owned))
+            .or_else(|| {
+                std::env::var_os("USERPROFILE")
+                    .map(|p| PathBuf::from(p).join("Documents"))
+                    .filter(|p| p.is_dir())
+            })
+            .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+        p.display().to_string()
+    }
+    pub(super) fn new_form(&mut self) {
+        let mut f = Form::new(Action::Create, self.start_directory());
+        f.include =
+            self.folder.is_none() && (!self.doc.parts.is_empty() || !self.doc.sketches.is_empty());
+        self.project_form = Some(f);
+    }
+    pub(super) fn open_form(&mut self) {
+        let mut f = Form::new(Action::Open, self.start_directory());
+        let _ = f.browse_to(&PathBuf::from(&f.path));
+        self.project_form = Some(f);
+    }
+    fn needs_discard(&self, f: &Form) -> bool {
+        self.has_pending_changes() && !(f.include && self.folder.is_none() && !self.code.dirty())
+    }
+    fn apply_form(&mut self, f: &Form) -> Result<()> {
+        let name = f.name.trim();
+        let path = Path::new(f.path.trim().trim_matches('"'));
+        match f.action {
+            Action::Create => {
+                if self.needs_discard(f) && !f.discard {
+                    return Err(
+                        "Сохраните изменения или подтвердите закрытие текущих файлов.".into(),
+                    );
+                }
+                if !path.is_dir() {
+                    return Err("Укажите существующую родительскую папку".into());
+                }
+                let empty = Document::default();
+                let first = if f.include { &self.doc } else { &empty };
+                let file = Project::create(path, name, first, f.arduino)?
+                    .display()
+                    .to_string();
+                self.load_workspace(&file, &file)?;
+            }
+            Action::Open => {
+                if !path.exists() {
+                    return Err("Папка или файл не найдены".into());
+                }
+                let file = path.display().to_string();
+                let absolute = std::path::absolute(path)?;
+                if let Some(p) = &self.folder
+                    && absolute.parent() == Some(&p.root)
+                    && cad_name(filename(&file))
+                {
+                    self.switch_tab(filename(&file))?;
+                } else if self.has_pending_changes() {
+                    self.request_switch(file.clone(), file);
+                } else {
+                    self.load_workspace(&file, &file)?;
+                }
+            }
+            Action::Part | Action::Import => {
+                let part = if f.action == Action::Import {
+                    File::load(path.to_str().ok_or("Проверьте путь")?)?
+                } else {
+                    Document::default()
+                };
+                let name = if name.is_empty() && f.action == Action::Import {
+                    path.file_name()
+                        .and_then(|v| v.to_str())
+                        .unwrap_or_default()
+                } else {
+                    name
+                };
+                let file = if name.to_lowercase().ends_with(".sldrcad") {
+                    name.to_owned()
+                } else {
+                    format!("{name}.sldrcad")
+                };
+                self.folder
+                    .as_mut()
+                    .ok_or("Нет папки проекта")?
+                    .new_part(&file, &part)?;
+                self.switch_tab(&file)?;
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn folder_dialog(&mut self, ctx: &Context) {
+        self.usage_dialog(ctx);
+        let Some(mut f) = self.project_form.take() else {
+            return;
+        };
+        let (heading, ok) = match f.action {
+            Action::Create => ("Создать проект", "Создать"),
+            Action::Open => ("Открыть проект или модель", "Открыть"),
+            Action::Part => ("Новая деталь", "Создать"),
+            Action::Import => ("Добавить копию модели", "Добавить"),
+        };
+        let mut apply = false;
+        let mut cancel = false;
+        let modal = Modal::new(Id::new("folder-form")).show(ctx, |ui| {
+            ui.set_width(460.);
+            title(ui, heading);
+            if f.action != Action::Open {
+                ui.label(match f.action {
+                    Action::Create => "Имя папки проекта",
+                    Action::Import => "Новое имя детали (необязательно)",
+                    _ => "Имя детали",
+                });
+                let r = ui.add(
+                    TextEdit::singleline(&mut f.name)
+                        .desired_width(f32::INFINITY)
+                        .hint_text(if f.action == Action::Create {
+                            "Робот"
+                        } else {
+                            "Кронштейн"
+                        }),
+                );
+                apply = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            }
+            if f.action != Action::Part {
+                ui.label(match f.action {
+                    Action::Create => "Родительская папка",
+                    Action::Open => "Папка проекта, project.sldrproj или файл .sldrcad",
+                    _ => "Исходный файл .sldrcad",
+                });
+                f.choose(ui);
+            }
+            if f.action == Action::Create {
+                ui.checkbox(&mut f.arduino, "Добавить программу Arduino");
+                if !self.doc.parts.is_empty() || !self.doc.sketches.is_empty() {
+                    ui.checkbox(
+                        &mut f.include,
+                        "Скопировать текущую модель как первую деталь",
+                    );
+                }
+                ui.small("В новой папке появятся Деталь 1.sldrcad и Сборка.sldrcad.");
+            }
+            if f.action == Action::Create && self.needs_discard(&f) {
+                if self.folder.is_some() && ui.button("Сохранить текущий проект").clicked()
+                {
+                    f.error = self
+                        .save_all()
+                        .err()
+                        .map(|e| e.to_string())
+                        .unwrap_or_default();
+                }
+                ui.checkbox(&mut f.discard, "Закрыть текущие вкладки без сохранения");
+            } else {
+                f.discard = false;
+            }
+            if !f.error.is_empty() {
+                ui.colored_label(Color32::DARK_RED, &f.error);
+            }
+            ui.separator();
+            ui.horizontal(|ui| {
+                apply |= ui.add(primary(ok)).clicked();
+                cancel = ui.button("Отмена").clicked();
+            });
+        });
+        if cancel || modal.should_close() {
+            return;
+        }
+        if apply {
+            match self.apply_form(&f) {
+                Ok(()) => return,
+                Err(e) => f.error = e.to_string(),
+            }
+        }
+        self.project_form = Some(f);
+    }
+    // egui resolves Tab focus before update(). Consume document navigation
+    // while focus still belongs to the widget from the previous frame.
+    pub(super) fn document_shortcuts(&mut self, ctx: &Context, raw: &mut RawInput) {
+        if !raw.focused
+            || raw.events.contains(&Event::WindowFocused(false))
+            || self.mode() != WorkspaceMode::Model
+            || self.pull.is_some()
+            || self.picking_plane
+            || self.project_form.is_some()
+            || self.project.switch.is_some()
+            || self.folder.as_ref().is_none_or(|p| p.names.len() < 2)
+            || ctx.memory(|m| {
+                m.any_popup_open() || m.top_modal_layer().is_some() || m.focused().is_some()
+            })
+        {
+            return;
+        }
+        raw.events.retain(|event| {
+            let Event::Key {
+                key: Key::Tab,
+                pressed: true,
+                repeat,
+                modifiers,
+                ..
+            } = event
+            else {
+                return true;
+            };
+            if !(modifiers.command || modifiers.ctrl) || modifiers.alt {
+                return true;
+            }
+            if *repeat {
+                return false;
+            }
+            let Some(p) = &self.folder else { return true };
+            let Some(index) = p.names.iter().position(|v| v == filename(&self.path)) else {
+                return true;
+            };
+            let count = p.names.len();
+            let next =
+                p.names[(index + if modifiers.shift { count - 1 } else { 1 }) % count].clone();
+            if let Err(e) = self.switch_tab(&next) {
+                self.message = e.to_string();
+            }
+            ctx.request_repaint();
+            false
+        });
+    }
+    pub(super) fn document_tabs(&mut self, ctx: &Context) {
+        let show_selector = self.mode() != WorkspaceMode::Model || self.sk_ui.classic;
+        TopBottomPanel::top("documents")
+            .frame(white(if show_selector { 0 } else { 4 }))
+            .show(ctx, |ui| {
+                if show_selector {
+                    ui.horizontal(|ui| {
+                        let height = if ctx.screen_rect().height() < 940. { 50. } else { 88. };
+                        self.workspace_selector(ui, height);
+                        self.document_row(ui);
+                    });
+                } else {
+                    self.document_row(ui);
+                }
+            });
+    }
+    fn document_row(&mut self, ui: &mut Ui) {
+        ScrollArea::horizontal()
+            .id_salt("open-documents")
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add_space(6.);
+                    if let Some(p) = &self.folder {
+                        let root = p.root.clone();
+                        let tabs = p
+                            .names
+                            .iter()
+                            .map(|name| {
+                                let active = filename(&self.path) == name;
+                                let dirty = if active {
+                                    self.project.dirty
+                                } else {
+                                    p.tabs.get(name).is_some_and(|t| t.dirty)
+                                };
+                                (name.clone(), active, dirty)
+                            })
+                            .collect::<Vec<_>>();
+                        let (icon_rect, _) =
+                            ui.allocate_exact_size(Vec2::splat(18.), Sense::hover());
+                        icon(ui, "FolderOpen", icon_rect);
+                        ui.menu_button(
+                            RichText::new(filename(&root.display().to_string()))
+                                .strong()
+                                .color(BLUE),
+                            |ui| {
+                                ui.label(root.display().to_string());
+                                ui.separator();
+                                if ui.button("Новая деталь…").clicked() {
+                                    self.project_form =
+                                        Some(Form::new(Action::Part, String::new()));
+                                    ui.close_menu();
+                                }
+                                if ui.button("Добавить файл CAD…").clicked() {
+                                    self.show_import();
+                                    ui.close_menu();
+                                }
+                                if ui.button("Обновить список файлов").clicked()
+                                {
+                                    if let Err(e) = self.folder.as_mut().unwrap().scan() {
+                                        self.message = e.to_string();
+                                    }
+                                    ui.close_menu();
+                                }
+                                if self.mode() != WorkspaceMode::Code {
+                                    if ui.button("Создать проект…").clicked() {
+                                        self.new_form();
+                                        ui.close_menu();
+                                    }
+                                    if ui.button("Открыть…").clicked() {
+                                        self.open_form();
+                                        ui.close_menu();
+                                    }
+                                }
+                            },
+                        );
+                        ui.separator();
+                        for (name, active, dirty) in tabs {
+                            let caption =
+                                format!("{}{}", stem(&name), if dirty { " *" } else { "" });
+                            if ui
+                                .selectable_label(
+                                    active && self.mode() == WorkspaceMode::Model,
+                                    caption,
+                                )
+                                .on_hover_text(&name)
+                                .clicked()
+                                && let Err(e) = self.switch_tab(&name)
+                            {
+                                self.message = e.to_string();
+                            }
+                        }
+                        if ui.button("+ Деталь").clicked() {
+                            self.project_form = Some(Form::new(Action::Part, String::new()));
+                        }
+                        if ui.button("Добавить CAD…").clicked() {
+                            self.show_import();
+                        }
+                    } else {
+                        if self.mode() != WorkspaceMode::Code {
+                            if ui.add(primary("+ Создать проект")).clicked() {
+                                self.new_form();
+                            }
+                            if ui.button("Открыть…").clicked() {
+                                self.open_form();
+                            }
+                            ui.separator();
+                        }
+                        if ui
+                            .selectable_label(self.mode() == WorkspaceMode::Model, stem(&self.path))
+                            .clicked()
+                        {
+                            self.navigate(WorkspaceMode::Model);
+                        }
+                    }
+                    ui.separator();
+                    if (self.mode() == WorkspaceMode::Drawing
+                        || self.doc.drawing != drawing::Settings::default())
+                        && ui
+                            .selectable_label(self.mode() == WorkspaceMode::Drawing, "Чертёж")
+                            .on_hover_text(format!("Чертёж · {}", stem(&self.path)))
+                            .clicked()
+                    {
+                        self.navigate(WorkspaceMode::Drawing);
+                    }
+                    let label = if self.code.dirty() {
+                        "Arduino *"
+                    } else {
+                        "Arduino"
+                    };
+                    if ui
+                        .selectable_label(self.mode() == WorkspaceMode::Code, label)
+                        .clicked()
+                    {
+                        self.navigate(WorkspaceMode::Code);
+                    }
+                });
+            });
+    }
+    pub(super) fn show_import(&mut self) {
+        let mut f = Form::new(Action::Import, self.start_directory());
+        let _ = f.browse_to(&PathBuf::from(&f.path));
+        self.project_form = Some(f);
+    }
+    pub(super) fn project_guide(&mut self, ui: &mut Ui) {
+        if self.is_assembly() {
+            heading(ui, "ДЕТАЛИ ПРОЕКТА");
+            ui.label("Выберите файл для вставки в сборку.");
+            for name in self.folder.as_ref().unwrap().names.clone() {
+                if name != ASSEMBLY
+                    && ui.button(format!("+  {}", stem(&name))).clicked()
+                    && let Err(e) = self.insert_file(&name)
+                {
+                    self.message = e.to_string();
+                }
+            }
+            ui.separator();
+            ui.label("Для размещения выберите тело и откройте «Компоненты» или «Сопряжения».");
+        } else {
+            heading(ui, "НОВАЯ ДЕТАЛЬ");
+            ui.label("1. Создайте эскиз на XY, XZ или YZ.");
+            ui.label("2. Замкните контур и завершите эскиз.");
+            ui.label("3. Нажмите «Выдавливание» и выберите область.");
+            ui.label("4. Выберите «В сборку» или «Создать чертёж».");
+        }
+        ui.separator();
+        if ui.button("Добавить файл CAD…").clicked() {
+            self.show_import();
+        }
+        if ui.button("Открыть Arduino").clicked() {
+            self.navigate(WorkspaceMode::Code);
+        }
+    }
+    pub(super) fn parts_card(&mut self, ui: &mut Ui) {
+        if let Some(p) = &self.folder {
+            for name in p.names.clone() {
+                if name == ASSEMBLY {
+                    continue;
+                }
+                ui.horizontal(|ui| {
+                    ui.label(stem(&name));
+                    if self.is_assembly()
+                        && ui.button("Вставить").clicked()
+                        && let Err(e) = self.insert_file(&name)
+                    {
+                        self.message = e.to_string();
+                    }
+                });
+            }
+            if ui.button("Добавить CAD…").clicked() {
+                self.show_import();
+            }
+        } else {
+            ui.small("Откройте проект для вставки файлов в сборку");
+        }
+    }
+    pub(super) fn assembly_tools(&mut self, ui: &mut Ui) {
+        if self.folder.is_none() {
+            return;
+        }
+        bank(ui, "СБОРКА", |ui| {
+            if self.is_assembly() {
+                let compact = ui.ctx().screen_rect().width() < 1380.;
+                menu::menu_custom_button(
+                    ui,
+                    Button::new(
+                        RichText::new(if compact {
+                            "Вставить"
+                        } else {
+                            "Вставить деталь"
+                        })
+                        .strong()
+                        .color(BLUE),
+                    )
+                    .min_size(vec2(if compact { 78. } else { 122. }, 50.))
+                    .fill(PALE),
+                    |ui| {
+                        ScrollArea::vertical().max_height(280.).show(ui, |ui| {
+                            for file in self.folder.as_ref().unwrap().names.clone() {
+                                if file != ASSEMBLY && ui.button(stem(&file)).clicked() {
+                                    if let Err(e) = self.insert_file(&file) {
+                                        self.message = e.to_string();
+                                    }
+                                    ui.close_menu();
+                                }
+                            }
+                        });
+                        if ui.button("Добавить CAD…").clicked() {
+                            self.show_import();
+                            ui.close_menu();
+                        }
+                    },
+                );
+                if tool(ui, "RefreshCw", "Обновить деталь", false)
+                    .on_hover_text("Обновить выбранный экземпляр из файла проекта")
+                    .clicked()
+                {
+                    self.message = match self.refresh_instance() {
+                        Ok(()) => "Деталь обновлена".into(),
+                        Err(e) => e.to_string(),
+                    };
+                }
+                if tool(ui, "Boxes", "Сопряжения", self.assembly.open).clicked() {
+                    self.assembly.open ^= true;
+                }
+                if tool(ui, "Layers", "Компоненты", self.project.table).clicked() {
+                    self.project.table ^= true;
+                }
+            } else if tool(ui, "Boxes", "В сборку", false)
+                .on_hover_text("Вставить все тела текущего файла в сборку")
+                .clicked()
+            {
+                self.send_assembly();
+            }
+        });
+    }
+}
+
+impl Editor{
+    pub(in crate::editor) fn send_assembly(&mut self){
+        let name=filename(&self.path).to_owned();
+        if let Err(e)=self.insert_file(&name){self.message=e.to_string();}
+    }
+}

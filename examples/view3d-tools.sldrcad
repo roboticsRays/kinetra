@@ -1,0 +1,19 @@
+{
+  "format":"solidarcad.sketch/12",
+  "selected":0,
+  "profiles":[
+    {
+      "model_id":1,
+      "component":{"name":"Блок"},
+      "tool":"Poly","points":[],"plane":0,"depth":10,"offset":0,
+      "base":{"key":"box","args":{"length":40,"width":20,"height":10,"corner":[0,0,0]}}
+    },
+    {
+      "model_id":2,
+      "component":{"name":"Оправка"},
+      "tool":"Poly","points":[],"plane":0,"depth":20,"offset":0,
+      "base":{"key":"cylinder","args":{"radius":4,"height":20,"base":[20,10,-5]}}
+    }
+  ],
+  "views":{"home":null,"named":{}}
+}

@@ -1,0 +1,19 @@
+[
+  "solidarcad.lab/2",
+  {
+    "uno": true, "controller": "Nano",
+    "board": [54,214],
+    "parts": [
+      {"kind": "Ammeter", "pos": [322,44]},
+      {"kind": "Voltmeter", "pos": [622,44]},
+      {"kind": "Resistor", "pos": [556,265], "value": 1000, "vertical": true}
+    ],
+    "wires": [
+      {"a": [0,9], "b": [1,0], "color": 3, "via": [[160,141]]},
+      {"a": [1,1], "b": [3,0], "color": 0, "via": [[478,273]]},
+      {"a": [2,0], "b": [3,0], "color": 0, "via": [[650,214],[570,214]]},
+      {"a": [2,1], "b": [3,1], "color": 1, "via": [[778,387]]},
+      {"a": [0,29], "b": [3,1], "color": 1, "via": [[380,443],[570,443]]}
+    ]
+  }
+]

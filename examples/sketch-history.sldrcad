@@ -1,0 +1,486 @@
+{
+  "variables": [
+    {
+      "id": 1,
+      "name": "W",
+      "expression": "80 mm",
+      "unit": "mm",
+      "comment": "Ширина основания и пять диаметров"
+    },
+    {
+      "id": 2,
+      "name": "W2",
+      "expression": "W/2",
+      "unit": "mm",
+      "comment": "Высота основания"
+    }
+  ],
+  "selected": 0,
+  "drawing": {
+    "marks": [],
+    "spec": false,
+    "cut": {
+      "mode": 0,
+      "view": 0,
+      "level": 0.0,
+      "gap": 0.0
+    },
+    "leaders": [],
+    "all": true,
+    "a4": false,
+    "hidden": true,
+    "dims": true,
+    "scale": 0,
+    "name": "Плита с тремя карманами",
+    "code": "",
+    "author": "",
+    "check": "",
+    "material": "",
+    "org": "",
+    "note": "",
+    "date": ""
+  },
+  "versions": [],
+  "sketches": [
+    {
+      "next_stage": 0,
+      "model_id": 2,
+      "shared": null,
+      "suppressed": [],
+      "book": {
+        "depth_expr": "",
+        "offset_expr": "",
+        "source_plane": 0,
+        "source_world": false,
+        "ops": [
+          [
+            "circle.center",
+            {
+              "center": [
+                20,
+                20
+              ],
+              "radius": 8
+            }
+          ],
+          [
+            "dimension",
+            {
+              "entities": [
+                "c1"
+              ],
+              "type": "diameter",
+              "value": "W / 5"
+            }
+          ],
+          [
+            "paste",
+            {
+              "translate": [
+                40,
+                0
+              ]
+            }
+          ]
+        ],
+        "actions": [
+          {
+            "id": 1,
+            "start": 0,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "c1.center",
+              "c1"
+            ]
+          },
+          {
+            "id": 2,
+            "start": 1,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "k1"
+            ]
+          },
+          {
+            "id": 3,
+            "start": 2,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "p1",
+              "c2",
+              "k2"
+            ]
+          }
+        ],
+        "clips": [
+          {
+            "at": 2,
+            "paste": 2,
+            "params": null,
+            "frozen": {
+              "cut": false,
+              "center": [
+                20.00049844192937,
+                20.0
+              ],
+              "extent": 15.999501550306503,
+              "points": [
+                [
+                  20.0,
+                  20.0
+                ]
+              ],
+              "point_ids": [
+                "c1.center"
+              ],
+              "curves": [
+                {
+                  "id": "c1",
+                  "kind": {
+                    "type": "circle",
+                    "c": 0,
+                    "r": 8.0
+                  },
+                  "construction": false,
+                  "centerline": false,
+                  "reversed": false,
+                  "infinite": false,
+                  "spline_handle_of": null,
+                  "spline_control_polygon_of": null
+                }
+              ],
+              "constraints": [
+                {
+                  "kind": {
+                    "type": "diameter",
+                    "c": 0,
+                    "value": 16.0
+                  },
+                  "param": [
+                    "W / 5",
+                    "mm"
+                  ],
+                  "driven": false,
+                  "text": null,
+                  "tolerance": null,
+                  "role": "normal",
+                  "count": null
+                }
+              ],
+              "groups": [],
+              "texts": [],
+              "lone": [],
+              "offsets": [
+                [],
+                [],
+                []
+              ]
+            },
+            "pastes": 0
+          }
+        ],
+        "region": 0,
+        "boundary": [
+          "c1"
+        ],
+        "choices": [
+          {
+            "outer": [
+              "c1"
+            ],
+            "holes": [],
+            "witness": [
+              20.0,
+              20.0
+            ]
+          }
+        ],
+        "frame": null
+      },
+      "component": {
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 12.0,
+      "offset": 0.0
+    }
+  ],
+  "hidden": [],
+  "format": "solidarcad.sketch/9",
+  "profiles": [
+    {
+      "next_stage": 3,
+      "model_id": 1,
+      "shared": null,
+      "suppressed": [],
+      "book": {
+        "depth_expr": "8 mm",
+        "offset_expr": "",
+        "source_plane": 0,
+        "source_world": false,
+        "ops": [
+          [
+            "draw.dimensioned",
+            {
+              "as_drawn": false,
+              "command": "sketch.rectangle.two_point",
+              "dimensions": {
+                "height": "W2",
+                "width": "W"
+              },
+              "locate": false,
+              "params": {
+                "p0": [
+                  1.0,
+                  1.0
+                ],
+                "p1": [
+                  81.0,
+                  41.0
+                ]
+              }
+            }
+          ]
+        ],
+        "actions": [
+          {
+            "id": 1,
+            "start": 0,
+            "count": 1,
+            "suppressed": false,
+            "created": [
+              "p1",
+              "p2",
+              "p3",
+              "p4",
+              "l1",
+              "l2",
+              "l3",
+              "l4",
+              "k1",
+              "k2",
+              "k3",
+              "k4",
+              "k5",
+              "k6"
+            ]
+          }
+        ],
+        "region": 0,
+        "boundary": [
+          "l1",
+          "l2",
+          "l3",
+          "l4"
+        ],
+        "choices": [
+          {
+            "outer": [
+              "l1",
+              "l2",
+              "l3",
+              "l4"
+            ],
+            "holes": [],
+            "witness": [
+              41.0,
+              21.0
+            ]
+          }
+        ],
+        "frame": null
+      },
+      "component": {
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "Плита",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "details": [
+        {
+          "id": 3,
+          "disabled": false,
+          "expressions": [
+            "",
+            "",
+            "",
+            ""
+          ],
+          "after": 2,
+          "kind": {
+            "Repeat": {
+              "source": 0,
+              "layout": {
+                "Grid": {
+                  "nx": 1,
+                  "ny": 2,
+                  "du": 10.0,
+                  "dv": 15.0
+                }
+              }
+            }
+          }
+        }
+      ],
+      "features": [
+        {
+          "id": 1,
+          "frame": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ],
+            [
+              41.0,
+              21.0,
+              8.0
+            ]
+          ],
+          "witness": [
+            10.0,
+            -5.0
+          ],
+          "cut": true,
+          "tool": "Rect",
+          "points": [
+            [
+              -23.0,
+              -10.0
+            ],
+            [
+              -17.0,
+              -4.0
+            ]
+          ],
+          "depth": 2.0
+        },
+        {
+          "id": 2,
+          "frame": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ],
+            [
+              41.0,
+              21.0,
+              8.0
+            ]
+          ],
+          "witness": [
+            10.0,
+            -5.0
+          ],
+          "cut": true,
+          "tool": "Rect",
+          "points": [
+            [
+              17.0,
+              -10.0
+            ],
+            [
+              23.0,
+              -4.0
+            ]
+          ],
+          "depth": 2.0
+        }
+      ],
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 8.0,
+      "offset": 0.0
+    }
+  ]
+}

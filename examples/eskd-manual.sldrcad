@@ -1,0 +1,289 @@
+{
+  "format": "solidarcad.sketch/3",
+  "profiles": [
+    {
+      "plane": 0,
+      "tool": "Rect",
+      "points": [
+        [
+          -50,
+          -32
+        ],
+        [
+          50,
+          32
+        ]
+      ],
+      "depth": 10,
+      "offset": 0,
+      "features": [
+        {
+          "tool": "Rect",
+          "points": [
+            [
+              -42,
+              -16
+            ],
+            [
+              -31,
+              16
+            ]
+          ],
+          "depth": 5,
+          "cut": true,
+          "frame": [
+            [
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              0,
+              1
+            ],
+            [
+              0,
+              0,
+              10
+            ]
+          ]
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [
+              18,
+              0
+            ],
+            [
+              21,
+              0
+            ]
+          ],
+          "depth": 10,
+          "cut": true,
+          "frame": [
+            [
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              0,
+              1
+            ],
+            [
+              0,
+              0,
+              10
+            ]
+          ]
+        }
+      ],
+      "details": [
+        {
+          "after": 0,
+          "kind": {
+            "Finish": {
+              "round": true,
+              "size": 6,
+              "edges": [
+                {
+                  "ends": [
+                    [
+                      -50,
+                      -32,
+                      0
+                    ],
+                    [
+                      -50,
+                      -32,
+                      10
+                    ]
+                  ],
+                  "mid": [
+                    -50,
+                    -32,
+                    5
+                  ]
+                },
+                {
+                  "ends": [
+                    [
+                      -50,
+                      32,
+                      0
+                    ],
+                    [
+                      -50,
+                      32,
+                      10
+                    ]
+                  ],
+                  "mid": [
+                    -50,
+                    32,
+                    5
+                  ]
+                },
+                {
+                  "ends": [
+                    [
+                      50,
+                      -32,
+                      0
+                    ],
+                    [
+                      50,
+                      -32,
+                      10
+                    ]
+                  ],
+                  "mid": [
+                    50,
+                    -32,
+                    5
+                  ]
+                },
+                {
+                  "ends": [
+                    [
+                      50,
+                      32,
+                      0
+                    ],
+                    [
+                      50,
+                      32,
+                      10
+                    ]
+                  ],
+                  "mid": [
+                    50,
+                    32,
+                    5
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "after": 1,
+          "kind": {
+            "Repeat": {
+              "source": 0,
+              "layout": {
+                "Mirror": {
+                  "axis": 0,
+                  "offset": 0
+                }
+              }
+            }
+          }
+        },
+        {
+          "after": 2,
+          "kind": {
+            "Repeat": {
+              "source": 1,
+              "layout": {
+                "Polar": {
+                  "count": 6,
+                  "center": [
+                    0,
+                    0
+                  ],
+                  "angle": 360
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "selected": 0,
+  "drawing": {
+    "all": false,
+    "code": "СК.01.012",
+    "name": "Плита с пазами",
+    "material": "Сталь 45",
+    "font": "A",
+    "a4": true,
+    "scale": 5,
+    "hidden": true,
+    "placement": {
+      "left_view": false
+    },
+    "measurements": [
+      {
+        "view": 1,
+        "metric": {
+          "Linear": {
+            "a": [
+              -42,
+              -16
+            ],
+            "b": [
+              -31,
+              -16
+            ],
+            "vertical": false
+          }
+        },
+        "offset": [
+          0,
+          28
+        ]
+      },
+      {
+        "view": 1,
+        "metric": {
+          "Linear": {
+            "a": [
+              42,
+              16
+            ],
+            "b": [
+              42,
+              -16
+            ],
+            "vertical": true
+          }
+        },
+        "offset": [
+          20,
+          0
+        ]
+      }
+    ],
+    "adjustments": [
+      {
+        "tag": {
+          "Diameter": [
+            1,
+            6000
+          ]
+        },
+        "hidden": false,
+        "delta": [
+          0,
+          -6
+        ]
+      }
+    ]
+  }
+}

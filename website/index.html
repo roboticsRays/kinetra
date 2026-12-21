@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f9fd">
+  <meta name="description" content="Кинетра для Windows x64. Параметрические эскизы, 3D-сборки, чертежи по ЕСКД и симуляция Arduino. Скачайте предварительную версию и попробуйте готовые проекты.">
+  <title>Кинетра — 3D-моделирование, чертежи и Arduino</title>
+  <link rel="icon" href="../assets/ui/kinetra-icon.png" type="image/png">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="site.js"></script>
+</head>
+<body id="top">
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+    <symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="right" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+    <symbol id="windows" viewBox="0 0 22 22"><path stroke="none" fill="currentColor" d="M1 1h9v9H1zm11 0h9v9h-9zM1 12h9v9H1zm11 0h9v9h-9z"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6M4 14v6h6m4 0h6v-6"/></symbol>
+    <symbol id="cube" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></symbol>
+    <symbol id="stack" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
+  </svg>
+  <a class="skip" href="#main">К содержанию</a>
+  <header>
+    <div class="wrap header-inner">
+      <a class="brand" href="#top"><img src="../assets/ui/kinetra-logo.png" width="164" height="34" alt="Кинетра"></a>
+      <nav id="navigation" aria-label="Основное меню">
+        <a href="#features">Возможности</a>
+        <a href="#example">Пример проекта</a>
+        <a href="#start">Первый запуск</a>
+      </nav>
+      <a class="btn small" href="{{archive}}" download><svg aria-hidden="true"><use href="#download"/></svg>Скачать</a>
+      <button class="menu" type="button" aria-controls="navigation" aria-expanded="false" aria-label="Меню">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      </button>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="headline">
+      <div class="wrap hero-inner">
+        <div class="intro">
+          <div class="release"><i></i>Кинетра <span>{{version}}</span></div>
+          <h1 id="headline">От эскиза<br>до механизма<span>.</span></h1>
+          <p>Создавайте 3D-модели, проверяйте движение сборок и&nbsp;оформляйте чертежи по&nbsp;ЕСКД. Собирайте схемы и&nbsp;запускайте код в&nbsp;симуляторе Arduino.</p>
+          <div class="actions">
+            <a class="btn" href="{{archive}}" download><svg aria-hidden="true"><use href="#windows"/></svg>Скачать для Windows</a>
+            <a class="link" href="#features">Обзор <svg aria-hidden="true" class="down"><use href="#right"/></svg></a>
+          </div>
+          <div class="meta">Windows x64 <b>·</b> ZIP, {{size}} МБ <b>·</b> Без установки</div>
+        </div>
+        <figure class="viewer">
+          <svg class="assembly" viewBox="0 0 620 496" role="img" aria-labelledby="part-title part-info">
+            <title id="part-title">Фланец СК.01.008</title>
+            <desc id="part-info">Основание диаметром 110 мм с восемью отверстиями, бурт диаметром 64 мм и ступица диаметром 48 мм.</desc>
+            <defs>
+              <radialGradient id="cast"><stop stop-color="#324865" stop-opacity=".46"/><stop offset=".76" stop-color="#476380" stop-opacity=".28"/><stop offset="1" stop-color="#526d92" stop-opacity="0"/></radialGradient>
+              <radialGradient id="contact"><stop stop-color="#071936" stop-opacity=".18"/><stop offset=".7" stop-color="#071936" stop-opacity=".45"/><stop offset="1" stop-color="#071936" stop-opacity="0"/></radialGradient>
+              <g id="dot"><circle r="5" fill="#1167ff" stroke="white" stroke-width="2"/></g>
+            </defs>
+            <path class="axis" d="M310 4v483M23 306l526 133M85 435l508-175"/>
+            <g class="bottom">
+              <ellipse cx="327" cy="391" rx="226" ry="101" fill="url(#cast)"/>
+              <ellipse cx="310" cy="378" rx="205" ry="95" fill="url(#contact)"/>
+              <image href="base.webp" x="108" y="241" width="404" height="226"/>
+              <ellipse cx="317" cy="338" rx="135" ry="62" fill="url(#contact)" opacity=".72"/>
+              <path class="guide" d="m468 355 68-60h73"/>
+              <use href="#dot" x="468" y="355"/>
+              <text x="605" y="285" text-anchor="end">8 × Ø10</text>
+              <path class="guide" d="M153 414 97 457H16"/>
+              <use href="#dot" x="153" y="414"/>
+              <text x="20" y="446">Ø110</text>
+            </g>
+            <g class="middle">
+              <image href="collar.webp" x="192" y="169.2" width="236" height="142"/>
+              <ellipse cx="313" cy="222" rx="96" ry="44" fill="url(#contact)" opacity=".62"/>
+              <path class="guide" d="m209 212-72-60H40"/>
+              <use href="#dot" x="209" y="212"/>
+              <text x="44" y="141">Ø64</text>
+            </g>
+            <g class="upper">
+              <image href="hub.webp" x="221" y="32.9" width="178" height="155"/>
+              <path class="guide" d="m375 94 61-52h89"/>
+              <use href="#dot" x="375" y="94"/>
+              <text x="522" y="31" text-anchor="end">Ø48</text>
+            </g>
+          </svg>
+          <figcaption>
+            <a href="#example">Фланец <span>СК.01.008</span></a>
+            <div class="switch" role="group" aria-label="Вид фланца">
+              <button type="button" aria-pressed="false" data-view="joined"><svg aria-hidden="true"><use href="#cube"/></svg>В сборе</button>
+              <button type="button" aria-pressed="true" data-view="split"><svg aria-hidden="true"><use href="#stack"/></svg>Разнесённый</button>
+            </div>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+    <section id="features" class="wrap features" aria-labelledby="features-title">
+      <div class="section-head">
+        <h2 id="features-title">Возможности</h2>
+        <div class="tabs" role="tablist" aria-label="Возможности программы">
+          <button type="button" id="model" role="tab" aria-controls="showcase" aria-selected="true"><svg aria-hidden="true"><use href="#cube"/></svg>3D-сборки</button>
+          <button type="button" id="sketch" role="tab" aria-controls="showcase" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5 19 10M4 20l5-1 12-12-5-5L4 14zM13 21h8"/></svg>Эскизы</button>
+          <button type="button" id="drawing" role="tab" aria-controls="showcase" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 4h20v16H2zM11 20v-6h11M16 14v6"/><circle cx="8" cy="10" r="2.7"/></svg>Чертежи</button>
+          <button type="button" id="arduino" role="tab" aria-controls="showcase" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>Arduino</button>
+        </div>
+      </div>
+      <div id="showcase" role="tabpanel" aria-labelledby="model" tabindex="0">
+        <div class="description" aria-live="polite">
+          <p id="feature-text">Задайте оси вращения и пределы хода. Проверьте, как звенья манипулятора движутся относительно друг друга.</p>
+          <span id="feature-file">В архиве <code>3D.cmd</code></span>
+        </div>
+        <button type="button" class="screen" aria-label="Увеличить снимок интерфейса">
+          <img id="shot" width="1800" height="1080" src="model.png" alt="Манипулятор и дерево компонентов в 3D-виде «Кинетры»">
+          <span><svg aria-hidden="true"><use href="#expand"/></svg></span>
+        </button>
+      </div>
+    </section>
+    <section id="example" aria-labelledby="example-title">
+      <div class="wrap sample">
+        <div>
+          <div class="eyebrow">Пример проекта</div>
+          <h2 id="example-title">Фланец</h2>
+          <p>Откройте модель в&nbsp;«Кинетре». Измените диаметр ступицы с&nbsp;48 до&nbsp;52&nbsp;мм, затем перейдите в&nbsp;«Чертёж» и&nbsp;обновите виды. Сравните результат с&nbsp;исходным листом.</p>
+          <div class="file-links">
+            <a class="link" href="flange.sldrcad" download><svg aria-hidden="true"><use href="#download"/></svg>Скачать модель <span>.sldrcad</span></a>
+            <a class="link" href="flange.pdf" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#external"/></svg>Открыть чертёж <span>PDF</span></a>
+          </div>
+        </div>
+        <a class="paper" href="flange.pdf" target="_blank" rel="noopener" aria-label="Открыть чертёж фланца в PDF">
+          <img src="flange.svg" width="840" height="594" loading="lazy" alt="Чертёж фланца СК.01.008 с размерами, лист А3">
+        </a>
+      </div>
+    </section>
+    <section id="start" class="wrap start" aria-labelledby="start-title">
+      <h2 id="start-title">Первый запуск</h2>
+      <ol>
+        <li><h3>Распакуйте архив</h3><p>Скачайте ZIP для Windows x64 и&nbsp;извлеките всё содержимое в&nbsp;отдельную папку.</p></li>
+        <li><h3>Запустите «Кинетру»</h3><p>Откройте <code>Kinetra.exe</code> из&nbsp;распакованной папки. Установка не&nbsp;требуется.</p></li>
+        <li><h3>Попробуйте пример</h3><p>Нажмите «Открыть» и выберите <code>flange.sldrcad</code>. Для работы с&nbsp;чертежом запустите <code>ESKD.cmd</code>.</p></li>
+      </ol>
+      <div class="download-row">
+        <div><h3>Кинетра <span>{{version}}</span></h3><p>Предварительная версия на Rust. Сохраняйте копии важных проектов.</p></div>
+        <a class="btn" href="{{archive}}" download><svg aria-hidden="true"><use href="#download"/></svg>Скачать ZIP · {{size}} МБ</a>
+      </div>
+      <details>
+        <summary>Проверить контрольную сумму SHA-256</summary>
+        <p>В PowerShell откройте папку загрузки и выполните <code>Get-FileHash .\{{archive}}</code>. Сравните поле Hash с&nbsp;этим значением.</p>
+        <code class="hash">{{sha256}}</code>
+        <a class="link" href="SHA256SUMS.txt" download>Скачать SHA256SUMS.txt <svg aria-hidden="true"><use href="#download"/></svg></a>
+      </details>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap foot">
+      <a class="brand" href="#top"><img src="../assets/ui/kinetra-logo.png" width="164" height="34" alt="Кинетра"></a>
+      <a href="OpenGost-LICENSE.txt">Лицензия шрифта OpenGost</a>
+      <a class="link" href="#top">Наверх <svg class="up" aria-hidden="true"><use href="#right"/></svg></a>
+    </div>
+  </footer>
+  <dialog aria-label="Снимок интерфейса">
+    <button type="button" class="close" aria-label="Закрыть"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></svg></button>
+    <img alt="">
+  </dialog>
+</body>
+</html>
