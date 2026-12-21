@@ -788,7 +788,7 @@ impl Program {
             self.view
         };
         if view == LayoutMode::Simulation && let Some(lab) = &mut self.files[self.active].lab {
-            lab.simulation_ui(ctx, &mut self.request_model, &mut self.request_link);
+            lab.simulation_ui(ctx, &mut self.request_model);
             return;
         }
         if view == LayoutMode::Split {

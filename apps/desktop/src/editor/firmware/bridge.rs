@@ -120,7 +120,9 @@ fn target(e: &Editor, scene: &Scene) -> PathBuf {
         let source = Path::new(&e.code.files[e.code.active].path);
         return source.parent().unwrap_or(Path::new(".")).join(path);
     }
-    project_target(e).unwrap_or_else(|| PathBuf::from(&e.path))
+    project_target(e)
+        .or_else(|| Path::new(&e.path).is_file().then(|| PathBuf::from(&e.path)))
+        .unwrap_or_default()
 }
 
 impl Dialog {
@@ -132,6 +134,13 @@ impl Dialog {
         ];
         if let Ok(exe) = std::env::current_exe() {
             dirs.push(exe.with_file_name("steps"));
+            // Locally packaged binaries live in <project>/output/<build>.
+            if let Some(output) = exe.parent().and_then(Path::parent)
+                && output.ends_with("output")
+                && let Some(root) = output.parent()
+            {
+                dirs.push(root.join("steps"));
+            }
         }
         let rows = devices(s)
             .map(|(_, k)| {
@@ -219,7 +228,9 @@ impl Dialog {
             }
             ui.label("Файл сборки (.sldrcad)");
             self.target.choose(ui);
-            ui.colored_label(MUTED, &self.target.error);
+            if !self.target.error.is_empty() {
+                ui.colored_label(Color32::RED, &self.target.error);
+            }
             ui.label("Один STEP на тип устройства. Пустая строка сохраняет уже импортированную модель. Новые устройства без файла останутся только на схеме.");
             ScrollArea::vertical().id_salt("mapping").max_height(ctx.screen_rect().height() * 0.43).show(ui, |ui| {
                 for (k, f) in &mut self.rows {

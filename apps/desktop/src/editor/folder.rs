@@ -501,11 +501,7 @@ impl Form {
                 } else {
                     std::path::absolute(self.path.trim()).unwrap_or_else(|_| PathBuf::from(self.path.trim()))
                 };
-                next = Some(if p.is_file() {
-                    p.parent().unwrap().to_owned()
-                } else {
-                    p
-                });
+                next = p.ancestors().find(|dir| dir.is_dir()).map(Path::to_owned);
             }
         });
         if self.browse {

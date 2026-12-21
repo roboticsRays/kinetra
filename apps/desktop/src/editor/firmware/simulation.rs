@@ -290,7 +290,7 @@ fn devices(ui: &mut Ui, stage: &Stage, scene: &mut Scene, sim: Option<&Simulatio
     }
 }
 impl Lab {
-    pub(super) fn simulation_ui(&mut self, ctx: &Context, refresh: &mut bool, bind: &mut bool) {
+    pub(super) fn simulation_ui(&mut self, ctx: &Context, refresh: &mut bool) {
         let before = self.scene.clone();
         let stage = &mut self.stage;
         let ready = stage
@@ -321,8 +321,6 @@ impl Lab {
                     if ui.button("Обновить вид сборки").on_hover_text(&link.path).clicked() {
                         *refresh = true;
                     }
-                } else if ui.button("Привязать к сборке").clicked() {
-                    *bind = true;
                 }
                 ui.separator();
                 if stage.arena {

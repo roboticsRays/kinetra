@@ -377,6 +377,45 @@ fn arduino_robot_circuit_and_track() {
 }
 
 #[test]
+#[ignore = "opens the local demo produced by drive_bot_local_assembly"]
+fn arduino_robot_embedded_steps() {
+    let size = [1440, 900];
+    let mut w = Workbench::new(1, 100, size);
+    w.editor = Editor::new(crate::Studio::new(
+        crate::build(crate::Plate::SAMPLE).unwrap(),
+    ));
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let demo = root.join("output/Kinetra-Simulation/DriveBot/project.sldrproj");
+    let file = if demo.is_file() { demo } else { root.join("tmp/drivebot-demo/project.sldrproj") };
+    w.editor.open_simulation(Some(file.to_str().unwrap()));
+    assert!(w.editor.folder.is_some());
+    if std::env::var_os("UNO_CAPTURE").is_some() {
+        w.capture = Some(Atlas::default());
+    }
+    let start = std::time::Instant::now();
+    for _ in 0..3 {
+        w.frame(vec![]);
+    }
+    while !w.editor.doc.views.modules.ready(&w.ctx) {
+        assert!(start.elapsed().as_secs()<240);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    expect(&mut w, "Вращать выходной вал");
+    tap(&mut w, "+100 мс");
+    expect(&mut w, "Продолжить");
+    capture(&mut w, "robot-assembly", 100, size);
+    tap(&mut w, "Сверху");
+    capture(&mut w, "robot-top", 100, size);
+    tap(&mut w, "Полигон");
+    tap(&mut w, "Продолжить");
+    expect(&mut w, "Пауза");
+    capture(&mut w, "robot-track", 100, size);
+    tap(&mut w, "Стоп");
+    tap(&mut w, "3D-вид");
+    expect(&mut w, "STEP схемы");
+}
+
+#[test]
 fn arduino_examples_gallery() {
     let size = [1440, 900];
     let mut w = Workbench::new(1, 100, size);
