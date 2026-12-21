@@ -78,12 +78,90 @@ fn select(entries: Vec<Release>, current: &Version) -> Result<Option<Package>, S
     }))
 }
 
+// Windows accepts a bare server, an absolute URI or a per-protocol list.
+// In particular, adding "http://" to an existing URI breaks DNS resolution.
+#[cfg(windows)]
+fn windows_proxy(server: &str, exceptions: &str) -> Result<Option<ureq::Proxy>, String> {
+    let bad = || "Проверьте адрес прокси-сервера в настройках Windows.".to_owned();
+    let mut common = None;
+    let mut https = None;
+    for part in server.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+        match part.split_once('=') {
+            Some((proto, value)) if proto.trim().eq_ignore_ascii_case("https") => {
+                https = Some(value.trim());
+            }
+            Some((proto, _)) if !proto.contains("://") => {}
+            _ => common = Some(part),
+        }
+    }
+    let Some(address) = https.or(common) else {
+        return Ok(None);
+    };
+    let uri = if address.contains("://") {
+        address.to_owned()
+    } else {
+        format!("http://{address}")
+    };
+    let proxy = ureq::Proxy::new(&uri).map_err(|_| bad())?;
+    if exceptions.is_empty() {
+        return Ok(Some(proxy));
+    }
+    let mut builder = ureq::Proxy::builder(proxy.protocol())
+        .host(proxy.host())
+        .port(proxy.port());
+    for host in exceptions
+        .split(';')
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "<local>")
+    {
+        builder = builder.no_proxy(host);
+    }
+    if let Some(user) = proxy.username() {
+        builder = builder.username(user);
+    }
+    if let Some(password) = proxy.password() {
+        builder = builder.password(password);
+    }
+    builder.build().map(Some).map_err(|_| bad())
+}
+
+#[cfg(windows)]
+fn update_proxy() -> Result<Option<ureq::Proxy>, String> {
+    use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+    // The engine also enables ureq's registry fallback. Use it only for
+    // explicitly set environment proxies, before reading Windows settings.
+    if ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"]
+        .iter()
+        .any(|k| std::env::var(k).is_ok_and(|s| ureq::Proxy::new(&s).is_ok()))
+    {
+        return Ok(ureq::Proxy::try_from_env());
+    }
+    let Ok(key) = RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
+    else {
+        return Ok(None);
+    };
+    if key.get_value::<u32, _>("ProxyEnable").unwrap_or(0) != 1 {
+        return Ok(None);
+    }
+    let server = key
+        .get_value::<String, _>("ProxyServer")
+        .map_err(|_| "Не удалось прочитать адрес прокси-сервера Windows.")?;
+    let exceptions = key
+        .get_value::<String, _>("ProxyOverride")
+        .unwrap_or_default();
+    windows_proxy(&server, &exceptions)
+}
+
 fn get(url: &str, seconds: u64) -> Result<ureq::Body, String> {
     let tls = ureq::tls::TlsConfig::builder()
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
         .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .build();
-    let client: ureq::Agent = ureq::Agent::config_builder()
+    let builder = ureq::Agent::config_builder();
+    #[cfg(windows)]
+    let builder = builder.proxy(update_proxy()?);
+    let client: ureq::Agent = builder
         .tls_config(tls)
         .https_only(true)
         .max_redirects(5)
@@ -308,6 +386,24 @@ mod tests {
             }],
         }
     }
+    #[cfg(windows)]
+    #[test]
+    fn windows_proxy_formats() {
+        for s in [
+            "localhost:8080",
+            "http://localhost:8080",
+            "http=other:80; https=http://localhost:8080",
+            "https=localhost:8080",
+        ] {
+            let p = windows_proxy(s, "local;*.test").unwrap().unwrap();
+            assert_eq!(p.host(), "localhost");
+            assert_eq!(p.port(), 8080);
+            assert!(p.is_no_proxy(&"https://a.test/".parse().unwrap()));
+            assert!(!p.is_no_proxy(&FEED.parse().unwrap()));
+        }
+        assert!(windows_proxy("http=proxy:80", "").unwrap().is_none());
+        assert!(windows_proxy("https=", "").is_err());
+    }
     #[test]
     fn preview_order_and_channels() {
         let current = Version::parse("0.8.0-preview.6").unwrap();
@@ -361,7 +457,7 @@ mod tests {
     fn public_installer() {
         let feed = get(FEED, 30).unwrap();
         let entries = serde_json::from_reader(feed.into_reader()).unwrap();
-        let p = select(entries, &Version::parse("0.8.0-preview.5").unwrap())
+        let p = select(entries, &Version::parse("0.8.0-preview.6").unwrap())
             .unwrap()
             .unwrap();
         assert!(matches!(

@@ -1,8 +1,8 @@
-# Кинетра
+# <img src="../assets/ui/kinetra-icon.png" width="40" alt="" align="absmiddle"> Кинетра
 
-Настольная САПР на Rust для параметрического моделирования, выпуска чертежей по ЕСКД и моделирования схем Arduino. Текущая версия — **0.8.0-preview.6**.
+Настольная САПР на Rust для параметрического моделирования, выпуска чертежей по ЕСКД и моделирования схем Arduino. Текущая версия — **0.8.0-preview.7**.
 
-[Скачать установщик Windows x64](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.6/Kinetra-Setup-0.8.0-preview.6-win64.exe) · [Все выпуски и SHA-256](https://github.com/roboticsRays/kinetra/releases)
+[Скачать установщик Windows x64](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.7/Kinetra-Setup-0.8.0-preview.7-win64.exe) · [Все выпуски и SHA-256](https://github.com/roboticsRays/kinetra/releases)
 
 Запустите установщик и выберите папку. Для обновления откройте **Справка → Проверить обновления**. Загрузите предложенную версию, сохраните проект, нажмите **Запустить установщик** и закройте Кинетру. Выберите ту же папку, чтобы обновить программу. Если работали с переносной сборкой, после установки пользуйтесь новым ярлыком в меню «Пуск».
 
