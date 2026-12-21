@@ -33,6 +33,7 @@ try {
         Copy-Item "examples/view3d-$sample.sldrcad" $dest
     }
     Copy-Item examples/view3d-repair.step $dest
+    Copy-Item examples/step-stl-block.stl,docs/step-stl.md $dest
     Copy-Item examples/view3d-datum-marker.sldrcad $dest
     Copy-Item examples/view3d-cascade-before.sldrcad $dest
     Copy-Item examples/view3d-cascade-after.sldrcad $dest

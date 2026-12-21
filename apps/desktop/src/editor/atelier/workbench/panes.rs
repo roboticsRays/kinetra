@@ -508,10 +508,12 @@ impl Editor {
                                 if !visible(&title) {
                                     continue;
                                 }
-                                let plane = if on {
-                                    self.draft.as_ref().unwrap().spec.plane
+                                let support = if on {
+                                    self.draft.as_ref().unwrap().support_label()
+                                } else if self.doc.sketches[k].mount.is_some() {
+                                    "Грань"
                                 } else {
-                                    self.doc.sketches[k].plane
+                                    PLANES[self.doc.sketches[k].plane]
                                 };
                                 let id = self.doc.sketches.get(k).map(|p| p.model_id).unwrap_or(0);
                                 let shown = if on {
@@ -524,7 +526,7 @@ impl Editor {
                                     2,
                                     "PenTool",
                                     &title,
-                                    PLANES[plane],
+                                    support,
                                     on,
                                     None,
                                     Some(shown),
@@ -619,7 +621,6 @@ impl Editor {
                             } else if click && toggle == Some(true) {
                                 self.doc.selected = Some(i);
                                 self.texture = None;
-                                self.sk_ui.faces = true;
                             }
                         }
                     }

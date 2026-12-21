@@ -1,5 +1,82 @@
 use super::*;
 
+pub(in crate::editor::atelier) fn line_types(ui: &mut Ui, a: &mut Studio2, b: &mut Book, h: f32) {
+    let r = line(ui, h);
+    left(ui, r.left_center(), "Тип линии", 14., false, NAVY);
+    let cell = ((r.width() - 83.) / 4.).clamp(23., 34.);
+    let group = Rect::from_center_size(
+        r.right_center() - vec2(cell * 2., 0.),
+        vec2(cell * 4., h.min(34.) - 2.),
+    );
+    outline(ui, group, 6., WHITE, LINE);
+    let (active, straight) = a.line_style();
+    let names = ["Основная", "Вспомогательная", "Осевая", "Бесконечная"];
+    for (i, name) in names.into_iter().enumerate() {
+        let enabled = i < 2 || straight;
+        let c = group.left_center() + vec2((i as f32 + 0.5) * cell, 0.);
+        let rect = Rect::from_center_size(c, vec2(cell - 2., group.height() - 4.));
+        let res = hit(ui, rect, ("line-style", i), enabled);
+        res.widget_info(|| {
+            WidgetInfo::selected(
+                WidgetType::SelectableLabel,
+                enabled,
+                active == Some(i),
+                name,
+            )
+        });
+        if active == Some(i) || enabled && res.hovered() {
+            ui.painter().rect_filled(rect, 4., PALE);
+        }
+        let color = if !enabled {
+            OFF
+        } else if active == Some(i) {
+            BLUE
+        } else {
+            NAVY
+        };
+        let pen = Stroke::new(1.55, color);
+        let v = vec2((cell * 0.35).min(10.), -5.5);
+        let p = ui.painter();
+        match i {
+            0 => {
+                p.line_segment([c - v, c + v], pen);
+            }
+            1 => p.extend(Shape::dashed_line(&[c - v, c + v], pen, 4., 3.)),
+            2 => {
+                p.line_segment([c - v, c - v * 0.33], pen);
+                p.circle_filled(c, 1.15, color);
+                p.line_segment([c + v * 0.33, c + v], pen);
+            }
+            _ => {
+                p.text(
+                    c,
+                    Align2::CENTER_CENTER,
+                    "∞",
+                    FontId::proportional(21.),
+                    color,
+                );
+            }
+        }
+        let tip = if enabled {
+            name.to_owned()
+        } else {
+            format!("{name} · только для отрезков")
+        };
+        if res.on_hover_text(tip).clicked() {
+            a.set_line_style(b, i);
+        }
+    }
+    if a.tool == "@select" && !a.picks.is_empty() {
+        if a.picks.len() == 1 && a.scene.lines.iter().any(|l| l.id == a.picks[0]) {
+            if let Some(style) = a.line_style().0 {
+                ui.label(format!("{} · {}", a.picks[0], names[style]));
+            }
+        } else if active.is_none() {
+            ui.label("Выбраны разные типы линий");
+        }
+    }
+}
+
 fn line(ui: &mut Ui, h: f32) -> Rect {
     ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover())
         .0
@@ -204,6 +281,7 @@ impl Editor {
                     Studio2::panel(d, ui, &self.doc);
                     ui.separator();
                 }
+                let support = d.support_label();
                 let Some(a) = d.studio.as_mut() else { return };
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
                 let scale = if m.small {
@@ -227,7 +305,7 @@ impl Editor {
                     &format!(
                         "Эскиз {} · {}",
                         d.saved.unwrap_or(self.doc.sketches.len()) + 1,
-                        PLANES[d.spec.plane]
+                        support
                     ),
                     14.5,
                     true,
@@ -288,53 +366,10 @@ impl Editor {
                         let h = 31. * scale;
                         match i {
                             0 => {
-                                let r = line(ui, 39. * scale);
-                                left(ui, r.left_center(), "Тип линии", 14., false, NAVY);
-                                let group = Rect::from_center_size(
-                                    r.right_center() - vec2(54., 0.),
-                                    vec2(108., 32. * scale),
-                                );
-                                outline(ui, group, 6., WHITE, LINE);
-                                for (k, name) in ["Основная", "Вспомогательная", "Осевая"]
-                                    .into_iter()
-                                    .enumerate()
-                                {
-                                    let c = group.left_center() + vec2(19. + k as f32 * 35., 0.);
-                                    let rect = Rect::from_center_size(c, vec2(33., 26. * scale));
-                                    let res = hit(ui, rect, name, true).on_hover_text(name);
-                                    if res.clicked() {
-                                        a.palette.style = k;
-                                        a.guide = k != 0;
-                                    }
-                                    if k == a.palette.style || res.hovered() {
-                                        ui.painter().rect_filled(rect, 4., PALE);
-                                    }
-                                    let delta = vec2(8., -5.8);
-                                    let pen = Stroke::new(1.25, BLUE);
-                                    if k == 0 {
-                                        ui.painter().line_segment([c - delta, c + delta], pen);
-                                    } else if k == 1 {
-                                        ui.painter().add(Shape::dashed_line(
-                                            &[c - delta, c + delta],
-                                            pen,
-                                            3.,
-                                            2.,
-                                        ));
-                                    } else {
-                                        ui.painter().rect_stroke(
-                                            centered(c, 13.),
-                                            0.,
-                                            pen,
-                                            StrokeKind::Inside,
-                                        );
-                                        ui.painter().add(Shape::dashed_line(
-                                            &[c - vec2(9., 0.), c + vec2(9., 0.)],
-                                            pen,
-                                            2.,
-                                            1.5,
-                                        ));
-                                    }
+                                if !editing && let Some(b) = &mut d.spec.book {
+                                    line_types(ui, a, b, 39. * scale);
                                 }
+                                let v = &a.scene.view;
                                 let r = line(ui, 40. * scale);
                                 left(ui, r.left_center(), "Вид по нормали", 14., false, NAVY);
                                 glyph(ui, "Plane", r.right_center() - vec2(15., 0.), 18., true);

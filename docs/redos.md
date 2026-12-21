@@ -2,7 +2,7 @@
 
 ## Установка и запуск
 
-Сохраните [RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.8/kinetra-0.8.0-0.preview.8.1.redos7_3.x86_64.rpm) и [файл контрольной суммы](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.8/kinetra-0.8.0-0.preview.8.1.redos7_3.x86_64.rpm.sha256) в отдельную пустую папку. Откройте в ней терминал и проверьте файл.
+Сохраните [RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.9/kinetra-0.8.0-0.preview.9.1.redos7_3.x86_64.rpm) и [файл контрольной суммы](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.9/kinetra-0.8.0-0.preview.9.1.redos7_3.x86_64.rpm.sha256) в отдельную пустую папку. Откройте в ней терминал и проверьте файл.
 
 ```bash
 sha256sum -c kinetra-*.rpm.sha256

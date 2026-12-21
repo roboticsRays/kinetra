@@ -367,16 +367,24 @@ pub fn scene_finished(
     cam: Camera,
     [w, h]: [usize; 2],
     highlight: Option<(usize, u32)>,
-    mut pick: Option<(&[usize], &mut Vec<(usize, usize)>)>,
+    pick: Option<(&[usize], &mut Vec<(usize, usize)>)>,
     frame: Option<([f32; 3], [f32; 3])>,
     finishes: &[Finish],
 ) -> (ColorImage, Vec<(u32, u32)>) {
-    let mut hits = vec![(u32::MAX, 0); w * h];
-    let mut image = ColorImage::new([w, h], Color32::TRANSPARENT);
-    let mut depth = vec![f32::NEG_INFINITY; w * h];
-    if parts.is_empty() || w < 3 || h < 3 {
-        return (image, hits);
-    }
+    let (lo, hi) = frame.unwrap_or_else(|| scene_bounds(parts));
+    let projection = Projection::new(cam, [w as f32, h as f32], lo, hi);
+    rasterize(
+        parts,
+        projection,
+        [w, h],
+        highlight,
+        pick,
+        (lo, hi),
+        finishes,
+    )
+}
+
+fn scene_bounds(parts: &[(&Mesh, bool)]) -> ([f32; 3], [f32; 3]) {
     let mut lo = [f32::INFINITY; 3];
     let mut hi = [f32::NEG_INFINITY; 3];
     for (m, _) in parts {
@@ -387,10 +395,61 @@ pub fn scene_finished(
             }
         }
     }
-    if let Some(bounds) = frame {
-        (lo, hi) = bounds;
+    (lo, hi)
+}
+
+/// Render in the sketch's own orthographic coordinates, bypassing camera auto-fit.
+pub fn sketch_model(
+    parts: &[(&Mesh, bool)],
+    size: [usize; 2],
+    [u, _, normal, center]: [[f64; 3]; 4],
+    origin: [f32; 2],
+    scale: f32,
+) -> ColorImage {
+    let mut camera = Camera {
+        occlusion: false,
+        ..Default::default()
+    };
+    camera.look(normal.map(|n| n as f32));
+    let [x, y, _] = camera.project(u.map(|v| v as f32));
+    camera.roll = -y.atan2(x);
+    let (lo, hi) = scene_bounds(parts);
+    let mut projection = Projection::new(camera, size.map(|n| n as f32), lo, hi);
+    projection.center = center.map(|v| v as f32);
+    projection.origin = origin;
+    projection.scale = scale;
+    let neutral = Finish {
+        base: Some([166, 178, 181, 255]),
+        ..Default::default()
+    };
+    rasterize(
+        parts,
+        projection,
+        size,
+        None,
+        None,
+        (lo, hi),
+        &vec![neutral; parts.len()],
+    )
+    .0
+}
+
+fn rasterize(
+    parts: &[(&Mesh, bool)],
+    projection: Projection,
+    [w, h]: [usize; 2],
+    highlight: Option<(usize, u32)>,
+    mut pick: Option<(&[usize], &mut Vec<(usize, usize)>)>,
+    (lo, hi): ([f32; 3], [f32; 3]),
+    finishes: &[Finish],
+) -> (ColorImage, Vec<(u32, u32)>) {
+    let mut hits = vec![(u32::MAX, 0); w * h];
+    let mut image = ColorImage::new([w, h], Color32::TRANSPARENT);
+    let mut depth = vec![f32::NEG_INFINITY; w * h];
+    if parts.is_empty() || w < 3 || h < 3 {
+        return (image, hits);
     }
-    let projection = Projection::new(cam, [w as f32, h as f32], lo, hi);
+    let cam = projection.camera;
     let section = cam
         .section
         .filter(|(axis, _, _)| *axis < 3)
@@ -813,17 +872,7 @@ pub fn isolate(
     finishes: &[Finish],
     edges: Option<(&[usize], &mut Vec<(usize, usize)>)>,
 ) -> (ColorImage, Vec<(u32, u32)>) {
-    let mut lo = [f32::INFINITY; 3];
-    let mut hi = [f32::NEG_INFINITY; 3];
-    for (m, _) in parts {
-        for q in &m.positions {
-            for (i, c) in [q.x as f32, q.y as f32, q.z as f32].into_iter().enumerate() {
-                lo[i] = lo[i].min(c);
-                hi[i] = hi[i].max(c);
-            }
-        }
-    }
-    let frame = Some((lo, hi));
+    let frame = Some(scene_bounds(parts));
     let (others, full) = scene_finished(
         parts,
         Camera {

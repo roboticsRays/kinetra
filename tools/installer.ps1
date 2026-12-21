@@ -33,7 +33,7 @@ try {
             'Delete "$INSTDIR\licenses\{0}"' -f $item.Name.Replace('$','$$')
         }
         'RMDir "$INSTDIR\licenses"'
-        foreach ($item in Get-ChildItem $payload -Filter '*.sldrcad' -File) {
+        foreach ($item in Get-ChildItem "$payload/*" -Include '*.sldrcad','step-stl-block.stl','step-stl.md' -File) {
             $name = $item.Name.Replace('$','$$')
             # NSIS saves DOS timestamps rounded down to an even second.
             $time = $item.LastWriteTimeUtc.ToFileTimeUtc()

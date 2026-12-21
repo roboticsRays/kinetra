@@ -509,26 +509,34 @@ pub(super) fn auxiliary(p: &Painter, pts: &[Pos2], axis: bool, infinite: bool, c
     } else if axis {
         draw_axis(p, pts, col);
     } else {
-        // Clip long construction segments before generating dashes.
+        // Carry the dash phase across tessellation vertices, even through
+        // off-screen segments. Otherwise a finely sampled circle looks solid.
+        let mut phase = 0_f32;
+        let mid = p.clip_rect().center();
+        let span = p.clip_rect().size().length();
         for pair in pts.windows(2) {
             let d = pair[1] - pair[0];
             let length = d.length();
-            if length < 1e-6 {
+            if !length.is_finite() || length < 1e-6 {
                 continue;
             }
             let t = d / length;
-            let mid = p.clip_rect().center();
-            let span = p.clip_rect().size().length();
             let u = (mid - pair[0]).dot(t);
             let start = (u - span).max(0.);
             let end = (u + span).min(length);
-            if start < end {
-                p.extend(Shape::dashed_line(
-                    &[pair[0] + start * t, pair[0] + end * t],
-                    stroke,
-                    7.,
-                    4.,
-                ));
+            let mut x = -(phase + start).rem_euclid(11.);
+            phase = (phase + length).rem_euclid(11.);
+            let base = pair[0] + start * t;
+            for _ in 0..2048 {
+                if x >= end - start {
+                    break;
+                }
+                let a = x.max(0.);
+                let b = (x + 7.).min(end - start);
+                if b > a {
+                    p.line_segment([base + t * a, base + t * b], stroke);
+                }
+                x += 11.;
             }
         }
     }

@@ -5,7 +5,139 @@ const Y: Color32 = Color32::from_rgb(0, 169, 132);
 const Z: Color32 = Color32::from_rgb(42, 99, 249);
 const NORMAL: [&str; 3] = ["Сверху", "Спереди", "Справа"];
 
+// Keep the renderer's frontmost face IDs only while choosing a support.
+// The same pixels drive hover and click, including occlusion and section cuts.
+#[derive(Default)]
+pub(in crate::editor) struct FacePicker {
+    hits: Vec<(u32, u32)>,
+    candidate: Option<Candidate>,
+}
+
+struct Candidate {
+    pixel: (u32, u32),
+    support: Option<Support>,
+    highlight: Option<TextureHandle>,
+}
+
+impl FacePicker {
+    pub(in crate::editor) fn set_hits(&mut self, hits: Vec<(u32, u32)>) {
+        self.hits = hits;
+        self.candidate = None;
+    }
+}
+
 impl Editor {
+    pub(in crate::editor) fn pick_sketch_support(
+        &mut self,
+        res: &Response,
+        painter: &Painter,
+        size: [usize; 2],
+        fitting: bool,
+    ) {
+        let r = res.rect;
+        let pos = res.hover_pos().filter(|_| !res.dragged() && !fitting);
+        let pixel = pos.and_then(|p| {
+            let [x, y] = std::array::from_fn(|i| {
+                (((p[i] - r.min[i]) / r.size()[i] * size[i] as f32) as usize).min(size[i] - 1)
+            });
+            self.sk_ui.face_picker.hits.get(y * size[0] + x).copied()
+        });
+        let surface = pixel.filter(|&(part, _)| part != u32::MAX);
+        // The small origin planes never intercept a click on a body.
+        if !self.sk_ui.hide_axes
+            && let Some(proj) = self.scene_projection(r)
+        {
+            let [x, y, _] = proj.point([0.; 3]);
+            let origin = r.min + vec2(x, y);
+            let extent =
+                r.width().min(r.height()).clamp(200., 650.) * 0.095 * self.nav.plane_scale();
+            let [u, v, w] = self
+                .camera
+                .project_axes()
+                .map(|[a, b, _]| vec2(a, b) * extent);
+            for (i, (a, b)) in [(u, v), (u, w), (v, w)].into_iter().enumerate() {
+                if self.sk_ui.hide_plane[i] || (a.x * b.y - a.y * b.x).abs() < 1. {
+                    continue;
+                }
+                let quad = [origin, origin + a, origin + a + b, origin + b];
+                let over = surface.is_none() && pos.is_some_and(|p| workspace::in_quad(p, &quad));
+                let color = if over {
+                    BLUE
+                } else {
+                    Color32::from_rgb(207, 145, 39)
+                };
+                painter.add(Shape::convex_polygon(
+                    quad.to_vec(),
+                    color.gamma_multiply(if over { 0.28 } else { 0.12 }),
+                    Stroke::new(1., color.gamma_multiply(0.8)),
+                ));
+                if over {
+                    self.plane = i;
+                    res.clone()
+                        .on_hover_cursor(CursorIcon::PointingHand)
+                        .on_hover_text(PLANES[i]);
+                    if res.clicked() {
+                        self.select_plane(i);
+                        return;
+                    }
+                }
+            }
+        }
+        let Some(pixel @ (part, id)) = surface else {
+            return;
+        };
+        let Some(body) = (0..self.doc.parts.len())
+            .filter(|&i| self.in_scene(i))
+            .nth(part as usize)
+        else {
+            return;
+        };
+        let picker = &mut self.sk_ui.face_picker;
+        if picker.candidate.as_ref().is_none_or(|c| c.pixel != pixel) {
+            let support = Support::pick(self.doc.parts[body].local(), id).ok();
+            let highlight = support.as_ref().map(|_| {
+                let mut image = ColorImage::new(size, Color32::TRANSPARENT);
+                let tint = Color32::from_rgba_unmultiplied(22, 126, 255, 104);
+                for (p, &hit) in image.pixels.iter_mut().zip(&picker.hits) {
+                    if hit == pixel {
+                        *p = tint;
+                    }
+                }
+                res.ctx
+                    .load_texture("sketch-face", image, TextureOptions::LINEAR)
+            });
+            picker.candidate = Some(Candidate {
+                pixel,
+                support,
+                highlight,
+            });
+        }
+        let Some(candidate) = &mut picker.candidate else {
+            return;
+        };
+        let Some(highlight) = &candidate.highlight else {
+            res.clone()
+                .on_hover_cursor(CursorIcon::NotAllowed)
+                .on_hover_text("Для эскиза нужна плоская грань тела");
+            return;
+        };
+        painter.image(
+            highlight.id(),
+            r,
+            Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+            WHITE,
+        );
+        res.clone().on_hover_cursor(CursorIcon::PointingHand);
+        if res.clicked() {
+            self.doc.selected = Some(body);
+            self.face = candidate.support.take();
+            self.texture = None;
+            self.create_sketch();
+            self.sk_ui.projects = false;
+            self.sk_ui.close();
+        }
+    }
+
     pub(super) fn named_view(&mut self, name: &str) {
         use std::f32::consts::FRAC_PI_2 as Q;
         let (i, yaw, tilt) = match name {
@@ -15,7 +147,7 @@ impl Editor {
             _ => (6, -Q / 2., (1_f32 / 3_f32.sqrt()).acos()),
         };
         if let Some(d) = &mut self.draft {
-            if NORMAL[d.spec.plane] == name {
+            if d.on_face.is_none() && d.spec.mount.is_none() && NORMAL[d.spec.plane] == name {
                 self.sk_command("$normal");
             } else if let Some(a) = self.pen_mut() {
                 a.forms.orbit = true;
@@ -32,16 +164,17 @@ impl Editor {
             self.plane_scene(ui, r);
             return;
         }
-        let Some(d) = self.draft.as_mut() else { return };
+        let Some(d) = self.draft.as_ref() else { return };
         let plane = d.spec.plane;
-        d.sketch_surface(
+        let mounted = d.on_face.is_some() || d.spec.mount.is_some();
+        let labels = d.axis_labels();
+        self.draft_canvas(
             ui,
             self.sk_ui.pan,
             self.sk_ui.hide_sketch,
-            self.sk_ui.hide_axes || self.sk_ui.hide_plane[plane],
+            self.sk_ui.hide_axes || (!mounted && self.sk_ui.hide_plane[plane]),
         );
-        d.sync_studio();
-        if let Some(a) = &mut d.studio {
+        if let Some(a) = self.pen_mut() {
             a.orbit(ui);
         }
         if r.width() < 160. || r.height() < 115. {
@@ -49,7 +182,7 @@ impl Editor {
         }
         let at = r.min + vec2(16., 15.);
         let home = Rect::from_min_size(at, vec2(34., 32.));
-        let title = NORMAL[plane];
+        let title = if mounted { "Грань" } else { NORMAL[plane] };
         let normal = Rect::from_min_size(at + vec2(40., 0.), vec2(88., 32.));
         outline(ui, home, 6., WHITE, LINE);
         if image_button(ui, home, "House", "Показать весь эскиз", false, true).clicked()
@@ -83,7 +216,6 @@ impl Editor {
             p.line_segment([origin, origin + vec2(70., 0.)], Stroke::new(1.3, X));
             p.line_segment([origin, origin - vec2(0., 70.)], Stroke::new(1.3, Y));
             p.circle_filled(origin, 3., Z);
-            let labels = [("X", "Y"), ("X", "Z"), ("Y", "Z")][plane];
             center(ui, origin + vec2(69., 9.), labels.0, 12., false, X);
             center(ui, origin + vec2(-2., -70.), labels.1, 12., false, Y);
             let rect = centered(c, 58.);
@@ -177,34 +309,10 @@ impl Editor {
         }
     }
     fn plane_scene(&mut self, ui: &mut Ui, r: Rect) {
-        if self.sk_ui.faces && !self.doc.parts.is_empty() {
+        if !self.doc.parts.is_empty() || !self.doc.no_extra_geometry() {
             self.scene(ui);
-            self.camera_controls(ui, r);
-            self.navigation_bar(ui, r);
-            if self.face.is_some() {
-                self.create_sketch();
-                self.sk_ui.projects = false;
-                self.sk_ui.faces = false;
-                self.sk_ui.close();
-                return;
-            }
-            let back = Rect::from_center_size(r.center_bottom() - vec2(0., 38.), vec2(238., 35.));
-            if ui
-                .put(back, Button::new("Выбрать основную плоскость"))
-                .clicked()
-            {
-                self.sk_ui.faces = false;
-                self.message.clear();
-            }
-            if !self.message.is_empty() {
-                center(
-                    ui,
-                    r.center_bottom() - vec2(0., 78.),
-                    &self.message,
-                    13.,
-                    true,
-                    NAVY,
-                );
+            if self.picking_plane {
+                self.plane_shortcuts(ui, r, None);
             }
             return;
         }
@@ -263,7 +371,7 @@ impl Editor {
             self.plane = i;
             res.clone().on_hover_cursor(CursorIcon::PointingHand);
         }
-        let mut pick = hover.filter(|_| res.clicked());
+        let pick = hover.filter(|_| res.clicked());
         if !self.sk_ui.hide_axes {
             for (a, col) in [(x, X), (-y, Y), (z, Z)] {
                 let line = a.normalized() * r.size().length() * 2.;
@@ -329,6 +437,10 @@ impl Editor {
                 );
             }
         }
+        self.plane_shortcuts(ui, r, pick);
+    }
+
+    fn plane_shortcuts(&mut self, ui: &mut Ui, r: Rect, mut pick: Option<usize>) {
         self.camera_controls(ui, r);
         self.navigation_bar(ui, r);
         if r.width() < 235. {
@@ -349,32 +461,15 @@ impl Editor {
                 16.,
                 true,
             );
-            let text_area = msg.shrink2(vec2(42., 0.));
-            let selectable = !self.doc.parts.is_empty();
-            let face = hit(ui, text_area, "pick-planar-face", selectable);
+            ui.interact(msg, ui.id().with("plane-hint"), Sense::click());
             center(
                 ui,
                 msg.center(),
                 "Выберите плоскость или плоскую грань",
                 13.,
                 false,
-                if face.hovered() && selectable {
-                    BLUE
-                } else {
-                    INK
-                },
+                INK,
             );
-            if selectable
-                && face
-                    .on_hover_text("Перейти к выбору плоской грани модели")
-                    .clicked()
-            {
-                self.sk_ui.faces = true;
-                self.face = None;
-                self.texture = None;
-                self.message = "Выберите плоскую грань модели".into();
-                return;
-            }
             let esc = centered(msg.right_center() - vec2(28., 0.), 24.);
             outline(ui, esc, 4., WASH, LINE);
             center(ui, esc.center(), "Esc", 11., false, MUTED);

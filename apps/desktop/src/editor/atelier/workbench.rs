@@ -4,8 +4,10 @@ use super::*;
 mod bottom;
 mod catalog;
 mod palette;
+pub(super) use palette::line_types;
 mod panes;
 mod ribbon;
+mod toolbar;
 mod scene;
 mod symbols;
 mod sketch_icons;
@@ -31,6 +33,7 @@ pub(in crate::editor) struct State {
     filter: bool,
     projects: bool,
     ribbon_folded: bool,
+    toolbar: toolbar::Toolbar,
     details: &'static str,
     playing: bool,
     last_tick: f64,
@@ -39,14 +42,13 @@ pub(in crate::editor) struct State {
     hide_sketch: bool,
     hide_plane: [bool; 3],
     was_sketch: bool,
-    pub(in crate::editor) faces: bool,
+    pub(in crate::editor) face_picker: scene::FacePicker,
     previous: String,
     confirm: bool,
 }
 impl State {
-    pub(in crate::editor) fn start_planes(&mut self) {
-        self.projects = true;
-        self.faces = false;
+    pub(in crate::editor) fn start_planes(&mut self, empty: bool) {
+        self.projects = empty;
         self.hide_axes = false;
         self.hide_plane = [false; 3];
         self.filter = false;
@@ -55,7 +57,7 @@ impl State {
     }
 
     pub(in crate::editor) fn popup(&self) -> bool {
-        self.menu.is_some() || self.confirm
+        self.menu.is_some() || self.confirm || self.toolbar.is_open()
     }
     pub(in crate::editor) fn close(&mut self) {
         self.menu = None;
@@ -196,7 +198,7 @@ impl Editor {
             "$round" | "$bevel" | "$press_pull" | "$move" | "$split_body" => {
                 !sketch && self.doc.selected.is_some()
             }
-            "$orbit" | "$filters" | "$search" | "$clear" | "$discard" | "$history" | "$right" => {
+            "$orbit" | "$filters" | "$search" | "$clear" | "$discard" | "$history" | "$right" | "$toolbar" => {
                 sketch
             }
             "$params" | "$navigator" | "$fit" | "$save" | "$normal" | "$left" | "$about" | "$updates"
@@ -238,6 +240,7 @@ impl Editor {
             k if k.starts_with('%') => self.solid_action(&k[1..]),
             "$finish" => self.finish_sketch(),
             "$discard" => self.sk_ui.confirm = true,
+            "$toolbar" => self.sk_ui.toolbar.open(0),
             "$save" => {
                 if self.draft.is_some() {
                     self.recovery.prompt = true;
@@ -343,6 +346,10 @@ impl Editor {
         }
     }
     fn sketch_dialogs(&mut self, ctx: &Context) {
+        if self.sk_ui.toolbar.is_open() {
+            self.sk_ui.toolbar.dialog(ctx);
+            return;
+        }
         if self.sk_ui.confirm {
             Modal::new(Id::new("discard-draft")).show(ctx, |ui| {
                 ui.heading("Отменить редактирование эскиза?");
@@ -389,6 +396,7 @@ impl Editor {
         let sketch = self.draft.is_some();
         if self.sk_ui.was_sketch != sketch {
             self.sk_ui.was_sketch = sketch;
+            self.sk_ui.toolbar.cancel();
             self.sk_ui.close();
             self.sk_ui.details = "";
             self.sk_ui.pan = false;

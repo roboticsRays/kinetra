@@ -434,6 +434,7 @@ enum Action {
 }
 pub(super) struct Form {
     step_files: bool,
+    extensions: Option<&'static [&'static str]>,
     action: Action,
     name: String,
     pub(super) path: String,
@@ -445,12 +446,22 @@ pub(super) struct Form {
     entries: Vec<(String, bool)>,
 }
 impl Form {
+    pub(super) fn exchange_picker(path: String, extensions: &'static [&'static str]) -> Self {
+        let mut f = Self::new(Action::Import, path);
+        f.extensions = Some(extensions);
+        let dir = PathBuf::from(&f.path);
+        if dir.is_dir() {
+            if let Err(err) = f.browse_to(&dir) { f.error = err.to_string(); }
+        }
+        f
+    }
     pub(super) fn model_picker(path: String, step_files: bool) -> Self {
         Self { step_files, ..Self::new(Action::Import, path) }
     }
     fn new(action: Action, path: String) -> Self {
         Self {
             step_files: false,
+            extensions: None,
             action,
             path,
             name: String::new(),
@@ -472,9 +483,11 @@ impl Form {
             if t.is_dir()
                 || (self.action != Action::Create
                     && t.is_file()
-                    && if self.step_files {
+                    && if let Some(exts) = self.extensions {
+                        name.rsplit_once('.').is_some_and(|(_, x)| exts.iter().any(|e| x.eq_ignore_ascii_case(e)))
+                    } else if self.step_files {
                         matches!(name.to_lowercase().rsplit('.').next(), Some("step" | "stp"))
-                    } else { cad_name(&name) || self.action == Action::Open && name == INDEX })
+                    } else { cad_name(&name) || self.action == Action::Open && (name == INDEX || exchange::supported(Path::new(&name))) })
             {
                 files.push((name, t.is_dir()));
             }
@@ -549,7 +562,7 @@ impl Form {
     }
 }
 impl Editor {
-    fn start_directory(&self) -> String {
+    pub(super) fn start_directory(&self) -> String {
         let p = self
             .folder
             .as_ref()
@@ -565,7 +578,8 @@ impl Editor {
     pub(super) fn new_form(&mut self) {
         let mut f = Form::new(Action::Create, self.start_directory());
         f.include =
-            self.folder.is_none() && (!self.doc.parts.is_empty() || !self.doc.sketches.is_empty());
+            self.folder.is_none() && (!self.doc.parts.is_empty() || !self.doc.sketches.is_empty()
+                || !self.doc.views.meshes.is_empty());
         self.project_form = Some(f);
     }
     pub(super) fn open_form(&mut self) {
@@ -597,6 +611,10 @@ impl Editor {
                 self.load_workspace(&file, &file)?;
             }
             Action::Open => {
+                if path.is_file() && exchange::supported(path) {
+                    self.start_exchange("exchange", Some(path.to_owned()), None);
+                    return Ok(());
+                }
                 if !path.exists() {
                     return Err("Папка или файл не найдены".into());
                 }
@@ -676,14 +694,15 @@ impl Editor {
             if f.action != Action::Part {
                 ui.label(match f.action {
                     Action::Create => "Родительская папка",
-                    Action::Open => "Папка проекта, project.sldrproj или файл .sldrcad",
+                    Action::Open => "Папка проекта, SLDRPROJ, SLDRCAD, STEP, STP или STL",
                     _ => "Исходный файл .sldrcad",
                 });
                 f.choose(ui);
             }
             if f.action == Action::Create {
                 ui.checkbox(&mut f.arduino, "Добавить программу Arduino");
-                if !self.doc.parts.is_empty() || !self.doc.sketches.is_empty() {
+                if !self.doc.parts.is_empty() || !self.doc.sketches.is_empty()
+                    || !self.doc.views.meshes.is_empty() {
                     ui.checkbox(
                         &mut f.include,
                         "Скопировать текущую модель как первую деталь",
@@ -733,6 +752,7 @@ impl Editor {
             || self.pull.is_some()
             || self.picking_plane
             || self.project_form.is_some()
+            || self.exchange.is_some()
             || self.project.switch.is_some()
             || self.folder.as_ref().is_none_or(|p| p.names.len() < 2)
             || ctx.memory(|m| {

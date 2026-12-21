@@ -202,6 +202,11 @@ impl Document {
                     .iter()
                     .flat_map(|v| v.profiles.iter().chain(&v.sketches)),
             );
+        if !self.views.meshes.is_empty() || self.versions.iter().any(|v| !v.views.meshes.is_empty())
+            || profiles.clone().any(Profile::packed_snapshot)
+        {
+            return "solidarcad.sketch/46";
+        }
         if !self.views.modules.empty() || self.versions.iter().any(|v| !v.views.modules.empty()) {
             return "solidarcad.sketch/45";
         }

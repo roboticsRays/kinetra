@@ -37,7 +37,12 @@ const FILTERS: [&str; 6] = [
     "На кривой",
     "Горизонталь и вертикаль",
 ];
-const TYPES: [&str; 4] = ["Основная", "Вспомогательная", "Осевая", "Бесконечная"];
+#[derive(Clone, Copy, PartialEq)]
+enum Geometry {
+    Line,
+    Curve,
+    Point,
+}
 impl Studio2 {
     pub(super) fn snap_target(&self, raw: Pt, z: f32) -> Option<Target> {
         if !self.magnet || self.scene.view.no_snap || spatial(&self.tool) {
@@ -275,158 +280,145 @@ impl Studio2 {
             }
         }
     }
-    // Same command as the palette. A selected object changes in the journal,
-    // an empty selection only changes the style for future geometry.
-    pub(super) fn toggle_construction(&mut self, book: &mut Book) {
-        let mut args = json!({});
-        if self.tool == "@select"
-            && let Some(s) = &self.session
-            && let Some(id) = s.active_sketch
-            && let Some(ss) = s.model.state().sketch(id)
-        {
-            let curves: Vec<_> = ss
-                .sketch
-                .curves
+    // Do not mistake the reference objects of a drawing command for a selection.
+    fn selected_geometry(&self) -> Vec<(String, usize, Geometry)> {
+        if self.tool != "@select" || self.picks.is_empty() {
+            return vec![];
+        }
+        let Some(s) = &self.session else {
+            return vec![];
+        };
+        let state = s.model.state();
+        let Some(ss) = s.active_sketch.and_then(|id| state.sketch(id)) else {
+            return vec![];
+        };
+        let curves = ss
+            .sketch
+            .curves
+            .iter()
+            .filter(|c| self.picks.contains(&c.id))
+            .map(|c| {
+                let style = if c.infinite {
+                    3
+                } else if c.centerline {
+                    2
+                } else {
+                    usize::from(c.construction)
+                };
+                let kind = if matches!(c.kind, sketch::CurveKind::Line { .. }) {
+                    Geometry::Line
+                } else {
+                    Geometry::Curve
+                };
+                (c.id.clone(), style, kind)
+            });
+        let points = ss
+            .sketch
+            .points
+            .iter()
+            .filter(|p| p.id != "origin" && self.picks.contains(&p.id))
+            .map(|p| (p.id.clone(), usize::from(p.construction), Geometry::Point));
+        curves.chain(points).collect()
+    }
+
+    fn has_line_style(&self) -> bool {
+        let k = self.tool.as_str();
+        k == "@select"
+            || (needed(k) > 0
+                && !spatial(k)
+                && !k.starts_with("construction_line")
+                && k != "trim.path")
+    }
+
+    pub(super) fn line_style(&self) -> (Option<usize>, bool) {
+        let selection = self.selected_geometry();
+        if let Some((_, style, _)) = selection.first() {
+            let same = selection.iter().all(|(_, v, _)| v == style);
+            let straight = selection.iter().any(|(_, _, kind)| *kind == Geometry::Line)
+                && !selection
+                    .iter()
+                    .any(|(_, _, kind)| *kind == Geometry::Curve);
+            (same.then_some(*style), straight)
+        } else {
+            let straight = matches!(self.tool.as_str(), "@select" | "line" | "line.midpoint");
+            (
+                Some(if straight {
+                    self.palette.style
+                } else {
+                    usize::from(self.guide)
+                }),
+                straight,
+            )
+        }
+    }
+
+    pub(super) fn set_line_style(&mut self, book: &mut Book, style: usize) {
+        let selection = self.selected_geometry();
+        if selection.is_empty() {
+            self.palette.style = style;
+            self.guide = style != 0;
+            return;
+        }
+        if selection.iter().all(|(_, value, _)| *value == style) {
+            return;
+        }
+        let ids = |kind| {
+            selection
                 .iter()
-                .filter(|c| self.picks.contains(&c.id))
-                .map(|c| &c.id)
-                .collect();
-            let points: Vec<_> = ss
-                .sketch
-                .points
+                .filter(|v| v.2 == kind)
+                .map(|v| &v.0)
+                .collect::<Vec<_>>()
+        };
+        let mut ops = Vec::new();
+        if style >= 2 {
+            let lines = ids(Geometry::Line);
+            if lines.is_empty() || !ids(Geometry::Curve).is_empty() {
+                self.report = "Для этого типа выберите только отрезки".into();
+                return;
+            }
+            let key = if style == 2 { "centerline" } else { "infinite" };
+            ops.push((key.into(), json!({"curves":lines, "value":true})));
+        } else {
+            // The kernel keeps centre and infinite flags separate from construction.
+            for (old, key) in [(2, "centerline"), (3, "infinite")] {
+                let clear = selection
+                    .iter()
+                    .filter(|v| v.1 == old)
+                    .map(|v| &v.0)
+                    .collect::<Vec<_>>();
+                if !clear.is_empty() {
+                    ops.push((key.into(), json!({"curves":clear, "value":false})));
+                }
+            }
+            let curves = selection
                 .iter()
-                .filter(|p| p.id != "origin" && self.picks.contains(&p.id))
-                .map(|p| &p.id)
-                .collect();
+                .filter(|v| v.2 != Geometry::Point)
+                .map(|v| &v.0)
+                .collect::<Vec<_>>();
+            let points = ids(Geometry::Point);
+            let mut args = json!({"value":style==1});
             if !curves.is_empty() {
                 args["curves"] = json!(curves);
             }
             if !points.is_empty() {
                 args["points"] = json!(points);
             }
+            ops.push(("construction".into(), args));
         }
-        if args != json!({}) {
-            self.one(book, "construction", args);
-        } else {
-            self.guide = self.palette.style != 1;
-            self.palette.style = usize::from(self.guide);
+        let picks = self.picks.clone();
+        match self.run(book, ops) {
+            Ok(()) => self.picks = picks,
+            Err(e) => self.report = e.to_string(),
         }
     }
 
+    pub(super) fn toggle_construction(&mut self, book: &mut Book) {
+        self.set_line_style(book, usize::from(self.line_style().0 != Some(1)));
+    }
+
     pub(super) fn settings(&mut self, ui: &mut Ui, b: &mut Book, k: &str) {
-        let pal = &mut self.palette;
-        if (needed(k) > 0 && !spatial(k) && !k.starts_with("construction_line") && k != "trim.path")
-            || k == "@select"
-        {
-            ui.horizontal(|ui| {
-                ui.label(if k == "@select" {
-                    "Новый тип"
-                } else {
-                    "Тип линии"
-                })
-                .on_hover_text("X — переключить вспомогательную геометрию");
-                ComboBox::from_id_salt("drawing-style")
-                    .width(134.)
-                    .selected_text(TYPES[pal.style])
-                    .show_ui(ui, |ui| {
-                        for (i, t) in TYPES.iter().enumerate() {
-                            if ui.selectable_value(&mut pal.style, i, *t).changed() {
-                                self.guide = i != 0;
-                            }
-                        }
-                    });
-            });
-            if k == "@select"
-                && self.picks.len() == 1
-                && let Some(l) = self.scene.lines.iter().find(|l| l.id == self.picks[0])
-            {
-                let current = if l.infinite {
-                    3
-                } else if l.axis {
-                    2
-                } else if l.guide {
-                    1
-                } else {
-                    0
-                };
-                ui.label(format!("{} · {}", l.id, TYPES[current]));
-            }
-            if pal.style > 1 && k != "line" && k != "@select" {
-                ui.small("Для кривых применяется вспомогательный тип.");
-            }
-            if k == "@select"
-                && !self.picks.is_empty()
-                && ui.button("Задать тип выбранным").clicked()
-            {
-                let ids: Vec<_> = self
-                    .picks
-                    .iter()
-                    .filter(|id| self.scene.lines.iter().any(|l| &l.id == *id))
-                    .cloned()
-                    .collect();
-                if !ids.is_empty() {
-                    let style = pal.style;
-                    let mut ops = vec![];
-                    if let Some(s) = self.session.as_ref() {
-                        let state = s.model.state();
-                        if let Some(ss) = s.active_sketch.and_then(|id| state.sketch(id)) {
-                            let lines: Vec<_> = ss
-                                .sketch
-                                .curves
-                                .iter()
-                                .filter(|c| {
-                                    ids.contains(&c.id)
-                                        && matches!(c.kind, sketch::CurveKind::Line { .. })
-                                })
-                                .map(|c| &c.id)
-                                .collect();
-                            if !lines.is_empty() {
-                                if style < 2 {
-                                    for (key, needed) in [
-                                        (
-                                            "infinite",
-                                            ss.sketch
-                                                .curves
-                                                .iter()
-                                                .any(|c| lines.contains(&&c.id) && c.infinite),
-                                        ),
-                                        (
-                                            "centerline",
-                                            ss.sketch
-                                                .curves
-                                                .iter()
-                                                .any(|c| lines.contains(&&c.id) && c.centerline),
-                                        ),
-                                    ] {
-                                        if needed {
-                                            ops.push((
-                                                key.into(),
-                                                json!({"curves":lines,"value":false}),
-                                            ))
-                                        }
-                                    }
-                                } else {
-                                    ops.push((
-                                        (if style == 2 { "centerline" } else { "infinite" }).into(),
-                                        json!({"curves":lines,"value":true}),
-                                    ));
-                                }
-                            }
-                        }
-                    }
-                    if style < 2 {
-                        ops.push((
-                            "construction".into(),
-                            json!({"curves":ids,"value":style==1}),
-                        ))
-                    }
-                    if ops.is_empty() {
-                        self.report = "Для этого типа выберите отрезок".into()
-                    } else if let Err(e) = self.run(b, ops) {
-                        self.report = e.to_string()
-                    }
-                }
-            }
+        if self.has_line_style() {
+            workbench::line_types(ui, self, b, 34.);
         }
         if k.starts_with("constraint.") {
             ui.checkbox(&mut self.palette.auto, "Применять при выборе");

@@ -26,17 +26,22 @@ pub(super) const KEYS: [&str; 8] = [
     "assembly",
     "selection",
 ];
-pub(super) const QUICK: [&[usize]; 8] = [
-    &[0, 4, 13, 19],
-    &[0, 5, 3, 2],
-    &[0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
-    &[0, 1, 2],
-    &[0, 1],
-    &[0, 1, 2],
-    &[0],
-    &[0],
+// Use stable command IDs, independent of menu separators and submenus.
+pub(super) const QUICK: [&[&str]; 8] = [
+    &["line", "spline.fit_point", "mirror", "dimension"],
+    &["fillet", "trim", "offset"],
+    &[
+        "auto_constrain",
+        "constraint.horizontal_vertical",
+        "constraint.coincident",
+    ],
+    &["$config", "#table", "$params"],
+    &["@measure", "@intersect"],
+    &["@files", "#image", "#mesh"],
+    &["$assembly"],
+    &["@select"],
 ];
-pub(super) const WIDTHS: [f32; 8] = [194., 186., 413., 149., 106., 130., 90., 96.];
+pub(super) const WIDTHS: [f32; 8] = [258., 207., 207., 193., 144., 189., 133., 120.];
 pub(super) const MODEL_NAMES: [&str; 8] = [
     "СОЗДАНИЕ",
     "ИЗМЕНЕНИЕ",
@@ -243,6 +248,7 @@ pub(super) fn rows(menu: &str) -> &'static [Row] {
         "tools" => &[
             ("$search", "Search", "Поиск команд"),
             (">all", "List", "Все команды"),
+            ("$toolbar", "Settings", "Настроить панель инструментов…"),
             ("$params", "FunctionSquare", "Параметры"),
             ("$history", "History", "История"),
             ("$filters", "ListFilter", "Фильтры выбора"),

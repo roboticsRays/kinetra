@@ -907,11 +907,9 @@ impl Op {
     }
     pub(super) fn snapshot(&self) -> Result<(solidarcad_step::Body, f64)> {
         let src = self.tool.as_ref().ok_or("Нет геометрии")?;
-        if src.record.len() > 8_000_000 {
-            return Err("Слишком большой объём геометрии".into());
-        }
+        let data = exchange::snapshot_json(&src.record)?;
         let (body, _) =
-            solidarcad_step::Body::from_record(&serde_json::from_str(&src.record)?, false)?;
+            solidarcad_step::Body::from_record(&serde_json::from_slice(&data)?, false)?;
         let v = body.volume(1e-9)?;
         if !v.is_finite() || v <= 0. {
             return Err("Недопустимый объём".into());

@@ -2,14 +2,14 @@
 
 Настольная САПР для Windows и РЕД ОС. В «Кинетре» можно построить деталь по эскизу, проверить движение сборки, оформить чертёж по ЕСКД и запустить схему Arduino в симуляторе.
 
-[Сайт Кинетры](https://kinetra3d.ru/) · [Что нового в 0.8.0-preview.8](https://github.com/roboticsRays/kinetra/releases/tag/v0.8.0-preview.8) · [Все выпуски](https://github.com/roboticsRays/kinetra/releases)
+[Сайт Кинетры](https://kinetra3d.ru/) · [Что нового в 0.8.0-preview.9](https://github.com/roboticsRays/kinetra/releases/tag/v0.8.0-preview.9) · [Все выпуски](https://github.com/roboticsRays/kinetra/releases)
 
-## Скачать Кинетру 0.8.0-preview.8
+## Скачать Кинетру 0.8.0-preview.9
 
 | Система | Установщик | Контрольная сумма |
 | --- | --- | --- |
-| Windows x64 | [Скачать EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.8/Kinetra-Setup-0.8.0-preview.8-win64.exe) | [SHA-256 для EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.8/Kinetra-Setup-0.8.0-preview.8-win64.exe.sha256) |
-| РЕД ОС 7.3 «Муром» x86-64 | [Скачать RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.8/kinetra-0.8.0-0.preview.8.1.redos7_3.x86_64.rpm) | [SHA-256 для RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.8/kinetra-0.8.0-0.preview.8.1.redos7_3.x86_64.rpm.sha256) |
+| Windows x64 | [Скачать EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.9/Kinetra-Setup-0.8.0-preview.9-win64.exe) | [SHA-256 для EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.9/Kinetra-Setup-0.8.0-preview.9-win64.exe.sha256) |
+| РЕД ОС 7.3 «Муром» x86-64 | [Скачать RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.9/kinetra-0.8.0-0.preview.9.1.redos7_3.x86_64.rpm) | [SHA-256 для RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.9/kinetra-0.8.0-0.preview.9.1.redos7_3.x86_64.rpm.sha256) |
 
 Обе сборки предварительные, без цифровой подписи. Перед обновлением сохраните копии важных проектов.
 
@@ -40,6 +40,7 @@ kinetra
 
 | Задача | Пример | Руководство |
 | --- | --- | --- |
+| Преобразовать STL в твёрдое тело | [Г-образная деталь](../examples/step-stl-block.stl) | [Импорт STEP и STL](../docs/step-stl.md) |
 | Построить эскиз с размерами | [Эскиз фланца](../examples/flange-sketch.sldrcad) | [Редактор эскизов](../docs/sketcher-ui-r55.md) |
 | Проверить движение сборки | [Манипулятор](../examples/Манипулятор.sldrcad) | [Работа с проектами](../docs/project-workflow.md) |
 | Построить трубу по траектории | [Исходный эскиз](../examples/pipe-path.sldrcad) и [результат](../examples/pipe-result.sldrcad) | [Инструменты 3D-вида](../docs/view3d-tools.md) |

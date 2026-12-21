@@ -3005,6 +3005,10 @@ mod tests {
 }
 
 pub(in crate::editor) fn record_part(record: String, model_id: u64) -> Result<Part> {
+    record_profile(record, model_id).make()
+}
+
+pub(in crate::editor) fn record_profile(record: String, model_id: u64) -> Profile {
     let mut op = Op::new("snapshot", None);
     op.tool = Some(Operand {
         id: 0,
@@ -3016,7 +3020,13 @@ pub(in crate::editor) fn record_part(record: String, model_id: u64) -> Result<Pa
         model_id,
         ..Default::default()
     }
-    .make()
+}
+
+impl Profile {
+    pub(super) fn packed_snapshot(&self) -> bool {
+        self.base.as_ref().and_then(|op| op.tool.as_ref())
+            .is_some_and(|src| src.record.starts_with("zlib:"))
+    }
 }
 
 impl Editor {

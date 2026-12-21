@@ -20,6 +20,8 @@ use picking::Hit;
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(super) struct Views {
+    #[serde(default, skip_serializing_if="Vec::is_empty")]
+    pub(in crate::editor) meshes: Vec<exchange::Stl>,
     #[serde(default, skip_serializing_if="firmware::Rack::empty")]
     pub(in crate::editor) modules: firmware::Rack,
     #[serde(default,skip_serializing_if="model_tree::Settings::empty")]
@@ -80,7 +82,7 @@ impl Views {
         !self.nodes.is_empty() || !self.parked_nodes.is_empty() || !self.cuts.is_empty()
     }
     pub(super) fn is_empty(&self) -> bool {
-        self.modules.empty() && self.tree.empty() && self.images.is_empty() && self.materials.is_empty() && self.configs.is_none()
+        self.meshes.is_empty() && self.modules.empty() && self.tree.empty() && self.images.is_empty() && self.materials.is_empty() && self.configs.is_none()
             && self.supports.is_empty()
             && self.production.is_empty()
             && self.finishes.is_empty()
@@ -98,6 +100,7 @@ impl Views {
     }
     pub(super) fn validate(&self) -> Result<()> {
         self.modules.validate()?;
+        exchange::validate(&self.meshes)?;
         if self.images.len()>12 || self.images.iter().any(|img|!img.valid()) || self.materials.len()>100 || self.materials.iter().any(|(id,(name,rho))|*id==0 || name.len()>120 || !rho.is_finite() || !(0.01..=50000.).contains(rho)) {return Err("Проверьте изображения и материалы".into());}
         self.validate_node_list()?;
         self.validate_sets()?;
@@ -539,6 +542,9 @@ impl Document {
         }
         if only.is_none() {
             self.views.modules.extend_bounds(&mut lo, &mut hi);
+            for source in self.visible_stls() {
+                source.extend_bounds(&mut lo, &mut hi);
+            }
         }
         if !lo[0].is_finite() {
             return None;
@@ -556,7 +562,7 @@ impl Document {
 }
 impl Editor {
     pub(super) fn scene_grid(&self, p: &Painter, r: Rect) {
-        if self.pull.is_some() || self.picking_plane || self.doc.parts.is_empty() {
+        if self.pull.is_some() || self.doc.parts.is_empty() {
             floor_grid(p, r, self.camera);
             return;
         }

@@ -9,6 +9,7 @@ enum Kind {
     Group,
     Params,
     Image(usize),
+    Stl(u64),
     Plane(Scope, usize),
     Datum(usize),
     Joint(usize, usize),
@@ -227,6 +228,12 @@ impl Editor {
             result.group(e, "planes", "Плоскости", "plane3", planes);
             result.group(e, "joints", "Соединения", "joint3", objects.joints);
             result.group(e, "sketches", "Эскизы", "addsketch", objects.sketches);
+            if s == Scope::Root {
+                let meshes = e.doc.views.meshes.iter().map(|m|
+                    Entry::new(e, Kind::Stl(m.id), m.key(), &m.name, "mesh", true)
+                ).collect();
+                result.group(e, "stl", "Сетки STL", "mesh", meshes);
+            }
             result.group(e, "bodies", "Тела", "box", objects.bodies);
             let nested = objects
                 .children
@@ -392,6 +399,7 @@ impl Editor {
                         cmd(ui, "Привод соединений", Action::Command("drive"));
                     }
                 }
+                Kind::Stl(_) => cmd(ui, "STL в твёрдое тело…", Action::Command("meshbody")),
                 Sketch(_) => cmd(ui, "Редактировать эскиз", Action::Edit),
                 Datum(_) => cmd(ui, "Редактировать построение", Action::Edit),
                 Params => cmd(ui, "Изменить параметры", Action::Edit),
@@ -538,6 +546,11 @@ impl Editor {
                     self.solid_action("drive");
                 }
             }
+            Action::Command("meshbody") => {
+                if let Kind::Stl(id) = row.kind {
+                    self.start_exchange("meshbody", None, Some(id));
+                }
+            }
             Action::Command(key) => {
                 if let Body(i) | Joint(i, _) = row.kind {
                     self.pick_group(vec![i]);
@@ -546,6 +559,9 @@ impl Editor {
             }
         }
         Ok(())
+    }
+    pub(in crate::editor) fn selected_stl(&self) -> Option<u64> {
+        self.doc.views.meshes.iter().find(|m| m.key() == self.sk_ui.solid.browser.focus).map(|m| m.id)
     }
     fn set_tree_visibility(&mut self, row: &Entry, show: bool) -> Result<()> {
         let mut d = self.doc.clone();
@@ -630,6 +646,7 @@ impl Editor {
                 Body(i) => {
                     bodies.insert(i);
                 }
+                Kind::Stl(id) => d.views.meshes.retain(|m| m.id != id),
                 Image(i) => {
                     images.insert(i);
                 }

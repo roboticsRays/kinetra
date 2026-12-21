@@ -78,6 +78,8 @@ Section "Кинетра"
   ; Never replace the user's edits to the bundled examples.
   SetOverwrite off
   File "${PAYLOAD}\*.sldrcad"
+  File "${PAYLOAD}\step-stl-block.stl"
+  File "${PAYLOAD}\step-stl.md"
   SetOverwrite on
   ClearErrors
   IfFileExists "$INSTDIR\Kinetra.exe" 0 activate

@@ -867,6 +867,7 @@ impl Editor {
     pub(super) fn cancel_model_tool(&mut self) {
         self.nav.optics = None;
         self.model_tool = None;
+        self.sk_ui.face_picker = Default::default();
         self.picking_plane = false;
         self.pull = None;
     }
@@ -879,11 +880,14 @@ impl Editor {
         self.assembly.clear();
         self.shell.mode = WorkspaceMode::Model;
         self.shell.hide_right = false;
-        self.camera = Camera::default();
+        let empty = self.doc.parts.is_empty() && self.doc.no_extra_geometry();
+        if empty {
+            self.camera = Camera::default();
+        }
         self.picking_plane = true;
-        self.sk_ui.start_planes();
+        self.sk_ui.start_planes(empty);
         self.last_action = Some("create_sketch");
-        self.message = "Выберите плоскость эскиза · Esc для отмены".into();
+        self.message = "Выберите плоскость эскиза или плоскую грань · Esc для отмены".into();
     }
     pub(super) fn plane_panel(&mut self, ui: &mut Ui) {
         title(ui, "Плоскость эскиза");

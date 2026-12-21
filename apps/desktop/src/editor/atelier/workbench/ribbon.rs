@@ -268,6 +268,21 @@ impl Editor {
             self.sk_ui.ribbon_folded ^= true;
         }
         chev(ui, xr.center(), !self.sk_ui.ribbon_folded, MUTED);
+        let settings_width = if r.width() >= 1030. { 159. } else { 32. };
+        if sketch {
+            let settings = box_at(xr.left() - settings_width - 5., r.top(), settings_width, m.tabs);
+            let res = hit(ui, settings, "edit-toolbar", true);
+            if res.hovered() {
+                ui.painter().rect_filled(settings.shrink(1.), 4., WASH);
+            }
+            glyph(ui, "Settings", settings.left_center() + vec2(15., 0.), 16., true);
+            if settings_width > 100. {
+                left(ui, settings.left_center() + vec2(30., 0.), "Настроить панель", 12.5, false, NAVY);
+            }
+            if res.on_hover_text("Настроить панель инструментов").clicked() {
+                self.sk_command("$toolbar");
+            }
+        }
         ui.painter()
             .hline(side..=r.right(), line - 0.5, Stroke::new(1., LINE));
         let mut x = side + 3.;
@@ -281,7 +296,7 @@ impl Editor {
             let w = width(ui, t, h, true)
                 + if full { 31. } else { 17. }
                 + if sketch_tab { 22. } else { 0. };
-            if !sel && x + w > xr.left() - if sketch { 99. } else { 0. } {
+            if !sel && x + w > xr.left() - if sketch { settings_width + 104. } else { 0. } {
                 continue;
             }
             let tr = box_at(x, r.top(), w, m.tabs);
@@ -320,10 +335,10 @@ impl Editor {
         } else {
             0.
         };
-        let (names, keys, quick, widths) = if sketch {
-            (NAMES, KEYS, QUICK, WIDTHS)
+        let (names, keys, widths) = if sketch {
+            (NAMES, KEYS, WIDTHS)
         } else {
-            (MODEL_NAMES, MODEL_KEYS, MODEL_QUICK, MODEL_WIDTHS)
+            (MODEL_NAMES, MODEL_KEYS, MODEL_WIDTHS)
         };
         let end = r.right() - finish;
         let factor = (end - side) / widths.iter().sum::<f32>();
@@ -337,17 +352,62 @@ impl Editor {
                 ui.painter()
                     .vline(x, line + 6. ..=r.bottom() - 7., Stroke::new(1., LINE));
             }
-            let items = rows(key);
             let max = ((w - 4.) / if m.small { 21. } else { 25. }).floor().max(1.) as usize;
-            let pins = quick[i].iter().filter_map(|&idx| items.get(idx)).take(max);
-            let n = pins.clone().count();
-            for (j, &(action, g, t)) in pins.enumerate() {
+            let pinned = if sketch {
+                self.sk_ui.toolbar.pins(i)
+            } else {
+                vec![]
+            };
+            let more = pinned.len() > max;
+            let page = max.saturating_sub(usize::from(more)).max(1);
+            let first = if more {
+                self.sk_ui.toolbar.first[i].min(pinned.len() - 1)
+            } else {
+                0
+            };
+            let pins: Vec<_> = if sketch {
+                pinned
+                    .iter()
+                    .skip(first)
+                    .take(page)
+                    .map(|pin| (pin.row, pin.title.as_str()))
+                    .collect()
+            } else {
+                MODEL_QUICK[i]
+                    .iter()
+                    .filter_map(|&idx| rows(key).get(idx))
+                    .take(max)
+                    .map(|row| (*row, row.2))
+                    .collect()
+            };
+            let right = if more { 21. } else { 0. };
+            if more {
+                let next = box_at(x + w - right, line + 2., right, cap.top() - line - 3.);
+                if image_button(
+                    ui,
+                    next,
+                    "ChevronRight",
+                    "Другие кнопки группы",
+                    false,
+                    true,
+                )
+                .clicked()
+                {
+                    self.sk_ui.toolbar.first[i] = if first + page < pinned.len() {
+                        first + page
+                    } else {
+                        0
+                    };
+                }
+            }
+            let n = pins.len();
+            for (j, ((action, g, _), t)) in pins.into_iter().enumerate() {
                 let key_to_run = if action.starts_with('>') {
                     entries(&action[1..]).first().map_or("", |e| e.0)
                 } else {
                     action
                 };
-                let cell = (w - 8.) / n as f32;
+                let cell = (w - 8. - right) / n as f32;
                 let btn = box_at(
                     x + 4. + cell * j as f32,
                     line + 2.,
@@ -360,10 +420,23 @@ impl Editor {
                     || !sketch && action == "$sketch";
                 let enabled = self.available(key_to_run);
                 let res = hit(ui, btn, ("cmd", key, j), enabled);
+                if sketch && res.secondary_clicked() {
+                    self.sk_ui.close();
+                    self.sk_ui.toolbar.open(i);
+                }
                 if active || res.hovered() && enabled {
                     ui.painter().rect_filled(btn.shrink(1.), 5., PALE);
                 }
-                let size = (cell - 4.).min(if m.small { 19. } else { 27. });
+                let size = (cell - 4.).clamp(
+                    8.,
+                    if m.small {
+                        19.
+                    } else if full {
+                        37.
+                    } else {
+                        29.
+                    },
+                );
                 if sketch || g.starts_with('#') {
                     tool_icon(ui, key_to_run, g, centered(btn.center(), size), enabled);
                 } else {
@@ -382,6 +455,10 @@ impl Editor {
             }
             let on = self.sk_ui.menu.is_some_and(|(open, _)| open == key);
             let res = hit(ui, cap, ("menu", key), true);
+            if sketch && res.secondary_clicked() {
+                self.sk_ui.close();
+                self.sk_ui.toolbar.open(i);
+            }
             if res.hovered() || on {
                 ui.painter().rect_filled(cap, 5., PALE);
             }
@@ -521,8 +598,12 @@ impl Editor {
     ) {
         let solid=key.starts_with('%');
         let rows = if solid { solid_rows(key) }else{ entries(key) };
-        let row_h = if matches!(key,"%create"|"%modify"){27.5}else if solid {34.}else{36.};
         let screen = ctx.screen_rect();
+        let row_h = if key == "create" {
+            let tools = rows.iter().filter(|row| row.0 != "-").count();
+            let separators = (rows.len() - tools) as f32 * 11.;
+            ((screen.bottom() - origin.y - 28. - separators) / tools as f32).clamp(24., 30.)
+        } else if matches!(key,"%create"|"%modify"){27.5}else if solid {34.}else{36.};
         let width = match key {
             "%create"|"%modify"=>309., "%assemble"=>318.,"%construct"=>380.,"%inspect"=>382.,"%insert"=>341.,
             "constraints" => 354.,

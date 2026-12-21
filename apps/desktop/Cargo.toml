@@ -1,6 +1,6 @@
 [package]
 name = "kinetra-desktop"
-version = "0.8.0-preview.8"
+version = "0.8.0-preview.9"
 edition = "2024"
 publish = false
 workspace = "../../crates/cad-solidcraft"
@@ -25,7 +25,7 @@ solidarcad-firmware = { path = "../../crates/firmware" }
 solidcore-tess = { path = "../../tmp/sc/solidcore/crates/solidcore-tess" }
 eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland"] }
 solidcraft-engine-cam = { package = "solidarcad-engine-cam", path = "../../crates/cad-solidcraft/engine-cam" }
-solidcraft-engine = { path = "../../tmp/sc/crates/engine", default-features = false, features = ["solidcore"] }
+solidcraft-engine = { path = "../../tmp/sc/crates/engine", default-features = false, features = ["solidcore", "mesh-convert"] }
 
 # User-initiated checks against the public Kinetra release feed.
 tempfile = "3"

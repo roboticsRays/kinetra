@@ -6,6 +6,7 @@ pub(super) const CREATE: &[Row] = &[
     ("%auto", "auto3", "Автоматическое моделирование"),
     ("%extrude", "extrude", "Выдавливание"),
     ("%revolve", "revolve", "Вращение"),
+    ("%meshbody", "meshBody3", "STL в твёрдое тело…"),
     ("%sweep", "sweep", "По траектории"),
     ("%loft", "loft", "По сечениям"),
     ("%rib", "rib", "Ребро жёсткости"),
@@ -147,6 +148,8 @@ pub(super) const INSPECT: &[Row] = &[
     ("%eco", "eco", "Оценка экологичности"),
 ];
 pub(super) const INSERT: &[Row] = &[
+    ("%step", "FileInput", "Импорт STEP…"),
+    ("%stl", "mesh", "Импорт STL…"),
     ("%decal", "decal3", "Декаль"),
     ("%canvas", "canvas3", "Подложка"),
     ("%svg", "svg3", "Вставить SVG"),
@@ -180,7 +183,6 @@ pub(super) const SIMPLE: &[Row] = &[
 ];
 pub(super) const VOLUME: &[Row] = &[
     ("%cell_grid", "cell3", "Объёмная решётка"),
-    ("%meshbody", "meshBody3", "Преобразовать в тело"),
 ];
 pub(super) const LOOK: &[Row] = &[
     ("%top", "topView", "Сверху"),

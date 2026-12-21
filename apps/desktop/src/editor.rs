@@ -2,6 +2,7 @@ use super::*;
 mod extrusion;
 mod firmware;
 mod folder;
+mod exchange;
 mod home;
 mod model3;
 mod viewport;
@@ -474,6 +475,7 @@ impl File {
                 | "solidarcad.sketch/43"
                 | "solidarcad.sketch/44"
                 | "solidarcad.sketch/45"
+                | "solidarcad.sketch/46"
         ) || data.versions.len() > 16
             || data.profiles.len() > 100
             || data.sketches.len() > 100
@@ -521,6 +523,7 @@ impl File {
                 | "solidarcad.sketch/43"
                 | "solidarcad.sketch/44"
                 | "solidarcad.sketch/45"
+                | "solidarcad.sketch/46"
         ))?;
         doc.restore_build_datums(!matches!(
             data.format.as_str(),
@@ -541,6 +544,7 @@ impl File {
                 | "solidarcad.sketch/43"
                 | "solidarcad.sketch/44"
                 | "solidarcad.sketch/45"
+                | "solidarcad.sketch/46"
         ))?;
         doc.check_build()?;
         doc.solve()?;
@@ -554,6 +558,7 @@ struct DraftState {
     cut: Option<bool>,
 }
 struct Draft {
+    backdrop: Option<atelier::Backdrop>,
     support_name: Option<String>,
     migrated: Option<Profile>,
     recovery: Option<std::path::PathBuf>,
@@ -579,6 +584,7 @@ impl Draft {
     fn new(spec: Profile, index: Option<usize>) -> Self {
         let closed = !spec.points.is_empty();
         let mut d = Self {
+            backdrop: None,
             support_name: None,
             migrated: None,
             recovery: None,
@@ -671,10 +677,18 @@ impl Draft {
     fn screen(&self, c: Pos2, p: Pt) -> Pos2 {
         c + self.pan + vec2(p[0] as f32, -p[1] as f32) * self.zoom
     }
+    #[cfg(test)]
     fn canvas(&mut self, ui: &mut Ui) {
-        self.sketch_surface(ui,false,false,false);
+        self.sketch_surface(ui, false, false, false, |_, _, _, _| {});
     }
-    fn sketch_surface(&mut self,ui:&mut Ui,pan_tool:bool,hide_geometry:bool,hide_axes:bool){
+    fn sketch_surface(
+        &mut self,
+        ui: &mut Ui,
+        pan_tool: bool,
+        hide_geometry: bool,
+        hide_axes: bool,
+        background: impl FnOnce(&mut Draft, &Painter, Rect, bool),
+    ) {
         let (r, res) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let paint = ui.painter_at(r);
         let c = r.center();
@@ -696,19 +710,11 @@ impl Draft {
             let old = self.zoom;
             self.zoom =
                 (old * (ui.input(|i| i.smooth_scroll_delta.y) * 0.004).exp()).clamp(0.001, 150.);
-            self.pan = mouse - c - (mouse - c - self.pan) * (self.zoom / old);
-        }
-        if let Some(fd) = &self.on_face {
-            let mut fill = eframe::egui::Mesh::default();
-            for tri in &fd.support.patches {
-                let i = fill.vertices.len() as u32;
-                for &p in tri {
-                    fill.colored_vertex(self.screen(c, p), Color32::from_rgb(185, 221, 238));
-                }
-                fill.add_triangle(i, i + 1, i + 2);
+            if self.zoom != old {
+                self.pan = mouse - c - (mouse - c - self.pan) * (self.zoom / old);
             }
-            paint.add(Shape::mesh(fill));
         }
+        background(self, &paint, r, initial);
         let origin = c + self.pan;
         let mut spacing = self.grid as f32 * self.zoom;
         while spacing < 12. {
@@ -725,9 +731,9 @@ impl Draft {
                     Stroke::new(
                         1.,
                         if ((x - origin[k]) / spacing).round().rem_euclid(5.) == 0. {
-                            Color32::from_rgb(207, 222, 242)
+                            Color32::from_rgb(88, 127, 178).gamma_multiply(0.29)
                         } else {
-                            Color32::from_rgb(232, 239, 250)
+                            Color32::from_rgb(98, 139, 193).gamma_multiply(0.16)
                         },
                     ),
                 );
@@ -749,10 +755,11 @@ impl Draft {
                 ),
             );
         }
+        let (u, v) = self.axis_labels();
         if let (Some(a), Some(b)) = (&mut self.studio, &mut self.spec.book) {
             if !hide_axes {
-                paint.text(pos2(r.right()-20.,origin.y-16.),Align2::CENTER_CENTER,"X",FontId::proportional(14.),Color32::from_rgb(243,69,87));
-                paint.text(pos2(origin.x+14.,r.top()+18.),Align2::CENTER_CENTER,"Y",FontId::proportional(14.),GREEN);
+                paint.text(pos2(r.right()-20.,origin.y-16.),Align2::CENTER_CENTER,u,FontId::proportional(14.),Color32::from_rgb(243,69,87));
+                paint.text(pos2(origin.x+14.,r.top()+18.),Align2::CENTER_CENTER,v,FontId::proportional(14.),GREEN);
             }
             if hide_geometry { return; }
             let mut input=res.clone();
@@ -894,6 +901,7 @@ pub struct Editor {
     folder: Option<folder::Project>,
     uses_report: Option<Vec<folder::Usage>>,
     project_form: Option<folder::Form>,
+    exchange: Option<exchange::Dialog>,
     code: firmware::Program,
     sheet: drawing::WindowState,
     assembly: assembly::Assembly,
@@ -980,6 +988,7 @@ impl Editor {
             folder: None,
             uses_report: None,
             project_form: None,
+            exchange: None,
             code: Default::default(),
             sheet: Default::default(),
             assembly: Default::default(),
@@ -1948,7 +1957,7 @@ impl Editor {
         if self.nav.grid {
             self.scene_grid(&painter, r);
         }
-        if self.picking_plane && !self.sk_ui.faces {
+        if self.picking_plane && self.doc.parts.is_empty() && self.doc.no_extra_geometry() {
             if let Some(i) = plane_picker(&res, &painter, r, self.camera, self.nav.plane_scale(), "Выберите плоскость эскиза") {
                 self.plane = i;
                 self.create_sketch();
@@ -1960,7 +1969,7 @@ impl Editor {
             self.draw_triad(&painter, r);
             return;
         }
-        if !self.doc.parts.is_empty() && self.doc.selected.is_none() && self.doc.views.modules.empty() {
+        if !self.doc.parts.is_empty() && self.doc.selected.is_none() && self.doc.no_extra_geometry() {
             self.model_context(&res);
             painter.text(
                 r.center(),
@@ -1972,7 +1981,7 @@ impl Editor {
             return;
         }
         if self.doc.parts.is_empty()
-            && self.doc.views.modules.empty()
+            && self.doc.no_extra_geometry()
             && self.doc.sketches.is_empty()
             && self.doc.views.active_datums() == 0
             && self.doc.views.build.at.is_some()
@@ -1997,7 +2006,7 @@ impl Editor {
             }
             return;
         }
-        if self.doc.parts.is_empty() && self.doc.views.modules.empty() {
+        if self.doc.parts.is_empty() && self.doc.no_extra_geometry() {
             let projection = self.paint_sketches(&painter, r);
             self.paint_datums(&painter, r, projection);
             self.paint_analysis(&painter, r);
@@ -2094,12 +2103,25 @@ impl Editor {
                     finishes.push(finish.clone());
                 }
             }
+            if !self.solo && !show_neighbors && !self.doc.views.meshes.is_empty() {
+                finishes.resize_with(parts.len(), Default::default);
+                for source in self.doc.visible_stls() {
+                    for mesh in source.display() {
+                        parts.push((mesh, false));
+                        finishes.push(view::Finish {
+                            base: Some([115, 163, 201, 255]),
+                            triangles: true,
+                            ..Default::default()
+                        });
+                    }
+                }
+            }
             let pick = if self.controls.picking() {
                 Some((self.controls.picked.as_slice(), &mut self.controls.pixels))
             } else {
                 None
             };
-            let (img, _) = if show_neighbors {
+            let (img, hits) = if show_neighbors {
                 view::isolate(
                     &parts,
                     selected,
@@ -2123,6 +2145,9 @@ impl Editor {
                 )
             };
 
+            if self.picking_plane {
+                self.sk_ui.face_picker.set_hits(hits);
+            }
             self.texture = Some((
                 render_camera,
                 size,
@@ -2139,6 +2164,10 @@ impl Editor {
         }
         let projection = self.paint_sketches(&painter, r);
         self.paint_datums(&painter, r, projection);
+        if self.picking_plane {
+            self.pick_sketch_support(&res, &painter, size, fit);
+            return;
+        }
         self.paint_analysis(&painter, r);
         self.paint_joints(&painter, r, playing);
         if joint_input { self.draw_triad(&painter, r); return; }
@@ -2511,7 +2540,8 @@ impl eframe::App for Editor {
 }
 impl Editor {
     fn workbench(&mut self, ctx: &Context) {
-        if self.draft.is_none()
+        if self.exchange.is_none()
+            && self.draft.is_none()
             && !ctx.wants_keyboard_input()
             && !self.sk_ui.popup()
             && !ctx.memory(|m| m.any_popup_open())
@@ -2576,6 +2606,7 @@ impl Editor {
         self.dialogs(ctx);
         self.show_workspace(ctx);
         self.ribbon_popups(ctx);
+        self.exchange_ui(ctx);
     }
 
     fn show_workspace(&mut self, ctx: &Context) {
@@ -2741,12 +2772,15 @@ impl Editor {
         CentralPanel::default()
             .frame(Frame::new().fill(if self.draft.is_some() { WHITE } else { PAPER }))
             .show(ctx, |ui| {
-                if let Some(d) = &mut self.draft {
+                if self.draft.is_some() {
                     let outer = ui.available_rect_before_wrap();
                     let area = Rect::from_min_max(outer.min + vec2(21., 21.), outer.max);
-                    ui.scope_builder(UiBuilder::new().max_rect(area), |ui| d.canvas(ui));
-                    rulers(ui, outer, area.center() + d.pan, d.zoom, d.grid);
-                    d.sync_studio();
+                    ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
+                        self.draft_canvas(ui, false, false, false);
+                    });
+                    if let Some(d) = &self.draft {
+                        rulers(ui, outer, area.center() + d.pan, d.zoom, d.grid);
+                    }
                 } else {
                     let r = ui.available_rect_before_wrap();
                     if self.play_history_frame(ui, r) {

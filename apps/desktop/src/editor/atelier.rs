@@ -42,7 +42,7 @@ mod preview3d;
 mod regression;
 #[cfg(any(test, feature = "manual-audit"))]
 mod samples;
-pub(super) use preview3d::SketchOverlay;
+pub(super) use preview3d::{Backdrop, SketchOverlay};
 static AUTO_FACE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 type Op = (String, V);
 const BASIS: [Pt; 3] = [[0., 0.], [1., 0.], [0., 1.]];
@@ -1330,9 +1330,9 @@ impl Studio2 {
         }
         let style = self.palette.style;
         let typed = style >= 2
-            && self.tool == "line"
+            && matches!(self.tool.as_str(), "line" | "line.midpoint")
             && ops.len() == 1
-            && matches!(ops[0].0.as_str(), "line" | "draw.dimensioned");
+            && matches!(ops[0].0.as_str(), "line" | "line.midpoint" | "draw.dimensioned");
         if b.ops.len() + ops.len() + usize::from(typed) > 2000 {
             return Err("Предел истории эскиза — 2000 операций".into());
         }
@@ -3715,7 +3715,13 @@ impl Studio2 {
                 match self.trial_geometry(p, reference, world, bypass) {
                     Ok(paths) => {
                         for path in paths {
-                            draw(&path, preview);
+                            if self.guide && !spatial(&self.tool) {
+                                let style = self.line_style().0.unwrap_or(1);
+                                let pts = path.iter().copied().map(screen).collect::<Vec<_>>();
+                                display::auxiliary(paint, &pts, style == 2, style == 3, preview.color);
+                            } else {
+                                draw(&path, preview);
+                            }
                         }
                     }
                     Err(e) => {
@@ -4055,14 +4061,7 @@ impl Editor {
         if let (Some(i), Some(fd)) = (d.index, d.on_face.as_ref())
             && fd.slot == self.doc.parts[i].spec.features.len()
         {
-            d.spec.mount = Some(
-                self.doc.parts[i]
-                    .spec
-                    .component
-                    .pose
-                    .compose(assembly::Pose::from_frame(fd.support.frame))
-                    .frame(),
-            );
+            d.spec.mount = Some(d.world_frame(&self.doc));
             d.index = None;
             d.on_face = None;
         }

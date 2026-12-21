@@ -1,5 +1,209 @@
 use super::*;
 
+#[derive(PartialEq)]
+struct BackdropView {
+    frame: extrusion::Frame,
+    size: Vec2,
+    zoom: f32,
+    pan: Vec2,
+    pixels_per_point: f32,
+    visible: Vec<usize>,
+    extras: bool,
+}
+
+// Bodies are immutable during a draft. Keep the raster with the draft so it
+// cannot survive an edit, undo, or a switch to another document.
+pub(in crate::editor) struct Backdrop {
+    view: BackdropView,
+    pub(super) image: TextureHandle,
+}
+
+impl Draft {
+    pub(in crate::editor) fn support_label(&self) -> &'static str {
+        if self.on_face.is_some() || self.spec.mount.is_some() {
+            "Грань"
+        } else {
+            PLANES[self.spec.plane]
+        }
+    }
+
+    pub(in crate::editor) fn axis_labels(&self) -> (&'static str, &'static str) {
+        if self.on_face.is_some() || self.spec.mount.is_some() {
+            ("U", "V")
+        } else {
+            [("X", "Y"), ("X", "Z"), ("Y", "Z")][self.spec.plane]
+        }
+    }
+
+    // Saving a face sketch and drawing its surroundings must use the same pose.
+    pub(super) fn world_frame(&self, doc: &Document) -> extrusion::Frame {
+        let frame = self
+            .on_face
+            .as_ref()
+            .map_or_else(|| self.spec.sketch_frame(), |fd| fd.support.frame);
+        if let Some(i) = self.index {
+            doc.parts[i]
+                .spec
+                .component
+                .pose
+                .compose(assembly::Pose::from_frame(frame))
+                .frame()
+        } else {
+            frame
+        }
+    }
+
+    fn canvas_frame(&self, doc: &Document) -> extrusion::Frame {
+        let pose = assembly::Pose::from_frame(self.world_frame(doc));
+        let [o, u, v] = self
+            .spec
+            .book
+            .as_ref()
+            .and_then(|b| b.frame)
+            .unwrap_or(BASIS);
+        let axis = |p: Pt| pose.dir([p[0] - o[0], p[1] - o[1], 0.]);
+        let (u, v) = (axis(u), axis(v));
+        // A mirrored instance reverses the viewing direction as well.
+        let n = std::array::from_fn(|i| {
+            let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+            u[j] * v[k] - u[k] * v[j]
+        });
+        [u, v, n, pose.point([o[0], o[1], self.spec.offset])]
+    }
+}
+
+fn plane_point([u, v, _, o]: &extrusion::Frame, q: [f64; 3]) -> Pt {
+    [u, v].map(|a| (0..3).map(|k| a[k] * (q[k] - o[k])).sum())
+}
+
+impl BackdropView {
+    fn fit(&mut self, parts: &[(&Mesh, bool)], paths: impl Iterator<Item = [f32; 3]>) {
+        let mut bounds = Rect::NOTHING;
+        let vertices = parts
+            .iter()
+            .flat_map(|(m, _)| &m.positions)
+            .map(|q| [q.x, q.y, q.z]);
+        for q in vertices.chain(paths.map(|q| q.map(f64::from))) {
+            let [x, y] = plane_point(&self.frame, q);
+            bounds.extend_with(pos2(x as f32, -y as f32));
+        }
+        if bounds.is_finite() {
+            let scale = (self.size - vec2(150., 140.)).max(vec2(40., 40.))
+                / bounds.size().max(vec2(1., 1.));
+            self.zoom = scale.x.min(scale.y).clamp(0.001, 100.);
+            self.pan = -bounds.center().to_vec2() * self.zoom;
+        }
+    }
+
+    fn render(self, ctx: &Context, parts: &[(&Mesh, bool)]) -> Backdrop {
+        let scale = self
+            .pixels_per_point
+            .clamp(1., 2.)
+            .min(2560. / self.size.max_elem());
+        let size = [self.size.x, self.size.y].map(|s| (s * scale).ceil().max(3.) as usize);
+        let origin = (self.size * 0.5 + self.pan) * scale;
+        let image =
+            crate::view::sketch_model(parts, size, self.frame, origin.into(), self.zoom * scale);
+        Backdrop {
+            view: self,
+            image: ctx.load_texture("sketch-model", image, TextureOptions::LINEAR),
+        }
+    }
+}
+
+impl Editor {
+    pub(in crate::editor) fn draft_canvas(
+        &mut self,
+        ui: &mut Ui,
+        pan: bool,
+        hide: bool,
+        hide_axes: bool,
+    ) {
+        let visible = (0..self.doc.parts.len())
+            .filter(|&i| self.in_scene(i))
+            .collect::<Vec<_>>();
+        let doc = &self.doc;
+        let extras = !self.solo && !doc.no_extra_geometry() && doc.views.modules.ready(ui.ctx());
+        let Some(d) = &mut self.draft else { return };
+        d.sketch_surface(ui, pan, hide, hide_axes, |d, p, r, initial| {
+            let frame = d.canvas_frame(doc);
+            let local = |q| plane_point(&frame, q);
+            let overlay = &mut self.sketch_overlay;
+            let mut shown = vec![];
+            if !doc.sketches.is_empty()
+                && (overlay.profiles == doc.sketches || overlay.rebuild(&doc.sketches).is_ok())
+            {
+                for (i, s) in doc.sketches.iter().enumerate() {
+                    shown.push(d.saved != Some(i) && overlay.visible(doc, s.model_id));
+                }
+            }
+            let paths = overlay
+                .paths
+                .iter()
+                .filter(|l| shown.get(l.owner) == Some(&true));
+            let mut view = BackdropView {
+                frame,
+                size: r.size(),
+                zoom: d.zoom,
+                pan: d.pan,
+                visible,
+                extras,
+                pixels_per_point: p.ctx().pixels_per_point(),
+            };
+            let fit = initial && d.studio.as_ref().is_some_and(|s| s.scene.lines.is_empty());
+            let has_model = !view.visible.is_empty() || extras;
+            if fit || (has_model && d.backdrop.as_ref().is_none_or(|b| b.view != view)) {
+                let mut parts = view
+                    .visible
+                    .iter()
+                    .map(|&i| (&doc.parts[i].mesh, false))
+                    .collect::<Vec<_>>();
+                let devices;
+                if extras {
+                    devices = doc.views.modules.meshes(None);
+                    parts.extend(devices.iter().map(|(mesh, _, _)| (mesh, false)));
+                    parts.extend(
+                        doc.visible_stls()
+                            .flat_map(|s| s.display())
+                            .map(|m| (m, false)),
+                    );
+                }
+                if fit {
+                    view.fit(&parts, paths.clone().flat_map(|l| l.points.iter().copied()));
+                    d.zoom = view.zoom;
+                    d.pan = view.pan;
+                }
+                if has_model {
+                    d.backdrop = Some(view.render(p.ctx(), &parts));
+                }
+            }
+            if has_model && let Some(b) = &d.backdrop {
+                let uv = Rect::from_min_max(Pos2::ZERO, pos2(1., 1.));
+                p.image(b.image.id(), r, uv, WHITE.gamma_multiply(0.72));
+            }
+            // These are reference strokes only. They never enter snapping, picking or the solver.
+            let ink = Color32::from_rgb(112, 132, 145);
+            for path in paths {
+                let pts = path
+                    .points
+                    .iter()
+                    .map(|q| d.screen(r.center(), local(q.map(f64::from))))
+                    .collect::<Vec<_>>();
+                if pts.len() == 1 {
+                    p.circle_filled(pts[0], 1.7, ink);
+                } else if pts.len() > 1 {
+                    if path.guide || path.axis {
+                        display::auxiliary(p, &pts, path.axis, false, ink);
+                    } else {
+                        p.add(Shape::line(pts, Stroke::new(1.3, ink)));
+                    }
+                }
+            }
+        });
+        d.sync_studio();
+    }
+}
+
 struct Path3 {
     owner: usize,
     points: Vec<[f32; 3]>,

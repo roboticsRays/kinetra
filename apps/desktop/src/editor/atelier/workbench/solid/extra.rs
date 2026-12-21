@@ -247,7 +247,7 @@ impl Editor {
                         ui.hyperlink_to("Открыть каталог в браузере",if f.key=="mcmaster"{"https://www.mcmaster.com/"}else{"https://www.traceparts.com/"});
                         ui.label("Загрузите STEP из каталога, затем укажите файл.");
                     }
-                    let ext=match f.key{"board"=>"KiCad (.kicad_pcb) или Gerber","mesh"|"meshbody"=>"STL, OBJ или 3MF с замкнутой сеткой","svg"=>"SVG","dxf"=>"DXF","decal"|"canvas"=>"PNG до 2048 × 2048, не более 2 МБ",_=>"STEP, STP или SLDRCAD"};
+                    let ext=match f.key{"board"=>"KiCad (.kicad_pcb) или Gerber","mesh"=>"STL, замкнутая сетка OBJ или 3MF","svg"=>"SVG","dxf"=>"DXF","decal"|"canvas"=>"PNG до 2048 × 2048, не более 2 МБ",_=>"STEP, STP или SLDRCAD"};
                     ui.label(format!("Локальный файл · {ext}"));ui.add(TextEdit::singleline(&mut f.text).hint_text("Путь к файлу").desired_width(f32::INFINITY));
                     if matches!(f.key,"decal"|"canvas"){
                         measure(ui,"Ширина, мм",&mut f.v[0]);
@@ -512,7 +512,7 @@ impl Form {
                 image::load_from_memory(&img.png)?;
                 doc.views.images.push(img);
             }
-            "mesh" | "meshbody" | "board" | "maker" | "mcmaster" | "traceparts" | "insert" => {
+            "mesh" | "board" | "maker" | "mcmaster" | "traceparts" | "insert" => {
                 if !path.is_file() {
                     return Err("Укажите путь к существующему файлу".into());
                 }
@@ -521,6 +521,10 @@ impl Form {
                     .unwrap_or_default()
                     .to_string_lossy()
                     .to_lowercase();
+                if self.key != "board" && crate::editor::exchange::supported(path) {
+                    e.start_exchange("exchange", Some(path.to_owned()), None);
+                    return Ok(());
+                }
                 if ext == "sldrcad" {
                     doc.append_components(
                         File::load(path.to_str().ok_or("Проверьте путь")?)?,
@@ -531,9 +535,7 @@ impl Form {
                     let path = std::path::absolute(path)?;
                     if self.key == "board" {
                         s.execute("file.insert_gerber", &json!({"set":path}))?;
-                    } else if matches!(ext.as_str(), "step" | "stp") {
-                        s.execute("file.insert_step", &json!({"path":path}))?;
-                    } else if matches!(ext.as_str(), "stl" | "obj" | "3mf") {
+                    } else if matches!(ext.as_str(), "obj" | "3mf") {
                         s.execute("file.insert_mesh", &json!({"path":path}))?;
                         let names = s
                             .model
@@ -616,12 +618,12 @@ mod tests {
     #[test]
     fn catalogue_order_and_operations() -> Result<()> {
         for (group, count) in [
-            (cat::CREATE, 24),
+            (cat::CREATE, 25),
             (cat::MODIFY, 25),
             (cat::ASSEMBLE, 17),
             (cat::CONSTRUCT, 20),
             (cat::INSPECT, 18),
-            (cat::INSERT, 11),
+            (cat::INSERT, 13),
         ] {
             assert_eq!(group.iter().filter(|v| v.0 != "-").count(), count);
         }

@@ -95,12 +95,12 @@ def package(metadata, binary, work):
     add("packaging/redos/kinetra.xml", "/usr/share/mime/packages/kinetra.xml")
     add("assets/ui/kinetra-icon.png", "/usr/share/icons/hicolor/128x128/apps/kinetra.png")
     for name in ("redos.md", "project-workflow.md", "eskd-editor.md", "sketcher-ui-r55.md",
-                 "extrude-3d.md", "view3d-tools.md", "arduino-uno.md", "robot-simulation.md"):
+                 "extrude-3d.md", "view3d-tools.md", "step-stl.md", "arduino-uno.md", "robot-simulation.md"):
         add(Path("docs") / name, f"{DOC}/{name}")
     for path in sorted(Path("docs").glob("arduino-*.png")):
         add(path, f"{DOC}/{path.name}")
     for path in sorted(Path("examples").rglob("*")):
-        if path.suffix in {".sldrcad", ".sldrproj", ".sldrcircuit", ".ino", ".h", ".step", ".json"}:
+        if path.suffix in {".sldrcad", ".sldrproj", ".sldrcircuit", ".ino", ".h", ".step", ".stl", ".json"}:
             add(path, f"{SHARE}/{path.as_posix()}")
     licenses(packages, work, add)
     # Own only application directories so rpm -e can remove them when empty.

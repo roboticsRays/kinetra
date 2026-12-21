@@ -130,6 +130,7 @@ impl Editor {
             "relations" | "mate_align" | "mate_angle" | "mate_center" | "mate_tangent"
             | "joint" | "revolute" | "prismatic" | "inplace" | "rigid" | "contact_all" => self.joint_action(id),
             "import" => self.show_import(),
+            "step" | "stl" | "meshbody" | "exchange" => self.start_exchange(id, None, None),
             "origin" => self.start_direct("point.vertex"),
             "silhouette" => self.begin_silhouette(),
             "pcb" => self.begin_board(),

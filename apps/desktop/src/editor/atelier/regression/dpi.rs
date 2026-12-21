@@ -362,7 +362,7 @@ impl Workbench {
                 assert_eq!(self.a().picks, [id]);
                 if self.index == 12 {
                     let selected = self.frame(vec![]);
-                    self.visible(&selected, "Новый тип");
+                    self.visible(&selected, "Тип линии");
                     self.visible(&selected, "l1 · Вспомогательная");
                 }
             }
@@ -912,6 +912,151 @@ fn search_and_advanced_form_submit_once_and_preserve_undo() {
     }
 }
 
+fn empty_sketch_panel() -> Workbench {
+    let mut w = Workbench::new(13, 100, [1440, 900]);
+    w.capture = std::env::var_os("SKETCH_INPUT_CAPTURE").map(|_| Atlas::default());
+    w.editor.doc = Document::default();
+    w.editor.draft = Some(super::super::samples::sketch());
+    w.editor
+        .draft
+        .as_mut()
+        .unwrap()
+        .studio
+        .as_mut()
+        .unwrap()
+        .begin_selection();
+    for _ in 0..3 {
+        w.frame(vec![]);
+    }
+    w
+}
+
+#[test]
+fn sketch_ribbon_edit_and_use_a_pinned_command() {
+    let mut w = empty_sketch_panel();
+    let tap = |w: &mut Workbench, label: &str| {
+        let out = w.frame(vec![]);
+        w.click(w.visible(&out, label));
+    };
+    tap(&mut w, "СОЗДАНИЕ");
+    w.save_frame("toolbar-menu", 100, [1440, 900]);
+    let out = w.frame(vec![]);
+    w.visible(&out, "Размер эскиза");
+    w.key(Key::Escape, false);
+    tap(&mut w, "Настроить панель");
+    for _ in 0..4 {
+        w.frame(vec![]);
+    }
+    tap(&mut w, "Отрезок");
+    tap(&mut w, "Отрезок от середины");
+    let out = w.frame(vec![]);
+    let midpoint = w.visible(&out, "Отрезок от середины");
+    let rank = w.visible(&out, "4");
+    assert!(
+        (rank.y - midpoint.y).abs() < 3.,
+        "rank {rank:?}, tool {midpoint:?}"
+    );
+    w.click(rank + vec2(31., 0.));
+    let out = w.frame(vec![]);
+    assert!((w.visible(&out, "3").y - midpoint.y).abs() < 3.);
+    w.save_frame("toolbar-edit", 100, [1440, 900]);
+    tap(&mut w, "Применить");
+    assert!(!w.editor.sk_ui.popup());
+    let out = w.frame(vec![]);
+    let group = w.visible(&out, "СОЗДАНИЕ");
+    w.click(group + vec2(31., -33.));
+    assert_eq!(w.a().tool, "line.midpoint");
+    tap(&mut w, "Настроить панель");
+    w.frame(vec![]);
+    tap(&mut w, "По умолчанию");
+    tap(&mut w, "Отмена");
+    w.key(Key::Escape, false);
+    w.click(group + vec2(31., -33.));
+    assert_eq!(w.a().tool, "line.midpoint");
+    assert!(w.b().ops.is_empty());
+}
+
+#[test]
+fn sketch_ribbon_line_buttons_edit_future_and_selected_in_one_undo() {
+    let mut w = empty_sketch_panel();
+    let style = |w: &mut Workbench, i: usize| {
+        let out = w.frame(vec![]);
+        w.click(w.visible(&out, "∞") - vec2((3 - i) as f32 * 34., 0.));
+        assert_eq!(w.a().line_style().0, Some(i), "{}", w.a().report);
+    };
+    style(&mut w, 2);
+    w.key(Key::L, false);
+    w.click(w.point(-23., -10.));
+    w.click(w.point(22., 14.));
+    assert!(w.a().scene.lines[0].axis, "{}", w.a().report);
+    w.key(Key::Escape, false);
+    let id = w.a().scene.lines[0].id.clone();
+    w.editor
+        .draft
+        .as_mut()
+        .unwrap()
+        .studio
+        .as_mut()
+        .unwrap()
+        .picks = vec![id];
+    style(&mut w, 3);
+    assert!(w.a().scene.lines[0].infinite && !w.a().scene.lines[0].axis);
+    style(&mut w, 1);
+    assert!(w.a().scene.lines[0].guide && !w.a().scene.lines[0].infinite);
+    w.save_frame("toolbar-guide", 100, [1440, 900]);
+    style(&mut w, 0);
+    assert!(!w.a().scene.lines[0].guide);
+    assert_eq!(w.a().palette.style, 2);
+    w.b().validate().unwrap();
+    w.key(Key::Z, true);
+    assert!(w.a().scene.lines[0].guide);
+    w.key(Key::Z, true);
+    assert!(w.a().scene.lines[0].infinite);
+    w.key(Key::Y, true);
+    assert!(!w.a().scene.lines[0].infinite && w.a().scene.lines[0].guide);
+}
+
+#[test]
+fn sketch_ribbon_midpoint_and_mixed_curve_selection() {
+    let mut b = Book::default();
+    let mut a = Studio2::new(Tool::Poly);
+    a.choose("line.midpoint");
+    a.set_line_style(&mut b, 2);
+    a.point(&mut b, [12., 10.]);
+    a.point(&mut b, [23., 20.]);
+    assert!(a.scene.lines[0].axis, "{}", a.report);
+    a.choose("circle.center");
+    a.set_line_style(&mut b, 1);
+    a.point(&mut b, [52., 0.]);
+    a.point(&mut b, [63., 0.]);
+    assert!(a.scene.lines[1].guide, "{}", a.report);
+    a.begin_selection();
+    a.picks = a.scene.lines.iter().map(|l| l.id.clone()).collect();
+    assert_eq!(a.line_style(), (None, false));
+    a.set_line_style(&mut b, 0);
+    assert!(a.scene.lines.iter().all(|l| !l.guide && !l.axis));
+    assert_eq!(a.picks.len(), 2);
+    b.validate().unwrap();
+}
+
+#[test]
+fn sketch_ribbon_construction_dashes_continue_across_short_segments() {
+    let ctx = Context::default();
+    let pts: Vec<_> = (0..=33).map(|i| pos2(i as f32, 10.)).collect();
+    let out = ctx.run(RawInput::default(), |ctx| {
+        display::auxiliary(&ctx.debug_painter(), &pts, false, false, Color32::BLUE);
+    });
+    let ink: f32 = out
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            Shape::LineSegment { points, .. } => Some(points[0].distance(points[1])),
+            _ => None,
+        })
+        .sum();
+    assert_eq!(ink, 21.);
+}
+
 #[test]
 fn x_toggles_future_and_selected_geometry_without_stealing_dimension_text() {
     for (pct, size) in SCALES {
@@ -1224,6 +1369,155 @@ fn tangent_references_then_type_radius() {
         );
     }
 }
+#[test]
+fn sketch_face_single_click_and_mounted_background() -> Result<()> {
+    let size = [1440, 900];
+    let mut w = Workbench::new(3, 100, size);
+    w.capture = Some(Atlas::default());
+    w.editor.draft = None;
+    let mut block = w.editor.doc.parts[0].spec.clone();
+    let mut pose = assembly::Pose::default();
+    pose.rotate([0., 1., 0.], 0.32, [0.; 3]);
+    pose.rotate([0., 0., 1.], 0.42, [0.; 3]);
+    pose.t = [8., 7., 3.];
+    block.component.pose = pose;
+    let mut boss = Profile {
+        model_id: 2,
+        tool: Tool::Circle,
+        points: vec![[32., 4.], [39., 4.]],
+        depth: 16.,
+        ..Default::default()
+    };
+    boss.component.pose = pose;
+    let mut hidden = boss.clone();
+    hidden.model_id = 3;
+    hidden.points = vec![[30., -12.], [34., -12.]];
+    let mut doc = w.editor.doc.clone();
+    doc.parts = vec![
+        Rc::new(block.make()?),
+        Rc::new(boss.make()?),
+        Rc::new(hidden.make()?),
+    ];
+    doc.hidden = vec![2];
+    doc.selected = Some(1);
+    w.editor.change(doc);
+    assert_eq!(w.editor.doc.parts.len(), 3, "{}", w.editor.message);
+    w.editor.camera.zoom = 1.27;
+    w.editor.camera.pan = [0.012, -0.02];
+    let camera = w.editor.camera;
+    w.frame(vec![]);
+    let out = w.frame(vec![]);
+    w.click(w.visible(&out, "СОЗДАНИЕ"));
+    let out = w.frame(vec![]);
+    w.click(w.visible(&out, "Создать эскиз"));
+    assert!(w.editor.picking_plane);
+    assert_eq!(w.editor.camera, camera);
+    let r = w.editor.nav.scene_frame.unwrap().0;
+    let origin = pose.point([0., 0., 10.]);
+    let [x, y, _] = w
+        .editor
+        .scene_projection(r)
+        .unwrap()
+        .point(origin.map(|v| v as f32));
+    let at = r.min + vec2(x, y);
+    w.frame(vec![Event::PointerMoved(at)]);
+    w.save_frame("face-picker", 100, size);
+    assert_eq!(w.editor.doc.selected, Some(1));
+    w.click(at);
+    assert!(!w.editor.picking_plane);
+    assert_eq!(w.d().index, Some(0));
+    assert!(w.d().on_face.is_some());
+    assert!(w.a().scene.lines.is_empty());
+    let frame = w.d().world_frame(&w.editor.doc);
+    for (a, b) in frame[3].into_iter().zip(origin) {
+        assert!((a - b).abs() < 1e-6);
+    }
+    let verify = |w: &Workbench| {
+        let b = w.d().backdrop.as_ref().unwrap();
+        let ([width, height], pixels) = &w.capture.as_ref().unwrap().0[&b.image.id()];
+        let covered = |x, y| {
+            let pt = w
+                .d()
+                .screen(pos2(*width as f32 * 0.5, *height as f32 * 0.5), [x, y]);
+            pixels[pt.x as usize + pt.y as usize * width].a() != 0
+        };
+        assert!(covered(-19., 19.) && covered(19., -19.));
+        assert!(covered(32., 4.), "visible neighbour");
+        assert!(!covered(30., -12.), "hidden neighbour");
+        assert!(!covered(23., 0.), "gap between bodies");
+    };
+    verify(&w);
+    w.save_frame("face-background", 100, size);
+    let d = w.editor.draft.as_mut().unwrap();
+    d.zoom *= 0.7;
+    d.pan += vec2(16., 21.);
+    add(d, "circle.center", json!({"center":[-6,5],"radius":8}));
+    w.frame(vec![]);
+    verify(&w);
+    w.save_frame("face-sketch", 100, size);
+    w.editor.finish_sketch();
+    assert!(w.editor.draft.is_none(), "{}", w.editor.message);
+    assert_eq!(w.editor.doc.sketches.len(), 1, "{}", w.editor.message);
+    let k = 0;
+    assert_eq!(w.editor.doc.sketches[k].mount, Some(frame));
+    w.editor.edit_saved_sketch(k);
+    w.frame(vec![]);
+    assert_eq!(w.d().world_frame(&w.editor.doc), frame);
+    assert!(w.d().backdrop.is_some());
+    Ok(())
+}
+
+#[test]
+fn sketch_face_all_six_sides_of_a_block() {
+    for axis in 0..3 {
+        for sign in [-1., 1.] {
+            let mut w = Workbench::new(3, 100, [1100, 750]);
+            w.editor.draft = None;
+            let mut direction = [0.; 3];
+            direction[axis] = sign;
+            w.editor.camera.look(direction);
+            w.editor.choose_plane();
+            w.frame(vec![]);
+            let r = w.editor.nav.scene_frame.unwrap().0;
+            w.click(r.center());
+            let face = w.d().on_face.as_ref().expect("expected the frontmost face");
+            let [_, _, normal, origin] = face.support.frame;
+            assert!((normal[axis] - f64::from(sign)).abs() < 1e-6);
+            let coordinate = if axis == 2 {
+                5. + 5. * f64::from(sign)
+            } else {
+                20. * f64::from(sign)
+            };
+            assert!((origin[axis] - coordinate).abs() < 1e-6);
+            assert!(w.d().backdrop.is_some());
+        }
+    }
+}
+
+#[test]
+fn sketch_face_rejects_cylinder_wall_and_keeps_origin_planes() -> Result<()> {
+    let mut w = Workbench::new(3, 150, [1800, 1200]);
+    w.editor.draft = None;
+    let cylinder = Profile {
+        tool: Tool::Circle,
+        points: vec![[0., 0.], [15., 0.]],
+        depth: 40.,
+        ..Default::default()
+    };
+    w.editor.doc.parts = vec![Rc::new(cylinder.make()?)];
+    w.editor.camera.look([0., -1., 0.]);
+    w.editor.choose_plane();
+    w.frame(vec![]);
+    let r = w.editor.nav.scene_frame.unwrap().0;
+    w.click(r.center());
+    assert!(w.editor.draft.is_none() && w.editor.picking_plane);
+    let out = w.frame(vec![]);
+    w.click(w.visible(&out, "YZ  Справа"));
+    assert_eq!(w.d().spec.plane, 2);
+    assert!(w.d().on_face.is_none() && w.d().backdrop.is_some());
+    Ok(())
+}
+
 #[test]
 fn create_on_planes_pick_region_in_view_and_reopen_operation() {
     for (pct, size) in SCALES {
@@ -1879,7 +2173,9 @@ fn ribbon_shows_only_bodies_and_the_active_sketch() {
             .filter_map(|s| {
                 let Shape::Text(t) = &s.shape else { return None };
                 let p = t.galley.rect.translate(t.pos.to_vec2()).center();
-                (p.x >= first.x && (p.y - first.y).abs() < 4.).then(|| t.galley.text())
+                // The toolbar settings button is aligned with the tabs.
+                (p.x >= first.x && (p.y - first.y).abs() < 4.
+                    && t.galley.text() != "Настроить панель").then(|| t.galley.text())
             })
             .collect();
         assert_eq!(labels, expected);
@@ -2198,7 +2494,12 @@ fn solid_native_reference() -> Result<()> {
         if name=="01-create" {
             w.visible(&menu,"Автоматическое моделирование");
             w.visible(&menu,"Выдавливание");
+            w.visible(&menu,"STL в твёрдое тело…");
         } else if name=="06-insert" {
+            w.visible(&menu,"Импорт STEP…");
+            w.visible(&menu,"Импорт STL…");
+            assert!(!menu.shapes.iter().any(|s| matches!(&s.shape, Shape::Text(t)
+                if t.galley.text() == "STL в твёрдое тело…")));
             w.visible(&menu,"Вставить компонент");
             w.visible(&menu,"Вставить сетку");
         }
@@ -3780,4 +4081,59 @@ fn revolution_select_axis_drag_angle_and_apply() -> Result<()> {
     w.frame(vec![]);
     assert_eq!(w.editor.pull.as_ref().unwrap().spin_angle().abs(),270.);
     Ok(())
+}
+
+#[test]
+fn exchange_stl_from_viewport_to_solid() {
+    let size = [1680, 1000];
+    let mut w = Workbench::new(3, 100, size);
+    w.editor = Editor::new(Studio::new(build(Plate::SAMPLE).unwrap()));
+    w.editor.navigate(WorkspaceMode::Model);
+    w.capture = Some(Atlas::default());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Пирамида.stl");
+    let mut stl = String::from("solid pyramid\n");
+    let vertices = ["0 0 0", "30 0 0", "0 30 0", "0 0 30"];
+    for face in [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]] {
+        stl.push_str("facet normal 0 0 0\nouter loop\n");
+        for j in face {
+            stl.push_str(&format!("vertex {}\n", vertices[j]));
+        }
+        stl.push_str("endloop\nendfacet\n");
+    }
+    stl.push_str("endsolid pyramid\n");
+    std::fs::write(&path, stl).unwrap();
+    w.editor.start_exchange("stl", Some(path), None);
+    for (action, label) in [("Импортировать", "import-stl"), ("Преобразовать", "convert-stl")] {
+        if action == "Преобразовать" {
+            let out = w.frame(vec![]);
+            w.click(w.visible(&out, "СОЗДАНИЕ"));
+            let menu = w.frame(vec![]);
+            w.click(w.visible(&menu, "STL в твёрдое тело…"));
+        }
+        for _ in 0..4 {
+            w.frame(vec![]);
+        }
+        let out = w.frame(vec![]);
+        let pos = w.visible(&out, action);
+        w.save_frame(label, 100, size);
+        w.click(pos);
+        for _ in 0..100 {
+            if w.editor.exchange.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            w.frame(vec![]);
+        }
+        assert!(w.editor.exchange.is_none(), "{}", action);
+        let out = w.frame(vec![]);
+        if action == "Импортировать" {
+            w.visible(&out, "Сетки STL");
+            assert!(w.editor.doc.parts.is_empty());
+            assert!(w.editor.texture.is_some());
+        }
+    }
+    assert!(w.editor.doc.views.meshes.is_empty());
+    assert_eq!(w.editor.doc.parts.len(), 1);
+    w.save_frame("stl-solid", 100, size);
 }
