@@ -179,7 +179,7 @@ fn folder() -> PathBuf {
     std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir)
-        .join("SolidarCAD")
+        .join("Kinetra")
         .join("Drafts")
 }
 fn stamp() -> Result<u128> {
@@ -408,7 +408,12 @@ impl Editor {
                         ui.label("Восстановление откроет копию без перезаписи исходного файла.");
                         ui.small(folder().display().to_string());
                         let mut paths = Vec::new();
-                        if let Ok(files) = std::fs::read_dir(folder()) {
+                        let mut dirs = vec![folder()];
+                        #[cfg(not(feature = "manual-audit"))]
+                        if let Some(base) = folder().parent().and_then(Path::parent) {
+                            dirs.push(base.join("SolidarCAD").join("Drafts"));
+                        }
+                        for files in dirs.into_iter().filter_map(|dir| std::fs::read_dir(dir).ok()) {
                             paths.extend(files.flatten().map(|f| f.path()).filter(|p| {
                                 p.extension().and_then(|x| x.to_str()) == Some("draft")
                             }));

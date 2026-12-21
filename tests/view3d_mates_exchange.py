@@ -27,7 +27,7 @@ def verify(package, source, directory):
     def export(name):
         trial.write_text(json.dumps(doc), encoding="utf8")
         dest = directory / name
-        process = subprocess.run([str(package / "SolidarCAD.exe"), "--export-components",
+        process = subprocess.run([str(package / "Kinetra.exe"), "--export-components",
                                   str(trial), str(dest)], capture_output=True)
         return process, sorted(dest.glob("*.step"))
 

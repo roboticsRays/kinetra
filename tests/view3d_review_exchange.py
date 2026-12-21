@@ -28,7 +28,7 @@ def compare(package, directory):
         current = directory / f"notes-{number}.sldrcad"
         current.write_text(json.dumps(model), encoding="utf8")
         dest = directory / f"step-{number}"
-        subprocess.run([package / "SolidarCAD.exe", "--export-components", current, dest], check=True)
+        subprocess.run([package / "Kinetra.exe", "--export-components", current, dest], check=True)
         shapes = [cq.importers.importStep(str(f)).val() for f in sorted(dest.glob("*.step"))]
         assert len(shapes) == 3 and all(shape.isValid() for shape in shapes)
         assert math.isclose(shapes[2].Volume(), math.pi * 500)
@@ -42,7 +42,7 @@ def compare(package, directory):
         current = directory / f"bad-note-{i}.sldrcad"
         current.write_text(json.dumps(model), encoding="utf8")
         dest = directory / f"refused-{i}"
-        run = subprocess.run([package / "SolidarCAD.exe", "--export-components", current, dest], capture_output=True)
+        run = subprocess.run([package / "Kinetra.exe", "--export-components", current, dest], capture_output=True)
         assert run.returncode != 0 and not list(dest.glob("*.step")), i
     print("Review: 3 SolidCraft CLI toggles, legacy and anchored notes, 6 valid STEP files, 6 rejected inputs")
 

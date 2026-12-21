@@ -27,7 +27,7 @@ def reference(folder, height):
 def verify(folder, package):
     source = package/'view3d-config.sldrcad'
     initial = source.read_bytes()
-    exe = str(package/'SolidarCAD.exe')
+    exe = str(package/'Kinetra.exe')
     for n, label in [(5,'Низкий'), (10,'Стандарт'), (15,'Высокий')]:
         ref = reference(folder,n)
         target = folder/str(n)

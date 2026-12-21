@@ -24,9 +24,9 @@ tar -xzf SolidarCAD-linux-x86_64.tar.gz
 ## Сборка и тестирование из корня проекта
 
 ```sh
-python apps/desktop/solidarcad.py
+python apps/desktop/kinetra.py
 python tests/test_standalone.py
-python apps/desktop/solidarcad.py --test
+python apps/desktop/kinetra.py --test
 python packaging/linux.py
 ```
 

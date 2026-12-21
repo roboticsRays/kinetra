@@ -40,7 +40,7 @@ def verify(directory, radius, package, edited):
     source = directory / 'trial.sldrcad'
     source.write_text(json.dumps(design), encoding='utf8')
     dest = directory / f'parts-{radius}'
-    subprocess.run([str(package/'SolidarCAD.exe'), '--export-components', str(source), str(dest)],
+    subprocess.run([str(package/'Kinetra.exe'), '--export-components', str(source), str(dest)],
                    check=True, stdout=subprocess.DEVNULL)
     got = []
     for path in sorted(dest.glob('*.step')):

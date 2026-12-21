@@ -15,7 +15,7 @@ for name in names:
     assert (dest/name).read_bytes() == (root/'docs'/name).read_bytes(), name
 assert (dest/'view3d.sldrcad').read_bytes() == (root/'examples/view3d.sldrcad').read_bytes()
 match = re.search(r'view3d-(?:ui-)?r(\d+)(?:-|$)', dest.name)
-revision = int(match[1]) if match else 0
+revision = int(match[1]) if match else (71 if (dest / "turn.sldrcad").is_file() else 0)
 if revision >= 19:
     assert (dest/'view3d-repair.step').read_bytes() == (root/'examples/view3d-repair.step').read_bytes()
 for since, fixtures in [
@@ -85,7 +85,7 @@ with ZipFile(archive) as z:
             assert digest(f) == expected.upper(), name
         with z.open(files.pop(name)) as f:
             assert digest(f) == expected.upper(), name
-        if name == 'SolidarCAD.exe':
+        if name == 'Kinetra.exe':
             print('EXE', expected)
     assert not files, files
     print('Manifest OK', len(sums.splitlines()))

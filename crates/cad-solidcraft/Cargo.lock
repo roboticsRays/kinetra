@@ -2629,6 +2629,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
+name = "kinetra-desktop"
+version = "0.8.0-preview.6"
+dependencies = [
+ "base64 0.22.1",
+ "cad-values",
+ "eframe",
+ "image",
+ "kurbo",
+ "rustls",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "solidarcad-contracts",
+ "solidarcad-engine-cam",
+ "solidarcad-firmware",
+ "solidarcad-step",
+ "solidcore-tess",
+ "solidcraft-engine",
+ "svgtypes",
+ "tempfile",
+ "ttf-parser",
+ "ureq",
+ "wgpu",
+]
+
+[[package]]
 name = "kurbo"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4738,28 +4765,6 @@ dependencies = [
 [[package]]
 name = "solidarcad-contracts"
 version = "0.1.0"
-
-[[package]]
-name = "solidarcad-desktop"
-version = "0.8.0-preview.5"
-dependencies = [
- "base64 0.22.1",
- "cad-values",
- "eframe",
- "image",
- "kurbo",
- "serde",
- "serde_json",
- "solidarcad-contracts",
- "solidarcad-engine-cam",
- "solidarcad-firmware",
- "solidarcad-step",
- "solidcore-tess",
- "solidcraft-engine",
- "svgtypes",
- "ttf-parser",
- "wgpu",
-]
 
 [[package]]
 name = "solidarcad-engine-cam"

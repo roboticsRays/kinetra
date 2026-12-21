@@ -42,7 +42,7 @@ def compare(package, directory):
         current = directory / f"painted-{stage}.sldrcad"
         current.write_text(json.dumps(model), encoding="utf8")
         dest = directory / f"step-{stage}"
-        subprocess.run([package / "SolidarCAD.exe", "--export-components", current, dest], check=True)
+        subprocess.run([package / "Kinetra.exe", "--export-components", current, dest], check=True)
         shapes = [cq.importers.importStep(str(f)).val() for f in sorted(dest.glob("*.step"))]
         assert len(shapes) == 3 and all(shape.isValid() for shape in shapes)
         assert len(shapes[2].Faces()) == 3

@@ -28,5 +28,5 @@
 ```powershell
 . ./tools/p0-env.ps1
 $env:SKETCH_INPUT_CAPTURE = "$PWD/tmp/ui-r54-check"
-cargo test --manifest-path crates/cad-solidcraft/Cargo.toml --release --offline --locked -p solidarcad-desktop -- inspector_reference history_and_ribbon_fit_across_screen_scales
+cargo test --manifest-path crates/cad-solidcraft/Cargo.toml --release --offline --locked -p kinetra-desktop -- inspector_reference history_and_ribbon_fit_across_screen_scales
 ```

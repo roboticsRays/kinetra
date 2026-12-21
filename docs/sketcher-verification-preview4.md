@@ -75,7 +75,7 @@ cargo test --workspace --locked --offline
 ./tools/verify-sketcher.ps1
 ./tools/sketcher-benchmark.ps1
 $env:SKETCH_QA_DIR = Join-Path $PWD ("tmp/frames-" + [guid]::NewGuid())
-cargo test --manifest-path crates/cad-solidcraft/Cargo.toml --release --locked --offline -p solidarcad-desktop audit_dpi_frames -- --ignored --test-threads=1
+cargo test --manifest-path crates/cad-solidcraft/Cargo.toml --release --locked --offline -p kinetra-desktop audit_dpi_frames -- --ignored --test-threads=1
 ```
 
 Для независимых считывателей нужны два отдельных окружения Python 3.12. Из первого с CadQuery, ezdxf и svgpathtools выполните первую команду. Из второго с build123d выполните вторую. Каталог обмена должен быть новым.

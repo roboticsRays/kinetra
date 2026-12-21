@@ -67,7 +67,7 @@ def check_view(path, diameter):
 
 
 def check(build, output):
-    exe = build / "SolidarCAD.exe"
+    exe = build / "Kinetra.exe"
 
     def run(*args):
         subprocess.run(

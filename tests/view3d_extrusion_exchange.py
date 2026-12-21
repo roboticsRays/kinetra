@@ -19,7 +19,7 @@ assert (release / "extrude-3d.md").read_bytes() == (root / "docs" / "extrude-3d.
 
 
 def export(source, output):
-    subprocess.run([release / "SolidarCAD.exe", "--export-components", source, output],
+    subprocess.run([release / "Kinetra.exe", "--export-components", source, output],
                    check=True, timeout=120)
     step, = output.glob("part-*.step")
     shape = cq.importers.importStep(str(step)).val()

@@ -52,7 +52,7 @@ def verify(package, directory):
         current = directory / f"moved-{dx}.sldrcad"
         current.write_text(json.dumps(doc), encoding="utf8")
         dest = directory / f"step-{dx}"
-        subprocess.run([package / "SolidarCAD.exe", "--export-components", current, dest], check=True)
+        subprocess.run([package / "Kinetra.exe", "--export-components", current, dest], check=True)
         files = sorted(dest.glob("*.step"))
         assert len(files) == 3
         for index, f in enumerate(files):

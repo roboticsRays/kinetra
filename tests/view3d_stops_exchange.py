@@ -44,7 +44,7 @@ def verify(package, directory, source):
             trial = directory / "edited.sldrcad"
             trial.write_text(json.dumps(doc), encoding="utf8")
             dest = directory / f"{name}-{height}"
-            subprocess.run([package / "SolidarCAD.exe", "--export-components", trial, dest], check=True)
+            subprocess.run([package / "Kinetra.exe", "--export-components", trial, dest], check=True)
             measured = []
             for f in dest.glob("*.step"):
                 shape = cq.importers.importStep(str(f)).val()

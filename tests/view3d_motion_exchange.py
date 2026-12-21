@@ -37,7 +37,7 @@ def verify(folder, package):
     pair, = sweep["pairs"]
     assert pair["overlap_intervals"] == [[11., 20.]] and pair["unchecked_steps"] == 0
     target = folder / "step"
-    subprocess.run([str(package / "SolidarCAD.exe"), "--export-components", str(design),
+    subprocess.run([str(package / "Kinetra.exe"), "--export-components", str(design),
                     str(target)], check=True)
     a, b = [cq.importers.importStep(str(p)).val() for p in sorted(target.glob("*.step"))]
     assert a.isValid() and b.isValid()

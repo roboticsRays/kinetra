@@ -4,12 +4,12 @@ Push-Location (Split-Path $PSScriptRoot)
 try {
     . ./tools/p0-env.ps1
     $manifest = "crates/cad-solidcraft/Cargo.toml"
-    cargo build --manifest-path $manifest --locked --offline -p solidarcad-desktop
+    cargo build --manifest-path $manifest --locked --offline -p kinetra-desktop
     if ($LASTEXITCODE) {throw "Desktop build failed"}
     cargo test --manifest-path $manifest --locked --offline --workspace
     if ($LASTEXITCODE) {throw "Desktop tests failed"}
     New-Item -ItemType Directory -Force output/details | Out-Null
-    $exe = "crates/cad-solidcraft/target/debug/solidarcad-desktop.exe"
+    $exe = "crates/cad-solidcraft/target/debug/kinetra-desktop.exe"
     & ./tmp/mingw64/bin/strip.exe --strip-debug -o output/details/Kinetra.exe $exe
     if ($LASTEXITCODE) {throw "Could not package desktop"}
     Copy-Item examples/studio.sldrcad output/details/studio.sldrcad

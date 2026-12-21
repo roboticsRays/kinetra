@@ -14,10 +14,11 @@ fi
 manifest=crates/cad-solidcraft/Cargo.toml
 cargo test --locked --workspace
 cargo test --manifest-path "$manifest" --release --workspace --locked
-cargo build --manifest-path "$manifest" --release --locked -p solidarcad-desktop
-dist="output/Kinetra-0.7.3-linux-$(uname -m)"
+cargo build --manifest-path "$manifest" --release --locked -p kinetra-desktop
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' apps/desktop/Cargo.toml)
+dist="output/Kinetra-$version-linux-$(uname -m)"
 mkdir "$dist"
-cp crates/cad-solidcraft/target/release/solidarcad-desktop "$dist/Kinetra"
+cp crates/cad-solidcraft/target/release/kinetra-desktop "$dist/Kinetra"
 cp examples/{support,flange,assembly,studio,pattern,face-demo,mated,interference,fit,section,spec,sketcher,sketch-3d,sketch-sector,sketch-snaps,sketch-locked}.sldrcad "$dist/"
 cp docs/release-0.7.md "$dist/README.md"
 cp docs/release-0.6.md "$dist/"

@@ -250,6 +250,7 @@ pub(super) fn rows(menu: &str) -> &'static [Row] {
         ],
         "help" => &[
             ("$about", "CircleHelp", "О программе"),
+            ("$updates", "ArrowUpDown", "Проверить обновления"),
             ("$search", "Search", "Поиск команд"),
         ],
         "grid" => &[

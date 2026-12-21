@@ -29,7 +29,7 @@ def verify(package, source, directory):
         trial = directory / "trial.sldrcad"
         trial.write_text(json.dumps(data), encoding="utf8")
         dest = directory / name
-        process = subprocess.run([str(package / "SolidarCAD.exe"), "--export-components",
+        process = subprocess.run([str(package / "Kinetra.exe"), "--export-components",
                                   str(trial), str(dest)], capture_output=True)
         return process, sorted(dest.glob("*.step"))
 
@@ -81,7 +81,7 @@ def verify(package, source, directory):
             if held:
                 # Exercise the actual persisted UI marker, independent of the synthetic cases.
                 destination = directory / "saved-ui"
-                subprocess.run([str(package / "SolidarCAD.exe"), "--export-components",
+                subprocess.run([str(package / "Kinetra.exe"), "--export-components",
                                 str(saved), str(destination)], check=True)
                 files = sorted(destination.glob("*.step"))
                 assert len(files) == 2

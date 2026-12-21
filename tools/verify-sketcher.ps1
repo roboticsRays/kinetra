@@ -1,10 +1,9 @@
 # PowerShell 7. Check the packaged executable against both project fixtures.
-param([string]$Build = 'output/Kinetra-0.8.0-preview.5-win64-desktop')
+param([string]$Build = 'output/Kinetra-0.8.0-preview.6-win64-desktop')
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path $PSScriptRoot)
 try {
     $exe = Join-Path (Resolve-Path -LiteralPath $Build) 'Kinetra.exe'
-    if (!(Test-Path -LiteralPath $exe)) { $exe = Join-Path $Build 'SolidarCAD.exe' }
     $work = Join-Path 'tmp' ('sketcher-check-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $work | Out-Null
     foreach ($case in 'history','parameters') {

@@ -33,7 +33,7 @@ def verify(package, directory):
         model['views']['paused_order'] = [1, 3, 4] if pos < 3 else []
         source.write_text(json.dumps(model), encoding='utf8')
         dest = directory / f'parts-{pos}'
-        proc = subprocess.run([str(package / 'SolidarCAD.exe'), '--export-components',
+        proc = subprocess.run([str(package / 'Kinetra.exe'), '--export-components',
                                str(source), str(dest)], capture_output=True)
         paths = sorted(dest.glob('*.step'))
         assert len(paths) == len(expected), (paths, proc.stderr)
@@ -55,7 +55,7 @@ def verify(package, directory):
     model['views']['build']['order'].pop(1)
     source.write_text(json.dumps(model), encoding='utf8')
     dest = directory / 'invalid'
-    proc = subprocess.run([str(package / 'SolidarCAD.exe'), '--export-components',
+    proc = subprocess.run([str(package / 'Kinetra.exe'), '--export-components',
                            str(source), str(dest)], capture_output=True)
     assert proc.returncode != 0 and not list(dest.glob('*.step'))
     assert 'Этапы сборки' in proc.stderr.decode('utf8'), proc.stderr

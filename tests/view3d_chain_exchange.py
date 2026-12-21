@@ -33,7 +33,7 @@ def verify(directory, shift, package, edited):
     design['sketches'][0]['book']['ops'][0][1]['points'] = points
     source.write_text(json.dumps(design), encoding='utf8')
     dest = directory / f'parts-{shift}'
-    exe = str(package/'SolidarCAD.exe')
+    exe = str(package/'Kinetra.exe')
     subprocess.run([exe, '--export-components', str(source), str(dest)], check=True, stdout=subprocess.DEVNULL)
     actual = []
     for path in sorted(dest.glob('*.step')):

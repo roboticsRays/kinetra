@@ -39,6 +39,7 @@ pub(super) struct Workspace {
     pub hide_left: bool,
     pub hide_right: bool,
     pub about: bool,
+    pub updates: updates::Updates,
 }
 
 pub(crate) fn theme(ctx: &Context) {
@@ -431,8 +432,11 @@ impl Editor {
                         let logo = ui.allocate_space(vec2(164., 43.)).1;
                         draw_brand(ui, logo);
                         ui.add_space(8.);
-                        ui.label("0.8.0 Preview 5");
+                        ui.label(env!("CARGO_PKG_VERSION"));
                     });
+                    ui.separator();
+                    self.shell.updates.show(ui);
+                    ui.separator();
                     ui.label("Эскиз   L — линия, R — прямоугольник, C — окружность, D — размер.");
                     ui.label(
                         "3D   Перетаскивание вращает вид. Двойной щелчок возвращает изометрию.",

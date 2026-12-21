@@ -6,7 +6,7 @@ try {
     . ./tools/p0-env.ps1
     $dir = Join-Path $PWD ("tmp/sketch-audit-" + [guid]::NewGuid().ToString('N'))
     $env:SOLIDARCAD_AUDIT_DIR = $dir
-    cargo test --manifest-path crates/cad-solidcraft/Cargo.toml --release --locked --offline -p solidarcad-desktop
+    cargo test --manifest-path crates/cad-solidcraft/Cargo.toml --release --locked --offline -p kinetra-desktop
     if ($LASTEXITCODE) {throw 'Sketcher tests failed'}
     $events = Get-Content "$dir/observed.tsv"
     $catalog = Get-Content "$dir/commands.json" -Raw | ConvertFrom-Json

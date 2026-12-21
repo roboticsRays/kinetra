@@ -21,7 +21,7 @@ set -eu
 home=$(cd "$(dirname "$0")" && pwd -P)
 export TCL_LIBRARY="$home/python/lib/tcl9.0"
 export TK_LIBRARY="$home/python/lib/tk9.0"
-exec "$home/python/bin/python3.12" -EsB "$home/app/solidarcad.py" "$@"
+exec "$home/python/bin/python3.12" -EsB "$home/app/kinetra.py" "$@"
 """
 dest = ROOT/'output/Kinetra-linux-x86_64.tar.gz'
 dest.parent.mkdir(exist_ok=True)
@@ -39,7 +39,7 @@ with tarfile.open(src) as runtime, tarfile.open(dest,'w:gz',compresslevel=5) as 
         info.mode,info.size = mode,len(data)
         out.addfile(info,io.BytesIO(data))
     write('Kinetra',launcher,0o755)
-    for name in ('geometry.py','step_writer.py','solidarcad.py'):
+    for name in ('geometry.py','step_writer.py','kinetra.py'):
         write('app/'+name,(ROOT/'apps/desktop'/name).read_bytes())
     for asset in ('kinetra-logo.png', 'kinetra-icon.png'):
         write('app/'+asset,(ROOT/'assets/ui'/asset).read_bytes())
@@ -48,6 +48,6 @@ with tarfile.open(src) as runtime, tarfile.open(dest,'w:gz',compresslevel=5) as 
 with tarfile.open(dest) as bundle:
     for name in ('Kinetra','python/bin/python3.12'):
         assert bundle.getmember('Kinetra/'+name).mode & 0o111
-    for name in ('python/lib/tcl9.0/init.tcl','python/lib/tk9.0/tk.tcl','app/solidarcad.py'):
+    for name in ('python/lib/tcl9.0/init.tcl','python/lib/tk9.0/tk.tcl','app/kinetra.py'):
         assert bundle.getmember('Kinetra/'+name).size>0
 print(dest,dest.stat().st_size)

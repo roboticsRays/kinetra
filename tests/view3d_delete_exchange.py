@@ -35,7 +35,7 @@ def verify(package, directory):
         assert [x['id'] for x in saved['profiles'][0].get('details', [])] == [
             1 + j for j, k in enumerate([3, 5]) if k not in expected]
         dest = directory / name
-        subprocess.run([package / 'SolidarCAD.exe', '--export-components', path, dest], check=True)
+        subprocess.run([package / 'Kinetra.exe', '--export-components', path, dest], check=True)
         measured = []
         for f in dest.glob('*.step'):
             shape = cq.importers.importStep(str(f)).val()

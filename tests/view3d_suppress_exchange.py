@@ -39,7 +39,7 @@ def verify(package, directory, source):
         assert [q["suppressed"] for q in replies[-count:]] == [True, True, False][:count]
         expected = solidcraft(directory, script, name)
         dest = directory / f"step-{name}"
-        subprocess.run([package / "SolidarCAD.exe", "--export-components", path, dest], check=True)
+        subprocess.run([package / "Kinetra.exe", "--export-components", path, dest], check=True)
         measured = []
         for f in dest.glob("*.step"):
             shape = cq.importers.importStep(str(f)).val()
@@ -72,7 +72,7 @@ def verify(package, directory, source):
             script.write_text(json.dumps(dict(commands=commands)), encoding="utf8")
             expected = solidcraft(directory, script, tag)
             dest = directory / f"step-{tag}"
-            subprocess.run([package / "SolidarCAD.exe", "--export-components", path, dest], check=True)
+            subprocess.run([package / "Kinetra.exe", "--export-components", path, dest], check=True)
             shapes = [cq.importers.importStep(str(f)).val() for f in dest.glob("*.step")]
             assert all(shape.isValid() and len(shape.Solids()) == 1 for shape in shapes)
             measured = sorted(shape.Volume() for shape in shapes)
@@ -98,7 +98,7 @@ def verify(package, directory, source):
         trial = directory / "joint.sldrcad"
         trial.write_text(json.dumps(doc), encoding="utf8")
         dest = directory / f"joint-{disabled}"
-        subprocess.run([package / "SolidarCAD.exe", "--export-components", trial, dest], check=True)
+        subprocess.run([package / "Kinetra.exe", "--export-components", trial, dest], check=True)
         paths = sorted(dest.glob("*.step"))
         assert len(paths) == 2
         for index, (path, z, height) in enumerate(zip(paths, (0, expected_z), (17, 10))):

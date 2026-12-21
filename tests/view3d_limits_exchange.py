@@ -29,7 +29,7 @@ def check_pair(root, filename, launcher, lower, upper):
             source = root / filename
             source.write_text(json.dumps(project, ensure_ascii=False), encoding="utf-8")
         dest = root / f"{sample.stem}-{n}"
-        subprocess.run([release / "SolidarCAD.exe", "--export-components", source, dest],
+        subprocess.run([release / "Kinetra.exe", "--export-components", source, dest],
                        check=True, timeout=120)
         parts = [cq.importers.importStep(str(dest / f"part-{i:03}.step")).val() for i in (1, 2)]
         assert all(p.isValid() and len(p.Solids()) == 1 for p in parts)

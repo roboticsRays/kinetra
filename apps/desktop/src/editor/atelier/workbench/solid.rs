@@ -111,6 +111,7 @@ pub(super) fn solid_rows(id: &str) -> Vec<Row> {
         ],
         "%help" => &[
             ("$about", "CircleHelp", "Справка"),
+            ("$updates", "ArrowUpDown", "Проверить обновления"),
             ("%commands", "SquareTerminal", "Текстовые команды"),
         ],
         "%style" => &[

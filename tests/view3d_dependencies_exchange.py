@@ -32,7 +32,7 @@ def verify(package, directory):
     marker = model['views']['build']
     assert marker['at'] == 2 and marker['order'][0] == dict(Datum=0)
     dest = directory / 'held'
-    proc = subprocess.run([package / 'SolidarCAD.exe', '--export-components', saved, dest],
+    proc = subprocess.run([package / 'Kinetra.exe', '--export-components', saved, dest],
                           capture_output=True)
     assert proc.returncode != 0 and not list(dest.glob('*.step'))
     assert 'Добавьте тело' in proc.stderr.decode('utf8')
@@ -41,7 +41,7 @@ def verify(package, directory):
     end = directory / 'end.sldrcad'
     end.write_text(json.dumps(model), encoding='utf8')
     dest = directory / 'active'
-    subprocess.run([package / 'SolidarCAD.exe', '--export-components', end, dest], check=True)
+    subprocess.run([package / 'Kinetra.exe', '--export-components', end, dest], check=True)
     path, = list(dest.glob('*.step'))
     shape = cq.importers.importStep(str(path)).val()
     assert shape.isValid() and len(shape.Solids()) == 1

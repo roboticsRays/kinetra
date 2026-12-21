@@ -20,7 +20,7 @@ assert (arm["kind"], slide["kind"]) == ("Revolute", "Prismatic")
 
 
 def export(source, target):
-    subprocess.run([release / "SolidarCAD.exe", "--export-components", source, target],
+    subprocess.run([release / "Kinetra.exe", "--export-components", source, target],
                    check=True, timeout=120)
     with (target / "components.csv").open(encoding="utf-8-sig") as file:
         rows = list(csv.reader(file, delimiter=";"))[1:]

@@ -39,7 +39,7 @@ def verify(package, saved, folder):
         split['args']['keep_name_at'] = point
         source.write_text(json.dumps(model, ensure_ascii=False), encoding='utf8')
         dest = folder/f'case-{i}'
-        run = subprocess.run([str(package/'SolidarCAD.exe'), '--export-components', str(source), str(dest)],
+        run = subprocess.run([str(package/'Kinetra.exe'), '--export-components', str(source), str(dest)],
                              capture_output=True)
         paths = sorted(dest.glob('*.step'))
         if i >= 4:

@@ -36,7 +36,7 @@ def verify(package, directory):
         assert len(set(p['component']['name'] for p in source['profiles'])) == 4
         expected = reference(directory, source, name)
         dest = directory / name
-        subprocess.run([package / 'SolidarCAD.exe', '--export-components', path, dest], check=True)
+        subprocess.run([package / 'Kinetra.exe', '--export-components', path, dest], check=True)
         measured = []
         for f in dest.glob('*.step'):
             shape = cq.importers.importStep(str(f)).val()
@@ -61,7 +61,7 @@ def verify(package, directory):
         bad = directory / f'invalid-{name}.sldrcad'
         bad.write_text(json.dumps(source), encoding='utf8')
         result = directory / f'bad-{name}'
-        proc = subprocess.run([package / 'SolidarCAD.exe', '--export-components', bad, result],
+        proc = subprocess.run([package / 'Kinetra.exe', '--export-components', bad, result],
                               capture_output=True)
         assert proc.returncode != 0 and not list(result.glob('*.step'))
         assert 'Изменилось число частей' in proc.stderr.decode('utf8'), proc.stderr

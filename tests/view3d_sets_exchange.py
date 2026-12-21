@@ -57,7 +57,7 @@ def compare(package, directory):
         current = directory / f"groups-{version}.sldrcad"
         current.write_text(json.dumps(sample), encoding="utf8")
         dest = directory / f"step-{version}"
-        subprocess.run([package / "SolidarCAD.exe", "--export-components", current, dest], check=True)
+        subprocess.run([package / "Kinetra.exe", "--export-components", current, dest], check=True)
         shapes = [cq.importers.importStep(str(f)).val() for f in sorted(dest.glob("*.step"))]
         assert len(shapes) == 3 and all(shape.isValid() for shape in shapes)
         assert any(math.isclose(face.Area(), lid["area_mm2"]) for face in shapes[0].Faces())
@@ -77,7 +77,7 @@ def compare(package, directory):
         damaged = directory / f"bad-{i}.sldrcad"
         damaged.write_text(json.dumps(sample), encoding="utf8")
         dest = directory / f"refused-{i}"
-        run = subprocess.run([package / "SolidarCAD.exe", "--export-components", damaged, dest],
+        run = subprocess.run([package / "Kinetra.exe", "--export-components", damaged, dest],
                              capture_output=True)
         assert run.returncode != 0 and not list(dest.glob("*.step")), i
     print("Named sets, save 2, invert 1, update, rename, delete, plane/cylinder and legacy read OK")

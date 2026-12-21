@@ -60,7 +60,7 @@ def verify(work, package, mode, height):
     source = work / 'trial.sldrcad'
     source.write_text(json.dumps(saved_design), encoding='utf8')
     dest = work / f'{mode}-{height}'
-    subprocess.run([str(package/'SolidarCAD.exe'), '--export-components', str(source), str(dest)],
+    subprocess.run([str(package/'Kinetra.exe'), '--export-components', str(source), str(dest)],
                    check=True, stdout=subprocess.DEVNULL)
     step, = dest.glob('*.step')
     shape = cq.importers.importStep(str(step)).val()

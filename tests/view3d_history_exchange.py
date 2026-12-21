@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory() as work:
         part['resume_at'] = cursor
         source.write_text(json.dumps(doc), encoding='utf8')
         dest = Path(work)/name
-        subprocess.run([str(package/'SolidarCAD.exe'), '--export-components', str(source), str(dest)],
+        subprocess.run([str(package/'Kinetra.exe'), '--export-components', str(source), str(dest)],
                        check=True, stdout=subprocess.DEVNULL)
         check(dest/'part-001.step', volume, height)
 
@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as work:
         item['details'] = [dict(id=1, after=0, kind={'Model': dict(key='split_body', args=params)})]
         source.write_text(json.dumps(sample), encoding='utf8')
         dest = Path(work)/'oblique'
-        subprocess.run([str(package/'SolidarCAD.exe'), '--export-components', str(source), str(dest)],
+        subprocess.run([str(package/'Kinetra.exe'), '--export-components', str(source), str(dest)],
                        check=True, stdout=subprocess.DEVNULL)
         check(dest/'part-001.step', 24000, 12)
         for name, change in [('no-normal', dict(normal=[0, 0, 0])),
@@ -69,7 +69,7 @@ with tempfile.TemporaryDirectory() as work:
             bad['profiles'][0]['details'][0]['kind']['Model']['args'].update(change)
             source.write_text(json.dumps(bad), encoding='utf8')
             dest = Path(work)/name
-            run = subprocess.run([str(package/'SolidarCAD.exe'), '--export-components', str(source), str(dest)],
+            run = subprocess.run([str(package/'Kinetra.exe'), '--export-components', str(source), str(dest)],
                                  capture_output=True)
             assert run.returncode != 0 and not list(dest.glob('*.step')), name
             print(name, 'rejected before export')
@@ -97,7 +97,7 @@ with tempfile.TemporaryDirectory() as work:
                 'key': 'split_body', 'args': {'plane': 'XY', 'offset': 200}}})]
         source.write_text(json.dumps(trial), encoding='utf8')
         dest = Path(work)/name
-        run = subprocess.run([str(package/'SolidarCAD.exe'), '--export-components', str(source), str(dest)],
+        run = subprocess.run([str(package/'Kinetra.exe'), '--export-components', str(source), str(dest)],
                              capture_output=True)
         assert run.returncode != 0 and not list(dest.glob('*.step')), name
         print(name, 'rejected before export')

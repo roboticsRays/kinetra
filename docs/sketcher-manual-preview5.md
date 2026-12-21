@@ -79,7 +79,7 @@
 
 ```powershell
 . ./tools/p0-env.ps1
-cargo run --manifest-path crates/cad-solidcraft/Cargo.toml --release --locked --offline -p solidarcad-desktop --features manual-audit
+cargo run --manifest-path crates/cad-solidcraft/Cargo.toml --release --locked --offline -p kinetra-desktop --features manual-audit
 ```
 
 F6 загружает начальное состояние текущего примера, F7 открывает предыдущий, F8 — следующий. Результаты записываются в `tmp/native-qa/session-*/observations.txt`. Системный масштаб меняется через «Параметры → Система → Дисплей». После смены сверьте оба показателя в заголовке. Для штатной поставки используйте `tools/release.ps1`, затем `tools/verify-sketcher.ps1`.

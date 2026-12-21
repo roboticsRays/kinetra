@@ -66,7 +66,7 @@ if release:
     assert sample.name in (release / "3D.cmd").read_text(encoding="utf-8")
     with tempfile.TemporaryDirectory() as temp:
         target = Path(temp) / "Manipulator"
-        subprocess.run([release / "SolidarCAD.exe", "--export-components", sample, target],
+        subprocess.run([release / "Kinetra.exe", "--export-components", sample, target],
                        check=True, timeout=180)
         with (target / "components.csv").open(encoding="utf-8-sig") as f:
             components = list(csv.reader(f, delimiter=";"))[1:]

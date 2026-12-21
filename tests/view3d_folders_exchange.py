@@ -48,7 +48,7 @@ def verify(package, directory):
             assert folder.get("parent") == (row["parent"] - 5 if row["parent"] else None)
             assert sorted(stages.index(e) + 1 for e in folder["entries"]) == row["features"]
         dest = directory / ("step" + suffix)
-        subprocess.run([package / "SolidarCAD.exe", "--export-components", path, dest], check=True)
+        subprocess.run([package / "Kinetra.exe", "--export-components", path, dest], check=True)
         volumes = []
         for f in dest.glob("*.step"):
             shape = cq.importers.importStep(str(f)).val()

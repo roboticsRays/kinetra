@@ -29,5 +29,5 @@ codegen-units = 64
 [profile.dev]
 debug = 0
 
-[profile.dev.package.solidarcad-desktop]
+[profile.dev.package.kinetra-desktop]
 opt-level = 2

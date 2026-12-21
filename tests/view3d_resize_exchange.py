@@ -55,7 +55,7 @@ def verify(work, package, path, array):
     ref = solidcraft(work, script, tag + '-reference')
     assert len(ref) == n
     dest = work / tag
-    subprocess.run([str(package/'SolidarCAD.exe'), '--export-components', str(path), str(dest)],
+    subprocess.run([str(package/'Kinetra.exe'), '--export-components', str(path), str(dest)],
                    check=True, stdout=subprocess.DEVNULL)
     assert path.read_bytes() == contents
     paths = sorted(dest.glob('*.step'))
@@ -104,7 +104,7 @@ def verify_chain(package, folder, work):
     solidcraft(work, script, 'chain-reference')
     bodies = json.loads((work/'chain-reference.json').read_text('utf-8-sig'))['bodies']
     dest = work / 'chain'
-    subprocess.run([str(package/'SolidarCAD.exe'), '--export-components', str(path), str(dest)],
+    subprocess.run([str(package/'Kinetra.exe'), '--export-components', str(path), str(dest)],
                    check=True, stdout=subprocess.DEVNULL)
     assert path.read_bytes() == content
     paths = sorted(dest.glob('*.step'))

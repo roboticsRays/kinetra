@@ -199,7 +199,7 @@ impl Editor {
             "$orbit" | "$filters" | "$search" | "$clear" | "$discard" | "$history" | "$right" => {
                 sketch
             }
-            "$params" | "$navigator" | "$fit" | "$save" | "$normal" | "$left" | "$about"
+            "$params" | "$navigator" | "$fit" | "$save" | "$normal" | "$left" | "$about" | "$updates"
             | "$grid" | "$home" | "$drawing" | "$code" | "$model" => true,
             k if k.starts_with("$step") || k.starts_with("$zoom") => sketch,
             k if k.starts_with('>') => sketch,
@@ -253,6 +253,10 @@ impl Editor {
                 }
             }
             "$about" => self.shell.about = true,
+            "$updates" => {
+                self.shell.about = true;
+                self.shell.updates.check();
+            }
             "$left" => self.shell.hide_left ^= true,
             "$right" => self.shell.hide_right ^= true,
             "$home" => self.navigate(Home),

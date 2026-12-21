@@ -100,7 +100,7 @@ def verify(package):
     print("Rays: native section result", section["point"], "cap", bool(section.get("section_cap")))
     with tempfile.TemporaryDirectory() as d:
         dest=Path(d)/"parts"
-        subprocess.run([str(package/"SolidarCAD.exe"),"--export-components",str(source),str(dest)],
+        subprocess.run([str(package/"Kinetra.exe"),"--export-components",str(source),str(dest)],
                        check=True,stdout=subprocess.DEVNULL)
         shapes=[cq.importers.importStep(str(p)).val() for p in sorted(dest.glob("*.step"))]
         assert len(shapes)==3 and all(s.isValid() for s in shapes)

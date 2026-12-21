@@ -27,7 +27,7 @@ full = math.pi * (outer - 19*5**2 - 8*7**2)
 
 
 def export(source, folder):
-    subprocess.run([release / "SolidarCAD.exe", "--export-components", source, folder],
+    subprocess.run([release / "Kinetra.exe", "--export-components", source, folder],
                    check=True, timeout=120)
     step, = folder.glob("part-*.step")
     shape = cq.importers.importStep(str(step)).val()

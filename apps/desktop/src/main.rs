@@ -382,7 +382,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     };
     eframe::run_native(
-        "Кинетра 0.8.0 Preview 5 — Параметрическое моделирование",
+        concat!("Кинетра ", env!("CARGO_PKG_VERSION"), " — Параметрическое моделирование"),
         options,
         Box::new(move |cc| {
             editor::theme(&cc.egui_ctx);

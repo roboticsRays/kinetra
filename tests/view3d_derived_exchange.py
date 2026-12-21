@@ -52,7 +52,7 @@ def verify(work, package, case, edited):
     outputs = [i for i, part in enumerate(model['profiles']) if part['base']['key'] == key]
     assert len(outputs) == (2 if case in ('tabs', 'fingers', 'beads') else 1), outputs
     dest = work / ('out-' + case)
-    subprocess.run([str(package/'SolidarCAD.exe'), '--export-components', str(file), str(dest)],
+    subprocess.run([str(package/'Kinetra.exe'), '--export-components', str(file), str(dest)],
                    check=True, stdout=subprocess.DEVNULL)
     assert file.read_bytes() == content
     paths = sorted(dest.glob('*.step'))

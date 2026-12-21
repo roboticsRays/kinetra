@@ -55,7 +55,7 @@ def verify(package, directory):
             p['resume_at'] = next((k for body, k in order[pos:] if body == p['model_id']), None)
         source.write_text(json.dumps(doc), encoding='utf8')
         dest = directory/f'pair-{pos}'
-        subprocess.run([str(package/'SolidarCAD.exe'), '--export-components', str(source), str(dest)],
+        subprocess.run([str(package/'Kinetra.exe'), '--export-components', str(source), str(dest)],
                        check=True, stdout=subprocess.DEVNULL)
         paths = sorted(dest.glob('*.step'))
         assert len(paths) == 2
@@ -87,7 +87,7 @@ def verify(package, directory):
         doc['views']['sequence'] = bad
         source.write_text(json.dumps(doc), encoding='utf8')
         dest = directory/name
-        res = subprocess.run([str(package/'SolidarCAD.exe'), '--export-components', str(source), str(dest)],
+        res = subprocess.run([str(package/'Kinetra.exe'), '--export-components', str(source), str(dest)],
                              capture_output=True)
         assert res.returncode and not list(dest.glob('*.step')), name
         print(name, 'rejected')

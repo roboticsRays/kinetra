@@ -16,7 +16,7 @@ def verify(package, directory):
         dest=directory/str(n)
         source=directory/'sample.sldrcad'
         source.write_text(json.dumps(doc), encoding='utf8')
-        trial=subprocess.run([str(package/'SolidarCAD.exe'), '--export-components', str(source), str(dest)],
+        trial=subprocess.run([str(package/'Kinetra.exe'), '--export-components', str(source), str(dest)],
                              capture_output=True)
         if not n:
             assert trial.returncode != 0 and not list(dest.glob('*.step'))

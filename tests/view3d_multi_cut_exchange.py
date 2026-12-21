@@ -18,7 +18,7 @@ assert (release / "MultiCut.cmd").read_bytes() == (root / "packaging" / "MultiCu
 
 
 def verify(source, folder, openings):
-    subprocess.run([release / "SolidarCAD.exe", "--export-components", source, folder],
+    subprocess.run([release / "Kinetra.exe", "--export-components", source, folder],
                    check=True, timeout=120)
     steps = list(folder.glob("part-*.step"))
     assert len(steps) == 3, steps

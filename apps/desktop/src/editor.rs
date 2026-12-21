@@ -6,6 +6,7 @@ mod home;
 mod model3;
 mod viewport;
 mod workspace;
+mod updates;
 mod settings;
 pub(super) use workspace::theme;
 use workspace::*;

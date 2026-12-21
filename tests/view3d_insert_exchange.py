@@ -52,7 +52,7 @@ def verify(package, directory, source):
             assert folder["name"] == group["name"]
             assert [i for i in order if ids[i] in folder["entries"]] == group["features"]
         dest = directory / f"step-{pos}"
-        subprocess.run([package / "SolidarCAD.exe", "--export-components", path, dest], check=True)
+        subprocess.run([package / "Kinetra.exe", "--export-components", path, dest], check=True)
         measured = []
         for f in dest.glob("*.step"):
             shape = cq.importers.importStep(str(f)).val()

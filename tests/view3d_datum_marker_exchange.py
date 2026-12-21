@@ -15,7 +15,7 @@ def verify(package, directory):
         source = directory / "input.sldrcad"
         source.write_text(json.dumps(doc), encoding="utf8")
         dest = directory / tag
-        proc = subprocess.run([package / "SolidarCAD.exe", "--export-components", source, dest],
+        proc = subprocess.run([package / "Kinetra.exe", "--export-components", source, dest],
                               capture_output=True)
         paths = list(dest.glob("*.step"))
         if error is not None:

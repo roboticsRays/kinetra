@@ -29,7 +29,7 @@ def verify(package, directory):
         source = directory / "model.sldrcad"
         source.write_text(json.dumps(doc), encoding="utf8")
         dest = directory / str(test)
-        trial = subprocess.run([package / "SolidarCAD.exe", "--export-components", source, dest],
+        trial = subprocess.run([package / "Kinetra.exe", "--export-components", source, dest],
                                capture_output=True)
         files = list(dest.glob("*.step"))
         if isinstance(test, str):

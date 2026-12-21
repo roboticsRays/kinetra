@@ -15,7 +15,7 @@ assert (release / "MultiJoin.cmd").read_bytes() == (root / "packaging" / "MultiJ
 
 
 def solids(source, folder, expected):
-    subprocess.run([release / "SolidarCAD.exe", "--export-components", source, folder],
+    subprocess.run([release / "Kinetra.exe", "--export-components", source, folder],
                    check=True, timeout=120)
     parts = []
     for path in folder.glob("part-*.step"):

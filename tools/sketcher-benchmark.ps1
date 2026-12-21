@@ -4,10 +4,10 @@ Push-Location (Split-Path $PSScriptRoot)
 try {
     . ./tools/p0-env.ps1
     $manifest = "crates/cad-solidcraft/Cargo.toml"
-    $records = cargo test --manifest-path $manifest --release --locked --offline -p solidarcad-desktop --bin solidarcad-desktop --no-run --message-format=json
+    $records = cargo test --manifest-path $manifest --release --locked --offline -p kinetra-desktop --bin kinetra-desktop --no-run --message-format=json
     if ($LASTEXITCODE) {throw 'Build failed'}
     $artifact = $records | ConvertFrom-Json | Where-Object {
-        $_.reason -eq 'compiler-artifact' -and $_.target.name -eq 'solidarcad-desktop' -and $_.profile.test -and $_.executable
+        $_.reason -eq 'compiler-artifact' -and $_.target.name -eq 'kinetra-desktop' -and $_.profile.test -and $_.executable
     } | Select-Object -Last 1
     if (!$artifact) {throw 'No test executable'}
     $name = [IO.Path]::GetFileNameWithoutExtension($artifact.executable)

@@ -23,7 +23,7 @@ assert (mate["value"], rotation["angle"]) == (3.5, 24)
 
 
 def export(source, dest):
-    subprocess.run([release / "SolidarCAD.exe", "--export-components", source, dest],
+    subprocess.run([release / "Kinetra.exe", "--export-components", source, dest],
                    check=True, timeout=120)
     parts = [cq.importers.importStep(str(dest / f"part-{i:03}.step")).val() for i in [1, 2]]
     assert all(p.isValid() and len(p.Solids()) == 1 for p in parts)

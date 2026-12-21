@@ -61,7 +61,7 @@ def verify(package, directory, source):
         assert [events.index(e)+1 for e in build["order"][:build.get("at")] if e in events] == ids[:active]
         expected = solidcraft(directory, script, name)
         dest = directory / f"step-{name}"
-        subprocess.run([package / "SolidarCAD.exe", "--export-components", path, dest], check=True)
+        subprocess.run([package / "Kinetra.exe", "--export-components", path, dest], check=True)
         measured = []
         for f in dest.glob("*.step"):
             shape = cq.importers.importStep(str(f)).val()

@@ -243,7 +243,7 @@ impl Editor {
                     }
                 }
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-                    ui.small("Кинетра   •   0.8.0 Preview 5");
+                    ui.small(concat!("Кинетра   •   ", env!("CARGO_PKG_VERSION")));
                     ui.separator();
                     if nav_row(ui, "CircleHelp", "Справка", false, 36.).clicked() {
                         self.shell.about = true

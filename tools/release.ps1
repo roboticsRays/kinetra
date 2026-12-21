@@ -1,26 +1,29 @@
 # PowerShell 7. Build and verify a local Windows x64 distribution.
-param([ValidatePattern('^[a-z0-9-]+$')][string]$Variant)
+param([ValidatePattern('^[a-z0-9-]+$')][string]$Variant, [switch]$Installer)
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path $PSScriptRoot)
 try {
     . ./tools/p0-env.ps1
     $manifest = "crates/cad-solidcraft/Cargo.toml"
-    cargo build --manifest-path $manifest --release --locked --offline -p solidarcad-desktop
+    cargo build --manifest-path $manifest --release --locked --offline -p kinetra-desktop
     if ($LASTEXITCODE) {throw 'Build failed'}
     cargo test --manifest-path $manifest --release --locked --offline --workspace
     if ($LASTEXITCODE) {throw 'Release tests failed'}
     cargo test --workspace --offline --locked
     if ($LASTEXITCODE) {throw 'Workspace tests failed'}
-    $name = 'Kinetra-0.8.0-preview.5-win64-desktop'
-    if ($Variant) { $name = "Kinetra-0.8.0-preview.5-win64-$Variant" }
+    $version = (Get-Item crates/cad-solidcraft/target/release/kinetra-desktop.exe).VersionInfo.ProductVersion
+    if (!$version) {throw 'No version in the Windows executable'}
+    if (!$Variant) { $Variant = 'desktop' }
+    $name = "Kinetra-$version-win64-$Variant"
     $dest = "output/$name"
     if (Test-Path "$dest/Kinetra.exe") {
         $name += '-' + (Get-Date -Format yyyyMMdd-HHmmss)
         $dest = "output/$name"
     }
     New-Item -ItemType Directory -Path "$dest/licenses" -Force | Out-Null
-    & ./tmp/mingw64/bin/strip.exe --strip-all -o "$dest/Kinetra.exe" crates/cad-solidcraft/target/release/solidarcad-desktop.exe
+    & ./tmp/mingw64/bin/strip.exe --strip-all -o "$dest/Kinetra.exe" crates/cad-solidcraft/target/release/kinetra-desktop.exe
     if ($LASTEXITCODE) {throw 'Packaging failed'}
+    Copy-Item assets/ui/kinetra.ico $dest
     foreach ($sample in 'support','flange','studio','face-demo','pattern','assembly','mated','interference','fit','section','spec','sketcher','sketch-3d','sketch-sector','sketch-snaps','sketch-locked','sketch-parameters','sketch-history') {
         Copy-Item "examples/$sample.sldrcad" $dest
     }
@@ -170,4 +173,5 @@ try {
     } | Set-Content "$dest/SHA256SUMS.txt"
     Compress-Archive -LiteralPath $dest -DestinationPath "output/$name.zip" -CompressionLevel Optimal
     Get-FileHash "output/$name.zip","$dest/Kinetra.exe"
+    if ($Installer) { & ./tools/installer.ps1 -Build $dest }
 } finally {Pop-Location}
