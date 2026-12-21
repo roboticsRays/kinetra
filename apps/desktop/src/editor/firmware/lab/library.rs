@@ -192,17 +192,20 @@ fn card(ui: &mut Ui, entry: Entry, short: bool) -> Response {
 
 impl Lab {
     pub(super) fn designation(&self, id: usize) -> (String, String) {
+        Self::device_label(&self.scene, id)
+    }
+    pub(in crate::editor::firmware) fn device_label(scene: &Scene, id: usize) -> (String, String) {
         if id == 0 {
-            return ("A1".into(), self.scene.controller.title().into());
+            return ("A1".into(), scene.controller.title().into());
         }
-        let kind = self.scene.parts[id - 1].kind;
-        let n = self.scene.parts[..id]
+        let kind = scene.parts[id - 1].kind;
+        let n = scene.parts[..id]
             .iter()
             .filter(|p| {
                 p.kind == kind || p.kind.dc() && kind.dc() || p.kind.servo() && kind.servo()
             })
             .count();
-        let part = &self.scene.parts[id - 1];
+        let part = &scene.parts[id - 1];
         let (prefix, caption) = match kind {
             Component::Breadboard => ("BB", "Макетная плата".into()),
             Component::Resistor => ("R", properties::nominal(part)),

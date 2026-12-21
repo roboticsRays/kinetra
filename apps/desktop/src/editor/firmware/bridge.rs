@@ -71,12 +71,17 @@ fn candidate(dir: &Path, kind: &str) -> Option<PathBuf> {
                 .to_ascii_lowercase();
             let normal: String = stem.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
             let words = || stem.split(|c: char| !c.is_ascii_alphanumeric());
+            // A shield can include the controller and drivers, or have a
+            // different pinout. Always let the user choose its revision.
+            if kind == "cncshield" {
+                return false;
+            }
             normal == kind
                 || words().any(|w| w == kind)
                 || match kind {
                     "uno" | "nano" => normal.starts_with(&format!("arduino{kind}")),
                     "tt" => normal.starts_with("ttmotor"),
-                    "cncshield" | "nema17" | "mg996" | "sg90" | "ws2812b" | "l298n" | "a4988" => {
+                    "nema17" | "mg996" | "sg90" | "ws2812b" | "l298n" | "a4988" => {
                         normal.contains(kind)
                     }
                     "led" => normal.starts_with("led5mm") || normal.starts_with("5mmled"),
@@ -131,6 +136,17 @@ impl Dialog {
         let rows = devices(s)
             .map(|(_, k)| {
                 let file = dirs.iter().find_map(|dir| candidate(dir, k));
+                let file = file.filter(|path| {
+                    s.assembly.as_ref().is_none_or(|link| {
+                        let rack = &e.doc.views.modules;
+                        !rack.mounts.iter().any(|m| {
+                            m.circuit == link.id
+                                && m.kind == k
+                                && path.file_name().and_then(|f| f.to_str())
+                                    != Some(&rack.models[&m.model].file)
+                        })
+                    })
+                });
                 (
                     k.to_owned(),
                     folder::Form::model_picker(
@@ -149,62 +165,92 @@ impl Dialog {
             tab: e.code.active,
         }
     }
+    fn start_import(&mut self) {
+        let paths: Vec<_> = self
+            .rows
+            .iter()
+            .filter(|(_, r)| !r.path.trim().is_empty())
+            .map(|(k, r)| (k.clone(), PathBuf::from(r.path.trim().trim_matches('"'))))
+            .collect();
+        if !Path::new(self.target.path.trim().trim_matches('"')).is_file() {
+            self.error = "Выберите существующую сборку".into();
+        } else {
+            match std::thread::Builder::new()
+                .stack_size(32 * 1024 * 1024)
+                .spawn(move || {
+                    paths
+                        .into_iter()
+                        .map(|(k, path)| {
+                            Model::import(&path)
+                                .map(|model| (k, model))
+                                .map_err(|e| format!("{} · {e}", path.display()))
+                        })
+                        .collect()
+                }) {
+                Ok(job) => self.job = Some(job),
+                Err(e) => self.error = e.to_string(),
+            }
+        }
+    }
     fn show(&mut self, ctx: &Context) -> (bool, Option<Imports>) {
         let mut close = false;
         let mut result = None;
-        Modal::new(Id::new("link-assembly")).show(ctx,|ui|{
-            ui.set_width(620_f32.min(ctx.screen_rect().width()-60.).max(320.));
-            title(ui,"Привязать к сборке");
-            if let Some(job)=&self.job {
-                ui.horizontal(|ui|{ui.spinner();ui.label("Чтение STEP и построение поверхностей…");});
+        Modal::new(Id::new("link-assembly")).show(ctx, |ui| {
+            ui.set_width(620_f32.min(ctx.screen_rect().width() - 60.).max(320.));
+            title(ui, "Привязать к сборке");
+            if let Some(job) = &self.job {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Чтение STEP и построение поверхностей…");
+                });
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
-                if job.is_finished(){
-                    match self.job.take().unwrap().join(){
-                        Ok(Ok(map))=> result=Some(map),
-                        Ok(Err(err))=>self.error=err,
-                        Err(_)=>self.error="Не удалось обработать STEP".into(),
+                if job.is_finished() {
+                    match self.job.take().unwrap().join() {
+                        Ok(Ok(map)) => result = Some(map),
+                        Ok(Err(err)) => self.error = err,
+                        Err(_) => self.error = "Не удалось обработать STEP".into(),
                     }
                 }
-                if ui.button("Отмена").clicked(){close=true;result=None;}
+                if ui.button("Отмена").clicked() {
+                    close = true;
+                    result = None;
+                }
                 return;
             }
             ui.label("Файл сборки (.sldrcad)");
             self.target.choose(ui);
-            ui.colored_label(MUTED,&self.target.error);
+            ui.colored_label(MUTED, &self.target.error);
             ui.label("Один STEP на тип устройства. Пустая строка сохраняет уже импортированную модель. Новые устройства без файла останутся только на схеме.");
-            ScrollArea::vertical().id_salt("mapping").max_height(ctx.screen_rect().height()*0.43).show(ui,|ui|{
-                for (k,f) in &mut self.rows{
-                    ui.push_id(k,|ui|{
-                        ui.horizontal(|ui|{
-                            ui.add_sized([100.,22.],Label::new(RichText::new(k.to_uppercase()).strong()));
-                            ui.vertical(|ui|{
+            ScrollArea::vertical().id_salt("mapping").max_height(ctx.screen_rect().height() * 0.43).show(ui, |ui| {
+                for (k, f) in &mut self.rows {
+                    ui.push_id(k, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.add_sized([100., 22.], Label::new(RichText::new(k.to_uppercase()).strong()));
+                            ui.vertical(|ui| {
                                 f.choose(ui);
-                                if !f.error.is_empty(){ui.colored_label(Color32::RED,&f.error);}
+                                if k == "cncshield" {
+                                    ui.small("Проверьте ревизию. Для Uno нужна CNC Shield V3 без установленной Nano.");
+                                }
+                                if !f.error.is_empty() {
+                                    ui.colored_label(Color32::RED, &f.error);
+                                }
                             });
                         });
                     });
                 }
             });
-            ui.checkbox(&mut self.remove,"Убрать из сборки устройства, удалённые из этой схемы");
+            ui.checkbox(&mut self.remove, "Убрать из сборки устройства, удалённые из этой схемы");
             ui.small("Открытая сборка изменится в редакторе. Для внешнего файла будет создана резервная копия.");
-            if !self.error.is_empty(){ui.colored_label(Color32::from_rgb(180,45,38),&self.error);}
-            ui.horizontal(|ui|{
-                if ui.add(primary("Импортировать")).clicked(){
-                    let paths:Vec<_>=self.rows.iter().filter(|(_,r)|!r.path.trim().is_empty())
-                        .map(|(k,r)|(k.clone(),PathBuf::from(r.path.trim().trim_matches('"')))).collect();
-                    if !Path::new(self.target.path.trim().trim_matches('"')).is_file() {
-                        self.error="Выберите существующую сборку".into();
-                    } else {
-                        match std::thread::Builder::new().stack_size(32*1024*1024).spawn(move||{
-                            paths.into_iter().map(|(k,path)|Model::import(&path).map(|model|(k,model))
-                            .map_err(|e|format!("{} · {e}",path.display()))).collect()
-                        }){
-                            Ok(job)=>self.job=Some(job),
-                            Err(e)=>self.error=e.to_string()
-                        }
-                    }
+            if !self.error.is_empty() {
+                ui.colored_label(Color32::from_rgb(180, 45, 38), &self.error);
+            }
+            ui.horizontal(|ui| {
+                if ui.add(primary("Импортировать")).clicked() {
+                    self.start_import();
                 }
-                if ui.button("Отмена").clicked(){close=true;}
+                if ui.button("Отмена").clicked() {
+                    close = true;
+                }
             });
         });
         (close, result)
@@ -229,6 +275,16 @@ fn sync(
     }
     scene.check()?;
     let rack = &mut doc.views.modules;
+    for p in &mut scene.parts {
+        let k = key(p.kind);
+        if let Some((hash, _)) = imports.get(k)
+            && !rack.mounts.iter().any(|m| {
+                m.circuit == id && Some(m.device) == p.device && m.kind == k && &m.model == hash
+            })
+        {
+            p.shaft = modules::shaft(k, hash);
+        }
+    }
     let wanted: BTreeSet<_> = devices(scene).map(|(d, _)| d.unwrap()).collect();
     if remove {
         rack.mounts
@@ -242,12 +298,26 @@ fn sync(
         .filter_map(|p| p.world_box())
         .map(|b| b.1[0])
         .fold(0., f64::max);
+    // Reuse the already prepared geometry from the worker on re-import.
+    for (hash, model) in imports.values() {
+        rack.models.insert(hash.clone(), model.clone());
+    }
     for m in &rack.mounts {
-        next = next.max(m.xyz[0] + rack.models[&m.model].geometry()?.size[0] * 0.5);
+        let [w, h, d] = rack.models[&m.model].geometry()?.size;
+        let pose = m.pose();
+        for x in [-w / 2., w / 2.] {
+            for y in [-h / 2., h / 2.] {
+                for z in [0., d] {
+                    next = next.max(pose.point([x, y, z])[0]);
+                }
+            }
+        }
     }
     let mut count = 0;
     for (index, (device, kind)) in devices(scene).enumerate() {
         let device = device.unwrap();
+        let (reference, caption) = Lab::device_label(scene, index + usize::from(!scene.has_board));
+        let name = format!("{reference} · {caption}");
         let old = rack
             .mounts
             .iter_mut()
@@ -255,10 +325,6 @@ fn sync(
         if let Some((hash, model)) = imports.get(kind) {
             let g = model.geometry()?;
             warnings += g.warnings;
-            rack.models
-                .entry(hash.clone())
-                .or_insert_with(|| model.clone());
-            let name = format!("{} · {}", kind.to_uppercase(), index + 1);
             if let Some(m) = old {
                 m.model = hash.clone();
                 m.kind = kind.into();
@@ -277,8 +343,10 @@ fn sync(
                 });
                 next = x + g.size[0] * 0.5;
             }
-        } else if !old.is_some_and(|m| m.kind == kind) {
-            missing.push(kind);
+        } else if let Some(m) = old.filter(|m| m.kind == kind) {
+            m.name = name;
+        } else {
+            missing.push(reference);
             continue;
         }
         count += 1;

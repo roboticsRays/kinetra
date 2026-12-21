@@ -303,7 +303,7 @@ impl Scene {
         let mut mounted = false;
         for p in &self.parts {
             if p.device.is_some_and(|id| id == 0 || !devices.insert(id))
-                || p.shaft.is_some_and(|(body, axis)| body > 5000 || axis >= 3)
+                || p.shaft.is_some_and(|(body, axis)| !(1..=5000).contains(&body) || axis >= 3)
                 || (p.drive != 0 && (!p.kind.dc() || p.drive.unsigned_abs() > 2))
             {
                 return Err("Проверьте привязки устройств и приводов".into());
@@ -380,7 +380,7 @@ impl Scene {
             || self
                 .parts
                 .iter()
-                .any(|p| p.device.is_some() || p.drive != 0);
+                .any(|p| p.device.is_some() || p.drive != 0 || p.shaft.is_some());
         let version = if linked {
             "solidarcad.lab/3"
         } else {

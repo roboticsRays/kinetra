@@ -189,6 +189,13 @@ impl Robot {
         let ds = (left + right) * 0.0005;
         // Bound travel of a corner even for very fast gearboxes and tight spins.
         let distance = ds.abs() + da.abs() * chassis.length.hypot(chassis.width) * 0.5;
+        // Extreme, unphysical nominal RPM / voltage combinations could otherwise
+        // require millions of collision checks per tick. Stop at this pose.
+        if !distance.is_finite() || distance > 1024. {
+            self.blocked = true;
+            self.velocity = [0.; 2];
+            return;
+        }
         let steps = distance.ceil().max(1.) as usize;
         let (ds, da) = (ds / steps as f32, da / steps as f32);
         self.blocked = false;

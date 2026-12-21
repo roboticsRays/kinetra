@@ -1903,6 +1903,11 @@ impl Editor {
         let (r, res) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         self.nav.scene_frame = Some((r, ui.ctx().pixels_per_point()));
         let painter = ui.painter_at(r);
+        if !self.doc.views.modules.ready(ui.ctx()) {
+            painter.text(r.center(), Align2::CENTER_CENTER, "Подготовка моделей STEP…", FontId::proportional(16.), INK);
+            self.texture = None;
+            return;
+        }
         if !playing && self.model_tool.as_ref().is_some_and(|p| p.key() == "pipe") {
             self.navigate_scene(ui, &res, r);
             if self.nav.grid {
@@ -1955,7 +1960,7 @@ impl Editor {
             self.draw_triad(&painter, r);
             return;
         }
-        if !self.doc.parts.is_empty() && self.doc.selected.is_none() {
+        if !self.doc.parts.is_empty() && self.doc.selected.is_none() && self.doc.views.modules.empty() {
             self.model_context(&res);
             painter.text(
                 r.center(),
@@ -1967,6 +1972,7 @@ impl Editor {
             return;
         }
         if self.doc.parts.is_empty()
+            && self.doc.views.modules.empty()
             && self.doc.sketches.is_empty()
             && self.doc.views.active_datums() == 0
             && self.doc.views.build.at.is_some()
@@ -2083,7 +2089,7 @@ impl Editor {
             };
             if !devices.is_empty() {
                 finishes.resize_with(parts.len(), Default::default);
-                for (mesh, finish) in &devices {
+                for (mesh, finish, _) in &devices {
                     parts.push((mesh, false));
                     finishes.push(finish.clone());
                 }

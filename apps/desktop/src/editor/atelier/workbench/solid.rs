@@ -250,6 +250,9 @@ impl Editor {
                 .resizable(false)
                 .frame(frame())
                 .show(ctx, |ui| {
+                    if !self.doc.views.modules.empty() {
+                        Frame::new().inner_margin(8).show(ui, |ui| self.module_controls(ui));
+                    }
                     if self.history_ready() {
                         Frame::new().inner_margin(13).show(ui, |ui| {
                             crate::editor::workspace::title(ui, "Дерево модели");

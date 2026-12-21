@@ -14,6 +14,13 @@ pub(super) use lab::{DRIVER, STRIP, nominal};
 use solidarcad_firmware::Scene;
 
 impl Editor {
+    pub(crate) fn open_simulation(&mut self, path: Option<&str>) {
+        self.open_arduino(path);
+        self.code.view = LayoutMode::Simulation;
+        self.code.show_files = false;
+        self.code.request_model = true;
+    }
+
     pub(crate) fn open_arduino(&mut self, path: Option<&str>) {
         if let Some(path) = path {
             if path.ends_with(".ino") {
@@ -385,6 +392,7 @@ impl Program {
             }
             self.log.clear();
             self.monitor = false;
+            self.request_model = self.view == LayoutMode::Simulation;
         }
         self.active = i;
         self.reveal_tab = true;
@@ -651,7 +659,7 @@ impl Program {
                     }
                     if (!self.show_library || self.show_files)
                         && self.files[self.active].lab.is_some()
-                        && self.view != LayoutMode::Code
+                        && matches!(self.view, LayoutMode::Circuit | LayoutMode::Split)
                         && ui.button("Компоненты").clicked()
                     {
                         self.show_files = false;

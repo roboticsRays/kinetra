@@ -401,7 +401,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 editor.open_project(path);
                 editor.open_first_sketch();
             }
-            if args.first().is_some_and(|s| s=="--arduino") {
+            if args.first().is_some_and(|s| s=="--simulation") {
+                editor.open_simulation(args.get(1).map(String::as_str));
+            } else if args.first().is_some_and(|s| s=="--arduino") {
                 editor.open_arduino(args.get(1).map(String::as_str));
             } else if let [path] = args.as_slice() && path.ends_with(".ino") {
                 editor.open_arduino(Some(path));

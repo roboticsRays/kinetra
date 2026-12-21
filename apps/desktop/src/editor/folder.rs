@@ -490,13 +490,17 @@ impl Form {
         let mut next = None;
         ui.horizontal(|ui| {
             if ui
-                .add(TextEdit::singleline(&mut self.path).desired_width(364.))
+                .add(TextEdit::singleline(&mut self.path).desired_width((ui.available_width()-88.).clamp(72.,364.)))
                 .changed()
             {
                 self.browse = false;
             }
             if ui.button("Обзор…").clicked() {
-                let p = PathBuf::from(self.path.trim());
+                let p = if self.path.trim().is_empty() {
+                    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+                } else {
+                    std::path::absolute(self.path.trim()).unwrap_or_else(|_| PathBuf::from(self.path.trim()))
+                };
                 next = Some(if p.is_file() {
                     p.parent().unwrap().to_owned()
                 } else {

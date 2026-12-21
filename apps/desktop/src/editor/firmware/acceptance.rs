@@ -344,6 +344,39 @@ fn arduino_tt_motor_in_workspace() {
 }
 
 #[test]
+fn arduino_robot_circuit_and_track() {
+    let size = [1440, 900];
+    let mut w = Workbench::new(1, 100, size);
+    w.editor = Editor::new(crate::Studio::new(
+        crate::build(crate::Plate::SAMPLE).unwrap(),
+    ));
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/DriveBot/DriveBot.ino");
+    w.editor.open_arduino(Some(file.to_str().unwrap()));
+    if std::env::var_os("UNO_CAPTURE").is_some() {
+        w.capture = Some(Atlas::default());
+    }
+    for _ in 0..4 {
+        w.frame(vec![]);
+    }
+    expect(&mut w, "Привязать к сборке");
+    tap(&mut w, "Симуляция");
+    expect(&mut w, "Колёса");
+    tap(&mut w, "Запустить");
+    expect(&mut w, "Пауза");
+    capture(&mut w, "drivebot", 100, size);
+    tap(&mut w, "Гусеницы");
+    expect(&mut w, "Скольжение");
+    tap(&mut w, "+100 мс");
+    expect(&mut w, "Продолжить");
+    tap(&mut w, "Стоп");
+    tap(&mut w, "Схема");
+    tap(&mut w, "Привязать к сборке");
+    expect(&mut w, "Импортировать");
+    capture(&mut w, "drivebot-link", 100, size);
+    tap(&mut w, "Отмена");
+}
+
+#[test]
 fn arduino_examples_gallery() {
     let size = [1440, 900];
     let mut w = Workbench::new(1, 100, size);
