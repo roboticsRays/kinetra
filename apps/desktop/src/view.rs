@@ -261,37 +261,104 @@ struct RowSpans {
     edges: Option<[[f64; 4]; 3]>,
 }
 impl RowSpans {
-    fn new([a,b,c]: [[f32;3];3], w: usize) -> Self {
+    fn new([a, b, c]: [[f32; 3]; 3], w: usize) -> Self {
         let first = a[0].min(b[0]).min(c[0]) as usize;
         let end = (a[0].max(b[0]).max(c[0]).ceil() as usize).min(w);
-        let mut spans = Self {first, end, edges: None};
-        if end.saturating_sub(first) <= 16 { return spans; }
-        let [dx,dy] = [b[0]-a[0], b[1]-a[1]];
-        let [ex,ey] = [c[0]-a[0], c[1]-a[1]];
-        let det = (dx*ey-dy*ex).abs();
+        let mut spans = Self {
+            first,
+            end,
+            edges: None,
+        };
+        if end.saturating_sub(first) <= 16 {
+            return spans;
+        }
+        let [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+        let [ex, ey] = [c[0] - a[0], c[1] - a[1]];
+        let det = (dx * ey - dy * ex).abs();
         // Expand enough to cover the renderer's edge tolerance and floating
         // point cancellation. Fall back to the full row for degenerate cases.
-        let error = 0.00002 + 16.*f32::EPSILON * (dx.abs()+ex.abs())*(dy.abs()+ey.abs())/det;
-        if !(error < 0.01) { return spans; }
-        let mut pts = [a,b,c].map(|p| [p[0] as f64,p[1] as f64]);
-        for i in 0..2 {
-            let sum=pts[0][i]+pts[1][i]+pts[2][i];
-            for v in &mut pts {v[i]+=(3.*v[i]-sum)*error as f64;}
+        let error =
+            0.00002 + 16. * f32::EPSILON * (dx.abs() + ex.abs()) * (dy.abs() + ey.abs()) / det;
+        if !(error < 0.01) {
+            return spans;
         }
-        pts.sort_by(|p,q|p[1].total_cmp(&q[1]));
-        let edge=|p:[f64;2],q:[f64;2]| [p[0],p[1],q[1],(q[0]-p[0])/(q[1]-p[1])];
-        spans.edges=Some([edge(pts[0],pts[2]),edge(pts[0],pts[1]),edge(pts[1],pts[2])]);
+        let mut pts = [a, b, c].map(|p| [p[0] as f64, p[1] as f64]);
+        for i in 0..2 {
+            let sum = pts[0][i] + pts[1][i] + pts[2][i];
+            for v in &mut pts {
+                v[i] += (3. * v[i] - sum) * error as f64;
+            }
+        }
+        pts.sort_by(|p, q| p[1].total_cmp(&q[1]));
+        let edge = |p: [f64; 2], q: [f64; 2]| [p[0], p[1], q[1], (q[0] - p[0]) / (q[1] - p[1])];
+        spans.edges = Some([
+            edge(pts[0], pts[2]),
+            edge(pts[0], pts[1]),
+            edge(pts[1], pts[2]),
+        ]);
         spans
     }
     #[inline]
-    fn row(&self, y:usize)->std::ops::Range<usize> {
-        let Some([full,top,bottom])=&self.edges else {return self.first..self.end};
-        let y=y as f64+0.5;
-        let short=if y<top[2] {top} else {bottom};
-        if y<=full[1] || y>=full[2] || short[2]<=short[1] {return self.first..self.end;}
-        let x=|e:&[f64;4]| e[0]+(y-e[1])*e[3];
-        let (p,q)=(x(full),x(short));
-        self.first.max((p.min(q)-1.) as usize)..self.end.min((p.max(q)+1.5) as usize)
+    fn row(&self, y: usize) -> std::ops::Range<usize> {
+        let Some([full, top, bottom]) = &self.edges else {
+            return self.first..self.end;
+        };
+        let y = y as f64 + 0.5;
+        let short = if y < top[2] { top } else { bottom };
+        if y <= full[1] || y >= full[2] || short[2] <= short[1] {
+            return self.first..self.end;
+        }
+        let x = |e: &[f64; 4]| e[0] + (y - e[1]) * e[3];
+        let (p, q) = (x(full), x(short));
+        self.first.max((p.min(q) - 1.) as usize)..self.end.min((p.max(q) + 1.5) as usize)
+    }
+}
+
+#[test]
+fn scanline_clipping_preserves_covered_pixels() {
+    // Include pixel-centred horizontal edges, reversed winding, offscreen
+    // vertices, and nearly degenerate fans at different zoom factors.
+    let mut random = 17u32;
+    let mut number = || {
+        random = random.wrapping_mul(1664525).wrapping_add(1013904223);
+        (random >> 16) as f32 / 256. - 80.
+    };
+    for i in 0..512 {
+        let [a, mut b, mut c] = std::array::from_fn(|_| [number(), number(), 0.]);
+        match i % 4 {
+            0 => {
+                b[1] = 18.5;
+                c[1] = 18.5;
+            }
+            1 => {
+                c[0] = b[0] + 0.03;
+                c[1] = b[1] - 0.04;
+            }
+            2 => {
+                c[0] *= 90.;
+                c[1] *= 90.;
+            }
+            _ => {}
+        }
+        let spans = RowSpans::new([a, b, c], 100);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let (ex, ey) = (c[0] - a[0], c[1] - a[1]);
+        let det = dx * ey - dy * ex;
+        if det.abs() < 1e-5 {
+            continue;
+        }
+        for y in 0..80 {
+            let row = spans.row(y);
+            for x in spans.first..spans.end {
+                let u = x as f32 + 0.5 - a[0];
+                let v = y as f32 + 0.5 - a[1];
+                let s = (u * ey - v * ex) / det;
+                let t = (dx * v - dy * u) / det;
+                if s >= -0.00001 && t >= -0.00001 && s + t <= 1.00001 {
+                    assert!(row.contains(&x), "missed {x},{y} at {i}");
+                }
+            }
+        }
     }
 }
 

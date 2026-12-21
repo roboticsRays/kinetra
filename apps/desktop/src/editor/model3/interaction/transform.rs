@@ -213,6 +213,54 @@ impl Panel {
         }
         captured
     }
+    // Temporary display samples only. Apply always uses the exact operation.
+    pub(super) fn moving_mesh(&self, e: &Editor) -> Option<Mesh> {
+        let Target::Append(index) = self.target else {
+            return None;
+        };
+        let part = e.doc.parts.get(index)?;
+        let args = &self.op.args;
+        if args.get("matrix").is_some()
+            || args.get("about").is_some()
+            || args["angle"].as_f64().unwrap_or_default() != 0.
+        {
+            return None;
+        }
+        let origin = point(&args["origin"]).unwrap_or_default();
+        let (shift, scale) = if self.key() == "move" {
+            (point(&args["translate"])?, [1.; 3])
+        } else {
+            let factors = args["factor"]
+                .as_f64()
+                .map(|f| [f; 3])
+                .or_else(|| point(&args["factors"]))?;
+            if !factors.iter().all(|f| *f > 0. && f.is_finite()) {
+                return None;
+            }
+            ([0.; 3], factors)
+        };
+        let pose = part.spec.component.pose;
+        let mut mesh = part.local().clone();
+        for v in mesh
+            .positions
+            .iter_mut()
+            .chain(mesh.edges.iter_mut().flatten())
+        {
+            let p = [v.x, v.y, v.z];
+            *v = pose
+                .point(std::array::from_fn(|i| {
+                    origin[i] + (p[i] - origin[i]) * scale[i] + shift[i]
+                }))
+                .into();
+        }
+        for n in &mut mesh.normals {
+            let normal = [n.x / scale[0], n.y / scale[1], n.z / scale[2]];
+            let len = normal.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-18);
+            *n = pose.dir(normal.map(|x| x / len)).into();
+        }
+        Some(mesh)
+    }
+
     pub(super) fn is_dragging(&self) -> bool {
         self.live.transform.drag.is_some() || self.live.placement.drag.is_some()
     }

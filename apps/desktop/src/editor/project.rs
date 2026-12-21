@@ -202,6 +202,9 @@ impl Document {
                     .iter()
                     .flat_map(|v| v.profiles.iter().chain(&v.sketches)),
             );
+        if !self.views.modules.empty() || self.versions.iter().any(|v| !v.views.modules.empty()) {
+            return "solidarcad.sketch/45";
+        }
         if profiles.clone().any(Profile::has_revolution) {
             return "solidarcad.sketch/44";
         }

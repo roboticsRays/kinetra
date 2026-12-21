@@ -46,6 +46,9 @@ kinetra
 | Изменить маршрут провода | [Схема](../examples/ArduinoDrawing/Wires.sldrcad) и [два листа PDF](../output/pdf/ESKD-Arduino-wires.pdf) | [Редактор схем](../docs/eskd-editor.md) |
 | Оформить чертёж | [Модель фланца](../examples/flange.sldrcad) и [лист PDF](../output/pdf/ESKD-flange.pdf) | [Редактор ЕСКД](../docs/eskd-editor.md) |
 | Собрать и запустить схему | [Сервопривод SG90](../examples/SerialSG90) | [Симулятор Arduino](../docs/arduino-uno.md) |
+| Проверить движение робота на полигоне | [DriveBot с двумя моторами](../examples/DriveBot) | [Схема, сборка и полигон](../docs/robot-simulation.md) |
+
+Чтобы запустить DriveBot, откройте **Программирование → Примеры → Моторы → Робот на двух моторах**. Для движения на полигоне достаточно встроенного примера. Для отображения компонентов в 3D можно привязать собственные модели STEP.
 
 ## Сборка из исходников
 

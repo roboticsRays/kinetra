@@ -15,6 +15,8 @@ pub(super) struct Edit {
     preview: bool,
     folded: [bool; 3],
     drag: f64,
+    dragging: bool,
+    delay: PreviewDelay,
     trial: Option<Box<Document>>,
     dirty: bool,
     error: String,
@@ -46,6 +48,8 @@ impl Edit {
             preview: true,
             folded: [false; 3],
             drag: 0.,
+            dragging: false,
+            delay: PreviewDelay::default(),
             trial: None,
             dirty: true,
             error: String::new(),
@@ -96,10 +100,13 @@ impl Edit {
             .filter(|v| v.is_finite() && v.abs() < 1e6)
     }
     fn set(&mut self, v: f64) {
-        self.input = format!("{v:.2}").replace('.', ",");
-        self.dirty = true;
+        let text = format!("{v:.2}").replace('.', ",");
+        if text != self.input {
+            self.input = text;
+            self.dirty = true;
+        }
     }
-    fn update(&mut self, e: &mut Editor) {
+    fn update(&mut self, e: &mut Editor, ctx: &Context) {
         let hit = e.current_hit().map(|h| (h.body, h.id, h.point));
         if hit != self.hit {
             self.hit = hit;
@@ -129,6 +136,13 @@ impl Edit {
             }
         }
         if !self.dirty {
+            return;
+        }
+        if self.delay.defer(ctx, self.dragging) {
+            if self.trial.take().is_some() {
+                e.texture = None;
+            }
+            self.error.clear();
             return;
         }
         self.trial = None;
@@ -232,7 +246,7 @@ impl Editor {
             self.texture = None;
             return;
         }
-        d.update(self);
+        d.update(self, ui.ctx());
         let a = ui.available_rect_before_wrap();
         let x = a.left() + 17.;
         let w = a.width() - 34.;
@@ -331,7 +345,7 @@ impl Editor {
                 form.ui.set_min_height(form.y-form.ui.min_rect().top()+10.);
             });
         });
-        d.update(self);
+        d.update(self, ui.ctx());
         let apply = d.trial.is_some();
         let mut commit = false;
         for (i, t) in ["Применить", "Отмена"].into_iter().enumerate() {
@@ -953,8 +967,39 @@ impl Editor {
             delta.normalized()
         };
         let v = d.number().unwrap_or_default();
-        if !shell && d.preview && d.trial.is_some() {
+        if !shell && d.preview && (d.trial.is_some() || d.delay.pending()) {
             start += delta * (v as f32 / 10.);
+        }
+        if d.preview && d.delay.pending() {
+            // Trace the selected boundary without rebuilding the entire solid.
+            let mesh = &self.doc.parts[h.body].mesh;
+            let shift = if shell {
+                Vec2::ZERO
+            } else {
+                delta * (v as f32 / 10.)
+            };
+            for (edge, faces) in mesh.edges.iter().zip(&mesh.edge_faces) {
+                if !faces.contains(&h.id) || edge.len() < 2 {
+                    continue;
+                }
+                let line = edge
+                    .iter()
+                    .map(|q| xy([q.x, q.y, q.z]) + shift)
+                    .collect::<Vec<_>>();
+                if !shell {
+                    let a = line[0];
+                    p.line_segment([a - shift, a], Stroke::new(1.3, BLUE));
+                }
+                p.add(Shape::line(line, Stroke::new(2., BLUE)));
+            }
+            if shell && v > 0. {
+                let end = start + vec2(0., v as f32 * scale);
+                p.line_segment([start, end], Stroke::new(2., BLUE));
+                p.line_segment(
+                    [end - vec2(6., 0.), end + vec2(6., 0.)],
+                    Stroke::new(2., BLUE),
+                );
+            }
         }
         let dir = if !shell && v < 0. { -dir } else { dir };
         let tip = start + dir * if shell { 76. } else { 101. };
@@ -996,6 +1041,7 @@ impl Editor {
                 Sense::drag(),
             )
             .on_hover_cursor(CursorIcon::Grab);
+        d.dragging = drag.dragged();
         if drag.drag_started() {
             d.drag = v;
         }
@@ -1019,7 +1065,10 @@ impl Editor {
                 1.
             };
             d.set(((d.drag * unit).round() / unit).max(if shell { 0. } else { -1e5 }));
-            ui.ctx().request_repaint();
+            if d.number() != Some(v) {
+                self.nav.motion_until = ui.input(|s|s.time) + 0.12;
+                ui.ctx().request_repaint();
+            }
         }
         let x = (tip.x + if shell { 164. } else { 50. })
             .min(r.right() - 151.)

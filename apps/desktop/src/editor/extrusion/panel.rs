@@ -371,7 +371,9 @@ impl Command {
         if section(ui, "Результат", &mut self.folded[2]) {
             let before = self.input.mode;
             let mut choice = (!self.input.automatic).then_some(before);
-            let auto_label = if !self.input.automatic || self.input.selected.is_empty() {
+            let auto_label = if self.delay.pending() && self.input.automatic {
+                "Авто · Предпросмотр"
+            } else if !self.input.automatic || self.input.selected.is_empty() {
                 "Автоматически"
             } else {
                 match before {
@@ -460,7 +462,7 @@ impl Editor {
         };
         // The scene can change the signed depth after the last panel pass.
         // Resolve it before drawing the operation and target labels.
-        cmd.refresh(&self.doc);
+        cmd.refresh_interactive(&self.doc,ui.ctx());
         cmd.ensure_axes(&self.doc);
         let (icon, title) = if cmd.is_revolve() {
             ("Revol", "Вращение")
@@ -493,8 +495,8 @@ impl Editor {
             return;
         }
         if cmd.previous.as_ref() != Some(&cmd.input) {
-            cmd.refresh(&self.doc);
-            ui.ctx().request_repaint();
+            cmd.refresh_interactive(&self.doc,ui.ctx());
+            if !cmd.delay.pending() { ui.ctx().request_repaint(); }
         }
         let enabled = cmd.preview.is_some() && cmd.previous.as_ref() == Some(&cmd.input);
         form.finish(ui, enabled, &cmd.error);
@@ -502,7 +504,7 @@ impl Editor {
             self.message.clear();
             return;
         }
-        if form.apply
+        if enabled && form.apply
             && let Some(next) = cmd.preview.take()
         {
             let i = next.selected.unwrap();

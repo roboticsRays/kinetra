@@ -84,7 +84,8 @@ try {
     if ($LASTEXITCODE -or !(Select-String '25600' "$dest/ExtrusionSTEP/components.csv" -Quiet)) {throw 'Extrusion example volume check failed'}
     Copy-Item docs/project-workflow.md "$dest/README.md"
     Copy-Item docs/arduino-uno.md,docs/arduino-uno.png,docs/arduino-uno-empty.png,docs/arduino-uno-circuit.png,docs/arduino-uno-bends.png,docs/arduino-parts.png,docs/arduino-rainbow.png,docs/arduino-motor.png,docs/arduino-examples.png,docs/arduino-nano-examples.png,docs/arduino-devices.png,docs/arduino-servo.png,docs/arduino-n20.png,docs/arduino-power.png,docs/arduino-meters.png,docs/arduino-wire-colors.png,docs/arduino-scope.png,docs/arduino-scope-panel.png,docs/arduino-scope-zoom.png,docs/arduino-serial.png,docs/arduino-serial-sg90.png,docs/arduino-cnc-shield.png,docs/arduino-stepper.png,packaging/Uno.cmd $dest
-    foreach ($demo in 'Blink','TrafficLight','Rainbow','Dimmer','LevelMeter','RCTimer','MotorTT','MotorKnob','TwinDrive','NanoSweep','ServoKnob','NanoN20','Meters','Scope','SerialLed','SerialSG90','Stepper','CncShield') {
+    Copy-Item docs/robot-simulation.md $dest
+    foreach ($demo in 'Blink','TrafficLight','Rainbow','Dimmer','LevelMeter','RCTimer','MotorTT','MotorKnob','TwinDrive','DriveBot','NanoSweep','ServoKnob','NanoN20','Meters','Scope','SerialLed','SerialSG90','Stepper','CncShield') {
         Copy-Item -LiteralPath "examples/$demo" -Destination $dest -Recurse
     }
     Copy-Item docs/sketcher-solidcraft-parity.md $dest

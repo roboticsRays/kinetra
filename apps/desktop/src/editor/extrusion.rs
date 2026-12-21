@@ -527,6 +527,7 @@ pub(super) struct Command {
     #[cfg(test)]
     pub(super) handle_positions: [Option<Pos2>; 2],
     pick: Pick,
+    delay: PreviewDelay,
     previous: Option<Input>,
     preview: Option<Document>,
     error: String,
@@ -697,6 +698,7 @@ impl Command {
             #[cfg(test)]
             handle_positions: [None; 2],
             error: String::new(),
+            delay: PreviewDelay::default(),
             previous: None,
             preview: None,
             render: None,
@@ -801,6 +803,14 @@ impl Command {
         out.selected = Some(index);
         out.solve()?;
         Ok(out)
+    }
+    fn refresh_interactive(&mut self, doc: &Document, ctx: &Context) {
+        let dirty = self.previous.as_ref() != Some(&self.input);
+        if self.delay.defer(ctx, dirty && self.dragging()) {
+            self.error.clear();
+            return;
+        }
+        self.refresh(doc);
     }
     fn refresh(&mut self, doc: &Document) {
         if self.previous.as_ref() == Some(&self.input) {

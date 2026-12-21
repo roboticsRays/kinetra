@@ -4,8 +4,73 @@ pub type Point = [f32; 2];
 pub const FIELD: Point = [1000., 600.];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Chassis {
+    pub tracks: bool,
+    /// Wheel or drive sprocket diameter, in millimetres.
+    pub diameter: f32,
+    pub length: f32,
+    pub width: f32,
+    /// Fraction of differential motion lost to lateral track scrub.
+    pub slip: f32,
+    /// Axis-aligned blocks [centre x, centre y, size x, size y].
+    pub blocks: Vec<[f32; 4]>,
+}
+
+impl Default for Chassis {
+    fn default() -> Self {
+        Self {
+            tracks: false,
+            diameter: 65.,
+            length: 140.,
+            width: 110.,
+            slip: 0.22,
+            blocks: vec![],
+        }
+    }
+}
+
+impl Chassis {
+    pub fn clear(&self, [x, y]: Point, angle: f32) -> bool {
+        // Separating axes of the moving footprint and of each obstacle.
+        let (s, c) = angle.sin_cos();
+        let (a, b) = (self.length * 0.5, self.width * 0.5);
+        let w = a * c.abs() + b * s.abs();
+        let h = a * s.abs() + b * c.abs();
+        x >= w
+            && y >= h
+            && x <= FIELD[0] - w
+            && y <= FIELD[1] - h
+            && self.blocks.iter().all(|&[bx, by, dx, dy]| {
+                let (u, v) = (bx - x, by - y);
+                let (p, q) = (dx * 0.5, dy * 0.5);
+                u.abs() >= w + p
+                    || v.abs() >= h + q
+                    || (u * c + v * s).abs() >= a + p * c.abs() + q * s.abs()
+                    || (v * c - u * s).abs() >= b + p * s.abs() + q * c.abs()
+            })
+    }
+    fn valid(&self, w: &World) -> bool {
+        (5.0..=250.).contains(&self.diameter)
+            && (10.0..=500.).contains(&self.length)
+            && (10.0..=500.).contains(&self.width)
+            && (0.0..=0.95).contains(&self.slip)
+            && self.blocks.len() <= 64
+            && self.blocks.iter().all(|&[x, y, a, b]| {
+                (5.0..=FIELD[0]).contains(&a)
+                    && (5.0..=FIELD[1]).contains(&b)
+                    && (a / 2.0..=FIELD[0] - a / 2.).contains(&x)
+                    && (b / 2.0..=FIELD[1] - b / 2.).contains(&y)
+            })
+            && self.clear(w.start, w.degrees.to_radians())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct World {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chassis: Option<Chassis>,
     pub lines: Vec<Vec<Point>>,
     pub width: f32,
     pub start: Point,
@@ -26,6 +91,7 @@ impl Default for World {
             }
         }
         Self {
+            chassis: None,
             lines: vec![path],
             width: 24.,
             start: [340., 100.],
@@ -48,6 +114,10 @@ impl World {
     pub fn valid(&self) -> bool {
         let inside = |[x, y]: Point| (0.0..=FIELD[0]).contains(&x) && (0.0..=FIELD[1]).contains(&y);
         self.lines.len() <= 128
+            && self
+                .chassis
+                .as_ref()
+                .is_none_or(|chassis| chassis.valid(self))
             && self.lines.iter().map(Vec::len).sum::<usize>() <= 4096
             && self
                 .lines
@@ -75,6 +145,7 @@ impl World {
 
 #[derive(Clone, Debug)]
 pub struct Robot {
+    pub blocked: bool,
     pub pos: Point,
     pub angle: f32,
     pub velocity: Point,
@@ -84,6 +155,7 @@ pub struct Robot {
 impl Robot {
     pub fn at_start(world: &World) -> Self {
         let mut robot = Self {
+            blocked: false,
             pos: world.start,
             angle: world.degrees.to_radians(),
             velocity: [0.; 2],
@@ -102,6 +174,39 @@ impl Robot {
     }
     fn sample(&mut self, w: &World) {
         self.sensors = self.probes(w).map(|p| w.reflectance(p));
+    }
+    /// One virtual millisecond. Motor acceleration and braking are already
+    /// integrated at the terminals. Contact stops the chassis, not the shafts.
+    pub(crate) fn step_chassis(&mut self, w: &World, chassis: &Chassis, rpm: Point) {
+        let speeds = rpm.map(|n| n * std::f32::consts::PI * chassis.diameter / 60.);
+        let [left, right] = speeds;
+        let turn = if chassis.tracks {
+            1. - chassis.slip
+        } else {
+            1.
+        };
+        let da = (left - right) * 0.001 * turn / w.gauge;
+        let ds = (left + right) * 0.0005;
+        // Bound travel of a corner even for very fast gearboxes and tight spins.
+        let distance = ds.abs() + da.abs() * chassis.length.hypot(chassis.width) * 0.5;
+        let steps = distance.ceil().max(1.) as usize;
+        let (ds, da) = (ds / steps as f32, da / steps as f32);
+        self.blocked = false;
+        self.velocity = speeds;
+        for _ in 0..steps {
+            let (s, c) = (self.angle + da * 0.5).sin_cos();
+            let pos = [self.pos[0] + ds * c, self.pos[1] + ds * s];
+            let angle = self.angle + da;
+            if !chassis.clear(pos, angle) {
+                self.blocked = true;
+                self.velocity = [0.; 2];
+                break;
+            }
+            self.angle = angle;
+            self.pos = pos;
+            self.travel += ds;
+        }
+        self.sample(w);
     }
     /// One millisecond. First-order wheel response, then differential-drive kinematics.
     pub fn step(&mut self, w: &World, drive: [u8; 2]) {

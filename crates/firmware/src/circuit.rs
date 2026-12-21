@@ -101,6 +101,15 @@ impl Kind {
 #[serde(deny_unknown_fields)]
 pub struct Part {
     pub kind: Kind,
+    /// Persistent identity within a linked circuit. Pin indices may be renumbered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<u64>,
+    /// 1 = left, 2 = right. Negative reverses motor polarity. Zero is a free shaft.
+    #[serde(default, skip_serializing_if = "no_drive")]
+    pub drive: i8,
+    /// STEP body number (one-based, zero for an indicator) and local axis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shaft: Option<(usize, usize)>,
     pub pos: Point,
     #[serde(default)]
     // Ohms, picofarads, 10-bit wiper position, enable jumpers or pixel count.
@@ -110,6 +119,9 @@ pub struct Part {
     pub millivolts: Option<u32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub vertical: bool,
+}
+fn no_drive(drive: &i8) -> bool {
+    *drive == 0
 }
 impl Part {
     pub fn new(kind: Kind, pos: Point) -> Self {
@@ -130,6 +142,9 @@ impl Part {
         };
         Self {
             kind,
+            device: None,
+            drive: 0,
+            shaft: None,
             pos,
             value,
             millivolts: None,
@@ -217,7 +232,16 @@ pub struct Wire {
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct AssemblyLink {
+    pub id: u64,
+    pub path: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Scene {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assembly: Option<AssemblyLink>,
     #[serde(default = "uno_present")]
     // Serialized as "uno" for compatibility with lab/1 and lab/2.
     #[serde(rename = "uno")]
@@ -239,6 +263,7 @@ fn uno_present() -> bool {
 impl Default for Scene {
     fn default() -> Self {
         Self {
+            assembly: None,
             has_board: false,
             controller: Controller::Uno,
             board: [231., 103.],
@@ -265,10 +290,24 @@ impl Scene {
         if self.parts.iter().filter(|p| p.kind == Breadboard).count() > breadboard::LIMIT {
             return Err("Доступно до четырёх макетных плат".into());
         }
+        if self
+            .assembly
+            .as_ref()
+            .is_some_and(|a| a.id == 0 || a.path.is_empty() || a.path.len() > 4096)
+        {
+            return Err("Проверьте ссылку на сборку".into());
+        }
+        let mut devices = HashSet::new();
         let mut motors = [false; 2];
         let mut sockets = HashSet::new();
         let mut mounted = false;
         for p in &self.parts {
+            if p.device.is_some_and(|id| id == 0 || !devices.insert(id))
+                || p.shaft.is_some_and(|(body, axis)| body > 5000 || axis >= 3)
+                || (p.drive != 0 && (!p.kind.dc() || p.drive.unsigned_abs() > 2))
+            {
+                return Err("Проверьте привязки устройств и приводов".into());
+            }
             if !finite(&p.pos)
                 || !p.value_range().contains(&p.value)
                 || p.millivolts.is_some_and(|v| match p.kind {
@@ -336,7 +375,18 @@ impl Scene {
     }
     pub fn encode(&self) -> Result<String, String> {
         self.check()?;
-        serde_json::to_string_pretty(&("solidarcad.lab/2", self)).map_err(|e| e.to_string())
+        let linked = self.assembly.is_some()
+            || self.world.chassis.is_some()
+            || self
+                .parts
+                .iter()
+                .any(|p| p.device.is_some() || p.drive != 0);
+        let version = if linked {
+            "solidarcad.lab/3"
+        } else {
+            "solidarcad.lab/2"
+        };
+        serde_json::to_string_pretty(&(version, self)).map_err(|e| e.to_string())
     }
     pub fn decode(s: &str) -> Result<Self, String> {
         if s.len() > 1024 * 1024 {
@@ -344,7 +394,10 @@ impl Scene {
         }
         let (version, scene): (String, Scene) =
             serde_json::from_str(s).map_err(|e| e.to_string())?;
-        if !matches!(version.as_str(), "solidarcad.lab/1" | "solidarcad.lab/2") {
+        if !matches!(
+            version.as_str(),
+            "solidarcad.lab/1" | "solidarcad.lab/2" | "solidarcad.lab/3"
+        ) {
             return Err("Неизвестная версия схемы".into());
         }
         scene.check()?;

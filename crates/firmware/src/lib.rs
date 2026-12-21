@@ -13,12 +13,12 @@ mod pixels;
 pub mod uno;
 mod world;
 pub use circuit::{
-    Board, GND, Kind, MAX_PARTS, MAX_WIRES, Mode, Part, Pin, Scene, Signals, VCC, Wire,
+    AssemblyLink, Board, GND, Kind, MAX_PARTS, MAX_WIRES, Mode, Part, Pin, Scene, Signals, VCC, Wire,
 };
 use compiler::{Op, Var};
 pub use compiler::{Sketch, compile};
 pub use motor::Motor;
-pub use world::{FIELD, Point, Robot, World, distance};
+pub use world::{Chassis, FIELD, Point, Robot, World, distance};
 type Res<T> = Result<T, String>;
 
 pub fn inspect(scene: &Scene) -> Res<Signals> {
@@ -209,7 +209,22 @@ impl Simulation {
                 }
             }
             let sensors = self.robot.sensors;
-            if self.signals.drive != [0; 2] || self.robot.velocity != [0.; 2] {
+            if let Some(chassis) = &scene.world.chassis {
+                let mut rpm = [0.; 2];
+                let mut count = [0u32; 2];
+                for i in actuators.clone() {
+                    let drive = scene.parts[i].drive;
+                    if drive != 0 {
+                        let side = drive.unsigned_abs() as usize - 1;
+                        rpm[side] += self.motors[i].rpm * f32::from(drive.signum());
+                        count[side] += 1;
+                    }
+                }
+                for (speed, n) in rpm.iter_mut().zip(count) {
+                    *speed /= n.max(1) as f32;
+                }
+                self.robot.step_chassis(&scene.world, chassis, rpm);
+            } else if self.signals.drive != [0; 2] || self.robot.velocity != [0.; 2] {
                 self.robot.step(&scene.world, self.signals.drive);
             }
             self.dirty_io = sensors != self.robot.sensors;

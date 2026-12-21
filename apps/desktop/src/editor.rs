@@ -262,19 +262,66 @@ fn motion_frame(r: Rect, fast: bool, camera: Camera) -> ([usize; 2], Camera) {
     let edge = if fast { 640.0 } else { 900.0 };
     let scale = (edge / r.width().max(r.height())).min(1.0);
     let size = [r.width(), r.height()].map(|v| (v * scale).round().max(2.) as usize);
-    (size, Camera { occlusion: false, ..camera })
+    (
+        size,
+        Camera {
+            occlusion: false,
+            ..camera
+        },
+    )
+}
+// Exact model regeneration stays on the UI thread, but a burst of pointer
+// events only needs one solve. Releasing the button bypasses the delay.
+#[derive(Clone, Copy, Default)]
+struct PreviewDelay(Option<f64>);
+impl PreviewDelay {
+    fn pending(self) -> bool {
+        self.0.is_some()
+    }
+
+    fn defer(&mut self, ctx: &Context, dragging: bool) -> bool {
+        let (now, down, moved) = ctx.input(|i| {
+            (
+                i.time,
+                i.pointer.primary_down(),
+                i.pointer.delta() != Vec2::ZERO,
+            )
+        });
+        if dragging && down {
+            if moved || self.0.is_none() {
+                self.0 = Some(now + 0.075);
+            }
+            if let Some(deadline) = self.0.filter(|t| *t > now) {
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(deadline - now));
+                return true;
+            }
+        }
+        self.0 = None;
+        false
+    }
 }
 // All tool views use the same deadline. Use logical viewport coordinates
 // for grips and ray tests, even when the raster temporarily has fewer pixels.
-fn preview_frame(ui: &Ui, r: Rect, fast: bool, cam: Camera, until: f64, dragging: bool) -> ([usize; 2], Camera) {
+fn preview_frame(
+    ui: &Ui,
+    r: Rect,
+    fast: bool,
+    cam: Camera,
+    until: f64,
+    dragging: bool,
+) -> ([usize; 2], Camera) {
     let remaining = until - ui.input(|s| s.time);
     if remaining > 0. {
-        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(remaining));
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(remaining));
     }
     if dragging || remaining > 0. {
         motion_frame(r, fast, cam)
     } else {
-        ([r.width(),r.height()].map(|n| n.round().max(2.) as usize),cam)
+        (
+            [r.width(), r.height()].map(|n| n.round().max(2.) as usize),
+            cam,
+        )
     }
 }
 struct Part {
@@ -426,6 +473,7 @@ impl File {
                 | "solidarcad.sketch/42"
                 | "solidarcad.sketch/43"
                 | "solidarcad.sketch/44"
+                | "solidarcad.sketch/45"
         ) || data.versions.len() > 16
             || data.profiles.len() > 100
             || data.sketches.len() > 100
@@ -472,6 +520,7 @@ impl File {
                 | "solidarcad.sketch/42"
                 | "solidarcad.sketch/43"
                 | "solidarcad.sketch/44"
+                | "solidarcad.sketch/45"
         ))?;
         doc.restore_build_datums(!matches!(
             data.format.as_str(),
@@ -491,6 +540,7 @@ impl File {
                 | "solidarcad.sketch/42"
                 | "solidarcad.sketch/43"
                 | "solidarcad.sketch/44"
+                | "solidarcad.sketch/45"
         ))?;
         doc.check_build()?;
         doc.solve()?;
@@ -1872,9 +1922,16 @@ impl Editor {
         // Keep the cheaper frame between successive wheel / orbit events.
         // Schedule the final full-resolution frame even if the pointer stops.
         let now = ui.input(|s| s.time);
-        if !fit && self.texture.as_ref().is_some_and(|(cam,_,_)|
-            cam.yaw != self.camera.yaw || cam.tilt != self.camera.tilt || cam.roll != self.camera.roll ||
-            cam.pan != self.camera.pan || cam.zoom != self.camera.zoom) {
+        if self.pull.is_none()
+            && !fit
+            && self.texture.as_ref().is_some_and(|(cam, _, _)| {
+                cam.yaw != self.camera.yaw
+                    || cam.tilt != self.camera.tilt
+                    || cam.roll != self.camera.roll
+                    || cam.pan != self.camera.pan
+                    || cam.zoom != self.camera.zoom
+            })
+        {
             self.nav.motion_until = now + 0.12;
         }
         let navigating = now < self.nav.motion_until;
@@ -1934,7 +1991,7 @@ impl Editor {
             }
             return;
         }
-        if self.doc.parts.is_empty() {
+        if self.doc.parts.is_empty() && self.doc.views.modules.empty() {
             let projection = self.paint_sketches(&painter, r);
             self.paint_datums(&painter, r, projection);
             self.paint_analysis(&painter, r);
@@ -1990,7 +2047,7 @@ impl Editor {
             .is_none_or(|(cam, s, _)| *cam != render_camera || *s != size)
         {
             let trial=self.doc.selected.and_then(|i|self.trial_body(i).cloned().map(|p|(i,p)));
-            let parts: Vec<_> = self
+            let mut parts: Vec<_> = self
                 .doc
                 .parts
                 .iter()
@@ -2018,6 +2075,18 @@ impl Editor {
             if let Some((_,part))=&trial {
                 finishes.resize_with(parts.len(),Default::default);
                 if let Some(style)=finishes.get_mut(selected){self.trial_finish(part,style);}
+            }
+            let devices = if self.solo || show_neighbors {
+                Vec::new()
+            } else {
+                self.doc.views.modules.meshes(None)
+            };
+            if !devices.is_empty() {
+                finishes.resize_with(parts.len(), Default::default);
+                for (mesh, finish) in &devices {
+                    parts.push((mesh, false));
+                    finishes.push(finish.clone());
+                }
             }
             let pick = if self.controls.picking() {
                 Some((self.controls.picked.as_slice(), &mut self.controls.pixels))
@@ -2537,7 +2606,7 @@ impl Editor {
         match self.mode() {
             WorkspaceMode::Home => ctx.request_repaint(),
             WorkspaceMode::Drawing => self.drawing_ui(ctx),
-            WorkspaceMode::Code => self.code.ui(ctx, &self.shell),
+            WorkspaceMode::Code => self.code_workspace(ctx),
             _ => self.cad(ctx),
         }
     }

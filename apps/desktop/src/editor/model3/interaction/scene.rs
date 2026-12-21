@@ -207,14 +207,21 @@ impl Panel {
                 .unwrap_or(([-50., -50., -35.], [50., 50., 35.]));
         }
         let proj = Projection::new(cam, r.size().into(), lo, hi);
-        let (size, cam) = preview_frame(ui, r, e.nav.fast, cam, e.nav.motion_until, self.is_dragging());
+        let (size, cam) = preview_frame(
+            ui,
+            r,
+            e.nav.fast,
+            cam,
+            e.nav.motion_until,
+            self.is_dragging(),
+        );
         if self
             .live
             .render
             .as_ref()
             .is_none_or(|(c, s, _)| *s != size || *c != cam)
         {
-            let parts = doc
+            let mut parts = doc
                 .parts
                 .iter()
                 .enumerate()
@@ -222,6 +229,15 @@ impl Panel {
                     !doc.hidden.contains(i) && (*i >= e.doc.parts.len() || e.in_scene(*i))
                 })
                 .map(|(i, part)| {
+                    if Some(i) == self.active
+                        && let Some((_, mesh)) = &self.live.motion
+                    {
+                        return if self.live.options.copy {
+                            (&part.mesh, false)
+                        } else {
+                            (mesh.as_ref(), true)
+                        };
+                    }
                     (
                         &part.mesh,
                         if self.live.trial.is_some() && self.live.preview {
@@ -234,6 +250,11 @@ impl Panel {
                     )
                 })
                 .collect::<Vec<_>>();
+            if self.live.options.copy
+                && let Some((_, mesh)) = &self.live.motion
+            {
+                parts.push((mesh.as_ref(), true));
+            }
             if !parts.is_empty() {
                 let (img, _) = view::scene_framed(&parts, cam, size, None, None, Some((lo, hi)));
                 self.live.render = Some((

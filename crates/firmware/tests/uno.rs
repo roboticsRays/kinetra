@@ -68,6 +68,9 @@ fn strips_separate_gap_columns_rails_and_boards() {
     let mut scene = Scene::blink();
     scene.parts.push(Part {
         kind: Kind::Breadboard,
+        drive: 0,
+        shaft: None,
+        device: None,
         pos: [5., 15.],
         value: 0,
         millivolts: None,
@@ -131,7 +134,7 @@ fn scene_roundtrip_and_delete() {
     );
     let json = scene.encode().unwrap();
     assert_eq!(Scene::decode(&json).unwrap(), scene);
-    assert!(Scene::decode(&json.replace("/2", "/3")).is_err());
+    assert!(Scene::decode(&json.replace("/2", "/4")).is_err());
     scene.wires.push(wire(Pin(2, 0), Pin(3, 0)));
     scene.remove(1);
     assert_eq!(scene.wires[0].a, Pin(1, 0));

@@ -1,0 +1,418 @@
+//! Circuit → assembly. Only an explicit import reads STEP files from disk.
+use super::modules::{Model, Mount};
+use super::*;
+#[cfg(test)]
+mod tests;
+use solidarcad_firmware::{AssemblyLink, Controller, Kind};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+use std::thread::JoinHandle;
+
+pub(super) fn key(kind: Kind) -> &'static str {
+    use Kind::*;
+    match kind {
+        Led => "led",
+        Resistor => "resistor",
+        Button => "button",
+        Pot => "pot",
+        Ceramic => "ceramic",
+        Electrolytic => "electrolytic",
+        L298N => "l298n",
+        Ws2812b => "ws2812b",
+        TtMotor => "tt",
+        N20 => "n20",
+        Nema17 => "nema17",
+        A4988 => "a4988",
+        CncShield => "cncshield",
+        Sg90 => "sg90",
+        Mg996 => "mg996",
+        Supply => "supply",
+        Voltmeter => "voltmeter",
+        Ammeter => "ammeter",
+        Oscilloscope => "oscilloscope",
+        LeftSensor | RightSensor => "sensor",
+        LeftMotor | RightMotor => "motor",
+        Breadboard => "breadboard",
+    }
+}
+
+fn devices(s: &Scene) -> impl Iterator<Item = (Option<u64>, &'static str)> + '_ {
+    let board = if s.controller == Controller::Uno {
+        "uno"
+    } else {
+        "nano"
+    };
+    s.has_board
+        .then_some((Some(0), board))
+        .into_iter()
+        .chain(s.parts.iter().map(|p| (p.device, key(p.kind))))
+}
+
+fn candidate(dir: &Path, kind: &str) -> Option<PathBuf> {
+    let mut found = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|f| f.path())
+        .filter(|p| {
+            if !matches!(
+                p.extension()
+                    .and_then(|v| v.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase()
+                    .as_str(),
+                "step" | "stp"
+            ) {
+                return false;
+            }
+            let stem = p
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_ascii_lowercase();
+            let normal: String = stem.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+            let words = || stem.split(|c: char| !c.is_ascii_alphanumeric());
+            normal == kind
+                || words().any(|w| w == kind)
+                || match kind {
+                    "uno" | "nano" => normal.starts_with(&format!("arduino{kind}")),
+                    "tt" => normal.starts_with("ttmotor"),
+                    "cncshield" | "nema17" | "mg996" | "sg90" | "ws2812b" | "l298n" | "a4988" => {
+                        normal.contains(kind)
+                    }
+                    "led" => normal.starts_with("led5mm") || normal.starts_with("5mmled"),
+                    _ => false,
+                }
+        });
+    let first = found.next()?;
+    found.next().is_none().then_some(first)
+}
+
+type Imports = BTreeMap<String, (String, Model)>;
+pub(super) struct Dialog {
+    target: folder::Form,
+    rows: BTreeMap<String, folder::Form>,
+    error: String,
+    job: Option<JoinHandle<std::result::Result<Imports, String>>>,
+    remove: bool,
+    tab: usize,
+}
+fn same(a: &Path, b: &Path) -> bool {
+    a.canonicalize()
+        .is_ok_and(|x| b.canonicalize().is_ok_and(|y| x == y))
+}
+fn project_target(e: &Editor) -> Option<PathBuf> {
+    e.folder.as_ref().map(|p| p.root.join(folder::ASSEMBLY))
+}
+fn target(e: &Editor, scene: &Scene) -> PathBuf {
+    if let Some(link) = &scene.assembly {
+        let path = Path::new(&link.path);
+        if path.is_absolute() {
+            return path.to_owned();
+        }
+        if let Some(root) = &e.code.directory {
+            return root.parent().unwrap_or(root).join(path);
+        }
+        let source = Path::new(&e.code.files[e.code.active].path);
+        return source.parent().unwrap_or(Path::new(".")).join(path);
+    }
+    project_target(e).unwrap_or_else(|| PathBuf::from(&e.path))
+}
+
+impl Dialog {
+    fn new(e: &Editor, s: &Scene) -> Self {
+        let path = target(e, s);
+        let mut dirs = vec![
+            path.parent().unwrap_or(Path::new(".")).join("steps"),
+            PathBuf::from("steps"),
+        ];
+        if let Ok(exe) = std::env::current_exe() {
+            dirs.push(exe.with_file_name("steps"));
+        }
+        let rows = devices(s)
+            .map(|(_, k)| {
+                let file = dirs.iter().find_map(|dir| candidate(dir, k));
+                (
+                    k.to_owned(),
+                    folder::Form::model_picker(
+                        file.map_or_else(String::new, |f| f.display().to_string()),
+                        true,
+                    ),
+                )
+            })
+            .collect();
+        Self {
+            target: folder::Form::model_picker(path.display().to_string(), false),
+            rows,
+            error: String::new(),
+            job: None,
+            remove: false,
+            tab: e.code.active,
+        }
+    }
+    fn show(&mut self, ctx: &Context) -> (bool, Option<Imports>) {
+        let mut close = false;
+        let mut result = None;
+        Modal::new(Id::new("link-assembly")).show(ctx,|ui|{
+            ui.set_width(620_f32.min(ctx.screen_rect().width()-60.).max(320.));
+            title(ui,"Привязать к сборке");
+            if let Some(job)=&self.job {
+                ui.horizontal(|ui|{ui.spinner();ui.label("Чтение STEP и построение поверхностей…");});
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                if job.is_finished(){
+                    match self.job.take().unwrap().join(){
+                        Ok(Ok(map))=> result=Some(map),
+                        Ok(Err(err))=>self.error=err,
+                        Err(_)=>self.error="Не удалось обработать STEP".into(),
+                    }
+                }
+                if ui.button("Отмена").clicked(){close=true;result=None;}
+                return;
+            }
+            ui.label("Файл сборки (.sldrcad)");
+            self.target.choose(ui);
+            ui.colored_label(MUTED,&self.target.error);
+            ui.label("Один STEP на тип устройства. Пустая строка сохраняет уже импортированную модель. Новые устройства без файла останутся только на схеме.");
+            ScrollArea::vertical().id_salt("mapping").max_height(ctx.screen_rect().height()*0.43).show(ui,|ui|{
+                for (k,f) in &mut self.rows{
+                    ui.push_id(k,|ui|{
+                        ui.horizontal(|ui|{
+                            ui.add_sized([100.,22.],Label::new(RichText::new(k.to_uppercase()).strong()));
+                            ui.vertical(|ui|{
+                                f.choose(ui);
+                                if !f.error.is_empty(){ui.colored_label(Color32::RED,&f.error);}
+                            });
+                        });
+                    });
+                }
+            });
+            ui.checkbox(&mut self.remove,"Убрать из сборки устройства, удалённые из этой схемы");
+            ui.small("Открытая сборка изменится в редакторе. Для внешнего файла будет создана резервная копия.");
+            if !self.error.is_empty(){ui.colored_label(Color32::from_rgb(180,45,38),&self.error);}
+            ui.horizontal(|ui|{
+                if ui.add(primary("Импортировать")).clicked(){
+                    let paths:Vec<_>=self.rows.iter().filter(|(_,r)|!r.path.trim().is_empty())
+                        .map(|(k,r)|(k.clone(),PathBuf::from(r.path.trim().trim_matches('"')))).collect();
+                    if !Path::new(self.target.path.trim().trim_matches('"')).is_file() {
+                        self.error="Выберите существующую сборку".into();
+                    } else {
+                        match std::thread::Builder::new().stack_size(32*1024*1024).spawn(move||{
+                            paths.into_iter().map(|(k,path)|Model::import(&path).map(|model|(k,model))
+                            .map_err(|e|format!("{} · {e}",path.display()))).collect()
+                        }){
+                            Ok(job)=>self.job=Some(job),
+                            Err(e)=>self.error=e.to_string()
+                        }
+                    }
+                }
+                if ui.button("Отмена").clicked(){close=true;}
+            });
+        });
+        (close, result)
+    }
+}
+fn sync(
+    doc: &mut Document,
+    scene: &mut Scene,
+    path: String,
+    imports: Imports,
+    remove: bool,
+) -> Result<String> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos() as u64;
+    let id = scene.assembly.as_ref().map_or(stamp, |a| a.id);
+    scene.assembly = Some(AssemblyLink { id, path });
+    for (i, p) in scene.parts.iter_mut().enumerate() {
+        if p.device.is_none() {
+            p.device = Some(stamp.wrapping_add(i as u64 + 1));
+        }
+    }
+    scene.check()?;
+    let rack = &mut doc.views.modules;
+    let wanted: BTreeSet<_> = devices(scene).map(|(d, _)| d.unwrap()).collect();
+    if remove {
+        rack.mounts
+            .retain(|m| m.circuit != id || wanted.contains(&m.device));
+    }
+    let mut missing = Vec::new();
+    let mut warnings = 0;
+    let mut next = doc
+        .parts
+        .iter()
+        .filter_map(|p| p.world_box())
+        .map(|b| b.1[0])
+        .fold(0., f64::max);
+    for m in &rack.mounts {
+        next = next.max(m.xyz[0] + rack.models[&m.model].geometry()?.size[0] * 0.5);
+    }
+    let mut count = 0;
+    for (index, (device, kind)) in devices(scene).enumerate() {
+        let device = device.unwrap();
+        let old = rack
+            .mounts
+            .iter_mut()
+            .find(|m| m.circuit == id && m.device == device);
+        if let Some((hash, model)) = imports.get(kind) {
+            let g = model.geometry()?;
+            warnings += g.warnings;
+            rack.models
+                .entry(hash.clone())
+                .or_insert_with(|| model.clone());
+            let name = format!("{} · {}", kind.to_uppercase(), index + 1);
+            if let Some(m) = old {
+                m.model = hash.clone();
+                m.kind = kind.into();
+                m.name = name;
+            } else {
+                let x = next + 8. + g.size[0] * 0.5;
+                rack.mounts.push(Mount {
+                    circuit: id,
+                    device,
+                    kind: kind.into(),
+                    model: hash.clone(),
+                    name,
+                    xyz: [x, 0., 0.],
+                    degrees: [0.; 3],
+                    hidden: false,
+                });
+                next = x + g.size[0] * 0.5;
+            }
+        } else if !old.is_some_and(|m| m.kind == kind) {
+            missing.push(kind);
+            continue;
+        }
+        count += 1;
+    }
+    if count == 0 && !remove {
+        return Err("Нет назначенных STEP. Укажите хотя бы одну модель".into());
+    }
+    rack.models
+        .retain(|h, _| rack.mounts.iter().any(|m| &m.model == h));
+    rack.validate()?;
+    let mut report = format!("В сборке · {count}");
+    if !missing.is_empty() {
+        report.push_str(&format!(" · Без STEP · {}", missing.join(", ")))
+    }
+    if warnings > 0 {
+        report.push_str(&format!(" · Предупреждений STEP · {warnings}"))
+    }
+    Ok(report)
+}
+
+impl Editor {
+    fn robot_doc(&self, path: &Path) -> Result<Document> {
+        if !path.is_file()
+            || path.is_symlink()
+            || !path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("sldrcad"))
+        {
+            return Err("Выберите существующий файл сборки .sldrcad".into());
+        }
+        if path.with_file_name("project.sldrproj").is_file()
+            && path.file_name().and_then(|f| f.to_str()) != Some(folder::ASSEMBLY)
+        {
+            return Err("В проекте выберите Сборка.sldrcad".into());
+        }
+        if same(path, Path::new(&self.path)) {
+            return Ok(self.doc.clone());
+        }
+        if project_target(self).is_some_and(|p| same(path, &p))
+            && let Some(doc) = self.folder.as_ref().and_then(|f| f.assembly_tab())
+        {
+            return Ok(doc.clone());
+        }
+        File::load(&path.display().to_string())
+    }
+    fn apply_link(&mut self, dialog: &Dialog, imports: Imports) -> Result<()> {
+        let path = std::path::absolute(dialog.target.path.trim().trim_matches('"'))?;
+        let mut doc = self.robot_doc(&path)?;
+        let in_folder = project_target(self).is_some_and(|p| same(&path, &p));
+        let active = same(&path, Path::new(&self.path));
+        let source = &self.code.files[dialog.tab];
+        let mut scene = source
+            .lab
+            .as_ref()
+            .ok_or("Откройте схему")?
+            .drawing_scene()?
+            .clone();
+        let stored = if in_folder && self.code.directory.is_some() {
+            folder::ASSEMBLY.into()
+        } else {
+            path.display().to_string()
+        };
+        let report = sync(&mut doc, &mut scene, stored, imports, dialog.remove)?;
+        let bytes = doc.bytes()?;
+        if in_folder || active {
+            if !active {
+                self.switch_tab(folder::ASSEMBLY)?;
+                self.navigate(WorkspaceMode::Code);
+            }
+            if self.doc.views.modules != doc.views.modules {
+                let before = self.doc.revision;
+                self.change(doc.clone());
+                if self.doc.revision == before {
+                    return Err(self.message.clone().into());
+                }
+            }
+        } else {
+            project::write_file(&path, &bytes, true)?;
+        }
+        let lab = self.code.files[dialog.tab].lab.as_mut().unwrap();
+        let old = std::mem::replace(&mut lab.scene, scene);
+        lab.remember(old);
+        lab.stage.set_model(doc);
+        lab.stage.notice = report;
+        self.code.view = LayoutMode::Simulation;
+        self.code.log = if in_folder {
+            "Сохраните проект целиком".into()
+        } else if active {
+            "Сохраните сборку и схему".into()
+        } else {
+            "Сборка записана. Сохраните схему".into()
+        };
+        self.code.show_files = false;
+        Ok(())
+    }
+    pub(in crate::editor) fn code_workspace(&mut self, ctx: &Context) {
+        self.code.ui(ctx, &self.shell);
+        let i = self.code.active;
+        if std::mem::take(&mut self.code.request_model)
+            && let Some(lab) = &self.code.files[i].lab
+            && lab.scene.assembly.is_some()
+        {
+            let result = self.robot_doc(&target(self, &lab.scene));
+            let stage = &mut self.code.files[i].lab.as_mut().unwrap().stage;
+            match result {
+                Ok(doc) => stage.set_model(doc),
+                Err(e) => {
+                    *stage = Default::default();
+                    stage.notice = e.to_string();
+                }
+            }
+        }
+        if std::mem::take(&mut self.code.request_link)
+            && let Some(lab) = &self.code.files[i].lab
+        {
+            self.code.binding = Some(Dialog::new(self, &lab.scene));
+        }
+        if let Some(mut dialog) = self.code.binding.take()
+            && dialog.tab == i
+        {
+            let (close, map) = dialog.show(ctx);
+            if close {
+                return;
+            }
+            if let Some(imports) = map {
+                match self.apply_link(&dialog, imports) {
+                    Ok(()) => {
+                        ctx.request_repaint();
+                        return;
+                    }
+                    Err(e) => dialog.error = e.to_string(),
+                }
+            }
+            self.code.binding = Some(dialog);
+        }
+    }
+}

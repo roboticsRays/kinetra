@@ -20,6 +20,8 @@ use picking::Hit;
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(super) struct Views {
+    #[serde(default, skip_serializing_if="firmware::Rack::empty")]
+    pub(in crate::editor) modules: firmware::Rack,
     #[serde(default,skip_serializing_if="model_tree::Settings::empty")]
     pub(in crate::editor) tree: model_tree::Settings,
     #[serde(default,skip_serializing_if="Vec::is_empty")]
@@ -78,7 +80,7 @@ impl Views {
         !self.nodes.is_empty() || !self.parked_nodes.is_empty() || !self.cuts.is_empty()
     }
     pub(super) fn is_empty(&self) -> bool {
-        self.tree.empty() && self.images.is_empty() && self.materials.is_empty() && self.configs.is_none()
+        self.modules.empty() && self.tree.empty() && self.images.is_empty() && self.materials.is_empty() && self.configs.is_none()
             && self.supports.is_empty()
             && self.production.is_empty()
             && self.finishes.is_empty()
@@ -95,6 +97,7 @@ impl Views {
             && self.sets.is_empty()
     }
     pub(super) fn validate(&self) -> Result<()> {
+        self.modules.validate()?;
         if self.images.len()>12 || self.images.iter().any(|img|!img.valid()) || self.materials.len()>100 || self.materials.iter().any(|(id,(name,rho))|*id==0 || name.len()>120 || !rho.is_finite() || !(0.01..=50000.).contains(rho)) {return Err("Проверьте изображения и материалы".into());}
         self.validate_node_list()?;
         self.validate_sets()?;
@@ -533,6 +536,9 @@ impl Document {
                     hi[i] = hi[i].max(v);
                 }
             }
+        }
+        if only.is_none() {
+            self.views.modules.extend_bounds(&mut lo, &mut hi);
         }
         if !lo[0].is_finite() {
             return None;

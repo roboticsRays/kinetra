@@ -7,6 +7,8 @@
 
 [Инструменты 3D-вида](docs/view3d-tools.md) · [Эскиз для трубы](examples/pipe-path.sldrcad) · [Готовая труба](examples/pipe-result.sldrcad) · [Схема Arduino с ручной разводкой](examples/ArduinoDrawing/Wires.sldrcad)
 
+[Робот на двух моторах DriveBot](examples/DriveBot) · [Симуляция на полигоне и привязка STEP к сборке](docs/robot-simulation.md)
+
 Этот справочник содержит ссылки на локальные результаты сборки. После сборки в Windows можно [запустить «Кинетру»](Kinetra.cmd), [открыть ZIP](output/Kinetra-0.8.0-preview.8-win64-desktop.zip) или [посмотреть интерфейс](output/Kinetra-UI/Кинетра.html).
 
 ![Кинетра](assets/ui/kinetra-logo.png)

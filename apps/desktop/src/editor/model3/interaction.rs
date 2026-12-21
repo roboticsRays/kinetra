@@ -44,6 +44,8 @@ pub(super) struct Live {
 
     bounds: Option<scene::SceneBounds>,
     cached: Option<Revision>,
+    motion: Option<(Revision, Rc<Mesh>)>,
+    delay: PreviewDelay,
     trial: Option<Rc<Document>>,
     render: Option<(Camera, [usize; 2], TextureHandle)>,
     pub(super) placement: placement::Placement,
@@ -271,7 +273,9 @@ impl Panel {
             return;
         }
         if !self.live.preview || self.raw.is_some() || self.hint().is_some() {
-            if self.live.cached.take().is_some() {
+            self.live.delay = PreviewDelay::default();
+            let moving = self.live.motion.take().is_some();
+            if self.live.cached.take().is_some() || moving {
                 self.live.render = None;
                 self.live.trial = None;
                 self.live.failure = None;
@@ -286,6 +290,32 @@ impl Panel {
             }
             return;
         }
+        let dragging = self.is_dragging();
+        if self.live.delay.defer(ctx, dragging) {
+            if placeable(self.key()) {
+                if self.live.trial.take().is_some() {
+                    self.live.render = None;
+                }
+                self.live.cached = None;
+                self.live.failure = None;
+                self.error.clear();
+                return;
+            }
+            if self.live.motion.as_ref().is_some_and(|(k, _)| k == &key) {
+                return;
+            }
+            if let Some(mesh) = self.moving_mesh(e) {
+                self.live.motion = Some((key, Rc::new(mesh)));
+                self.live.cached = None;
+                self.live.render = None;
+                self.live.trial = None;
+                self.live.failure = None;
+                self.error.clear();
+                ctx.request_repaint();
+                return;
+            }
+        }
+        self.live.motion = None;
         self.live.cached = Some(key);
         self.live.render = None;
         self.live.trial = None;

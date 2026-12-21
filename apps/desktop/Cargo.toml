@@ -10,6 +10,7 @@ manual-audit = []
 
 [dependencies]
 base64 = "0.22.1"
+flate2 = "1"
 cad-values = { path = "../../tmp/sc/solidcore/crates/cad-values" }
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 kurbo = "0.13.1"

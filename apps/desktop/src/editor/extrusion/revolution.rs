@@ -500,6 +500,15 @@ pub(super) struct Orbit {
     axis: [V3; 2],
 }
 impl Orbit {
+    pub(super) fn turn_pose(&self, degrees: f64) -> Pose {
+        let mut pose = Pose::default();
+        pose.rotate(
+            unit(minus(self.axis[1], self.axis[0])),
+            degrees.to_radians(),
+            self.center,
+        );
+        pose
+    }
     fn at(&self, degrees: f64) -> V3 {
         let (s, c) = degrees.to_radians().sin_cos();
         along(along(self.center, self.radial, c), self.tangent, s)

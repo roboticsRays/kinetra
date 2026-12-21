@@ -56,7 +56,8 @@ struct Tools {
     color: usize,
 }
 pub(super) struct Lab {
-    scene: Scene,
+    pub(super) scene: Scene,
+    pub(super) stage: simulation::Stage,
     saved: Scene,
     disk: Option<String>,
     load_error: Option<String>,
@@ -69,7 +70,7 @@ pub(super) struct Lab {
     grid: bool,
     zoom: f32,
     center: Pos2,
-    sim: Option<Simulation>,
+    pub(super) sim: Option<Simulation>,
     monitor: monitor::Monitor,
     running: bool,
     last: f64,
@@ -104,6 +105,7 @@ impl Lab {
     }
     pub(super) fn new(scene: Scene) -> Self {
         let mut lab = Self {
+            stage: Default::default(),
             saved: scene.clone(),
             scene,
             disk: None,
@@ -308,7 +310,7 @@ impl Lab {
             self.fail(e)
         }
     }
-    fn remember(&mut self, previous: Scene) {
+    pub(super) fn remember(&mut self, previous: Scene) {
         if previous == self.scene {
             return;
         }
@@ -343,6 +345,7 @@ impl Lab {
             (&mut self.undo, &mut self.redo)
         };
         if let Some(s) = src.pop() {
+            self.stage = Default::default();
             dst.push(std::mem::replace(&mut self.scene, s));
             self.tools = Tools {
                 color: self.tools.color,

@@ -4,6 +4,10 @@ use std::path::Path;
 use workspace::*;
 
 mod examples;
+mod bridge;
+mod modules;
+pub(super) use modules::Rack;
+mod simulation;
 mod lab;
 use lab::Lab;
 pub(super) use lab::{DRIVER, STRIP, nominal};
@@ -94,9 +98,13 @@ enum LayoutMode {
     Circuit,
     Split,
     Code,
+    Simulation,
 }
 
 pub(super) struct Program {
+    binding: Option<bridge::Dialog>,
+    request_link: bool,
+    request_model: bool,
     directory: Option<std::path::PathBuf>,
     files: Vec<Source>,
     active: usize,
@@ -114,6 +122,9 @@ pub(super) struct Program {
 impl Default for Program {
     fn default() -> Self {
         Self {
+            binding: None,
+            request_link: false,
+            request_model: false,
             directory: None,
             files: vec![Source::new("Arduino.ino", STARTER)],
             active: 0,
@@ -667,6 +678,7 @@ impl Program {
                                         (LayoutMode::Circuit, "Схема"),
                                         (LayoutMode::Split, "Схема и код"),
                                         (LayoutMode::Code, "Код"),
+                                        (LayoutMode::Simulation, "Симуляция"),
                                     ] {
                                         if ui
                                             .add(
@@ -683,10 +695,15 @@ impl Program {
                                             .clicked()
                                         {
                                             self.view = mode;
+                                            self.request_model = mode == LayoutMode::Simulation;
                                         }
                                     }
                                 });
                             });
+                        if self.view != LayoutMode::Code
+                            && ui.button("Привязать к сборке").on_hover_text("Выбрать сборку и сопоставить локальные STEP").clicked() {
+                            self.request_link = true;
+                        }
                         if ui.available_size_before_wrap().x > 660. {
                             ui.add_space(5.);
                             ui.label(RichText::new(lab.title()).color(INK).strong());
@@ -721,7 +738,7 @@ impl Program {
                 .frame(white(12))
                 .show(ctx, |ui| self.ui_files(ui));
         } else if self.show_library
-            && self.view != LayoutMode::Code
+            && matches!(self.view, LayoutMode::Circuit | LayoutMode::Split)
             && let Some(lab) = &mut self.files[self.active].lab
         {
             self.show_library = lab.library(ctx);
@@ -762,6 +779,10 @@ impl Program {
         } else {
             self.view
         };
+        if view == LayoutMode::Simulation && let Some(lab) = &mut self.files[self.active].lab {
+            lab.simulation_ui(ctx, &mut self.request_model, &mut self.request_link);
+            return;
+        }
         if view == LayoutMode::Split {
             let w = ctx.available_rect().width();
             SidePanel::right("uno-sketch")

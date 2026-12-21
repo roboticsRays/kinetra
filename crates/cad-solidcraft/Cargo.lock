@@ -2635,6 +2635,7 @@ dependencies = [
  "base64 0.22.1",
  "cad-values",
  "eframe",
+ "flate2",
  "image",
  "kurbo",
  "rustls",

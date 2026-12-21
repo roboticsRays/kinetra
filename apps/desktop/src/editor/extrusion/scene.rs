@@ -131,7 +131,7 @@ impl Editor {
         cmd.ensure_axes(&self.doc);
         let contours = cmd.pick == Pick::Contours;
         let orbit = cmd.orbit().filter(|_| contours);
-        let preview = contours && cmd.show_preview && cmd.preview.is_some();
+        let preview = contours && cmd.show_preview && !cmd.delay.pending() && cmd.preview.is_some();
         let shown = if preview {
             cmd.preview.as_ref().unwrap_or(&self.doc)
         } else {
@@ -170,7 +170,14 @@ impl Editor {
             let [x, y, _] = projection.point(world.map(|x| x as f32));
             r.min + vec2(x, y)
         };
-        let (size, cam) = preview_frame(ui, r, self.nav.fast, cam, self.nav.motion_until, cmd.dragging());
+        let (size, cam) = preview_frame(
+            ui,
+            r,
+            self.nav.fast,
+            cam,
+            self.nav.motion_until,
+            cmd.dragging(),
+        );
         if !indices.is_empty() {
             if cmd
                 .render
@@ -286,6 +293,9 @@ impl Editor {
         }
         // Zero depth, a temporary invalid cut, or passing through an edge
         // must never drop the captured handle mid-drag.
+        if cmd.delay.pending() && cmd.show_preview {
+            cmd.sweep_outline(painter, r, projection, orbit.as_ref());
+        }
         if cmd.pick == Pick::Axis {
             cmd.pick_axis(ui, painter, res, |q| {
                 let [x, y, _] = projection.point(q.map(|v| v as f32));
@@ -393,6 +403,83 @@ impl Command {
     pub(in crate::editor) fn dragging(&self) -> bool {
         self.grip.is_some() || self.spin.grip.is_some()
     }
+    // During a drag, draw the moving profiles and their generators over the
+    // unmodified stock. No proxy mesh enters the history or intersection tests.
+    fn sweep_outline(
+        &self,
+        painter: &Painter,
+        r: Rect,
+        proj: view::Projection,
+        orbit: Option<&revolution::Orbit>,
+    ) {
+        let params = &self.input.params;
+        let angle = params.angle().unwrap_or_default();
+        let steps = if orbit.is_some() {
+            (angle.abs() / 12.).ceil().clamp(1., 30.) as usize
+        } else {
+            1
+        };
+        let poses = (0..=steps)
+            .map(|k| orbit.map(|o| o.turn_pose(angle * k as f64 / steps as f64)))
+            .collect::<Vec<_>>();
+        let screen = |xy: Pt, k: usize| {
+            let world = if let Some(pose) = poses[k] {
+                pose.point(point(self.frame, xy[0], xy[1], 0.))
+            } else {
+                let z = match params.direction {
+                    Direction::Symmetric => {
+                        params.start + (if k == 0 { -0.5 } else { 0.5 }) * params.distance[0]
+                    }
+                    Direction::Two => params.end(1 - k, xy),
+                    Direction::One if k == 0 => params.start,
+                    _ => params.end(0, xy),
+                };
+                point(self.frame, xy[0], xy[1], z)
+            };
+            let [x, y, _] = proj.point(world.map(|v| v as f32));
+            r.min + vec2(x, y)
+        };
+        let mut sides = epaint::Mesh::default();
+        for &idx in &self.input.selected {
+            for path in &self.paths[idx] {
+                let stride = path.len().div_ceil(480).max(1);
+                let mut contour = path.iter().copied().step_by(stride).collect::<Vec<_>>();
+                if contour.last() != path.last()
+                    && let Some(&v) = path.last()
+                {
+                    contour.push(v);
+                }
+                if contour.len() < 2 {
+                    continue;
+                }
+                let lines = contour.len().div_ceil(8).max(1);
+                for k in 0..=steps {
+                    let end = k == 0 || k == steps;
+                    let outline = contour.iter().map(|&xy| screen(xy, k)).collect::<Vec<_>>();
+                    if end {
+                        painter.add(Shape::line(outline.clone(), Stroke::new(1.7, BLUE)));
+                    }
+                    let base = sides.vertices.len() as u32;
+                    for (i, &p) in outline.iter().enumerate() {
+                        sides.colored_vertex(p, Color32::from_rgba_unmultiplied(35, 128, 245, 32));
+                        if k > 0 && i > 0 {
+                            let q = base + i as u32;
+                            let prev = q - contour.len() as u32;
+                            sides.add_triangle(prev - 1, prev, q);
+                            sides.add_triangle(prev - 1, q, q - 1);
+                        }
+                    }
+                }
+                for &xy in contour.iter().step_by(lines) {
+                    painter.add(Shape::line(
+                        (0..=steps).map(|k| screen(xy, k)).collect(),
+                        Stroke::new(1.2, BLUE),
+                    ));
+                }
+            }
+        }
+        painter.add(Shape::mesh(sides));
+    }
     fn manipulators(
         &mut self,
         ui: &mut Ui,
@@ -410,7 +497,7 @@ impl Command {
             r.min + vec2(x, y)
         };
         let mut params = self.input.params.clone();
-        if let Some(next) = &self.preview
+        if !self.delay.pending() && let Some(next) = &self.preview
             && let Some(part) = next.selected.map(|i| &next.parts[i])
         {
             let actual = if self.input.mode.boolean() {

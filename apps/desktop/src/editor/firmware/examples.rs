@@ -86,6 +86,13 @@ const SAMPLES: &[Example] = &[
         "электролит ёмкость таймер резистор D9"
     ),
     example!(
+        "DriveBot",
+        MOTION,
+        "Робот на двух моторах",
+        "L298N · движение, поворот и свет",
+        "полигон колёса гусеницы TT LED симуляция"
+    ),
+    example!(
         "MotorTT",
         MOTION,
         "Мотор TT и L298N",
@@ -426,7 +433,7 @@ mod tests {
                 .map(|e| e.name)
                 .collect::<Vec<_>>()
         };
-        assert_eq!(find(ALL, "d13"), ["Blink", "SerialLed"]);
+        assert_eq!(find(ALL, "d13"), ["Blink", "DriveBot", "SerialLed"]);
         assert_eq!(find(LIGHT, "монитор порта"), ["SerialLed"]);
         assert_eq!(find(MOTION, "sg90 монитор порта"), ["SerialSG90"]);
         assert_eq!(find(MOTION, "nema17"), ["CncShield", "Stepper"]);

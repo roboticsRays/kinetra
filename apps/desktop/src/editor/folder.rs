@@ -15,7 +15,7 @@ pub(super) struct Usage {
 mod tests;
 
 const INDEX: &str = "project.sldrproj";
-const ASSEMBLY: &str = "Сборка.sldrcad";
+pub(super) const ASSEMBLY: &str = "Сборка.sldrcad";
 const FIRST: &str = "Деталь 1.sldrcad";
 const VERSION: &str = "solidarcad.project/1";
 
@@ -100,6 +100,9 @@ impl Document {
     }
 }
 impl Project {
+    pub(super) fn assembly_tab(&self) -> Option<&Document> {
+        self.tabs.get(ASSEMBLY).map(|tab| &tab.doc)
+    }
     fn create(parent: &Path, name: &str, first: &Document, arduino: bool) -> Result<PathBuf> {
         if !valid_name(name) {
             return Err("Проверьте имя новой папки".into());
@@ -430,19 +433,24 @@ enum Action {
     Import,
 }
 pub(super) struct Form {
+    step_files: bool,
     action: Action,
     name: String,
-    path: String,
+    pub(super) path: String,
     include: bool,
     discard: bool,
     arduino: bool,
-    error: String,
+    pub(super) error: String,
     browse: bool,
     entries: Vec<(String, bool)>,
 }
 impl Form {
+    pub(super) fn model_picker(path: String, step_files: bool) -> Self {
+        Self { step_files, ..Self::new(Action::Import, path) }
+    }
     fn new(action: Action, path: String) -> Self {
         Self {
+            step_files: false,
             action,
             path,
             name: String::new(),
@@ -464,7 +472,9 @@ impl Form {
             if t.is_dir()
                 || (self.action != Action::Create
                     && t.is_file()
-                    && (cad_name(&name) || self.action == Action::Open && name == INDEX))
+                    && if self.step_files {
+                        matches!(name.to_lowercase().rsplit('.').next(), Some("step" | "stp"))
+                    } else { cad_name(&name) || self.action == Action::Open && name == INDEX })
             {
                 files.push((name, t.is_dir()));
             }
@@ -476,7 +486,7 @@ impl Form {
         self.error.clear();
         Ok(())
     }
-    fn choose(&mut self, ui: &mut Ui) {
+    pub(super) fn choose(&mut self, ui: &mut Ui) {
         let mut next = None;
         ui.horizontal(|ui| {
             if ui
@@ -959,6 +969,7 @@ impl Editor {
         }
     }
     pub(super) fn assembly_tools(&mut self, ui: &mut Ui) {
+        self.module_controls(ui);
         if self.folder.is_none() {
             return;
         }

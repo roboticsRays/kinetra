@@ -188,6 +188,9 @@ impl Panel {
         let point = |x, y| at(proj, r, pose.point([x, y, 0.]));
         if stage == Stage::Sized {
             self.size_handles(ui, res, p, r, proj, pose);
+            if self.live.preview && self.live.delay.pending() {
+                self.primitive_outline(p, r, proj, pose);
+            }
             return;
         }
         let Some(mouse) = res.hover_pos() else { return };
@@ -268,6 +271,94 @@ impl Panel {
                 self.error.clear();
                 ui.ctx().request_repaint();
             }
+        }
+    }
+    // Only the dimension handles use this overlay. Once the drag settles the
+    // normal solid preview checks placement, intersections and the operation.
+    fn primitive_outline(&self, p: &Painter, r: Rect, proj: Projection, pose: Pose) {
+        use std::f64::consts::TAU;
+        let args = &self.op.args;
+        let value = |key: &str| args[key].as_f64().unwrap_or_default();
+        let base = match self.key() {
+            "box" => "corner",
+            "cylinder" => "base",
+            _ => "center",
+        };
+        let origin = serde_json::from_value::<P>(args[base].clone()).unwrap_or_default();
+        let screen = |v: P| {
+            at(
+                proj,
+                r,
+                pose.point(std::array::from_fn(|i| origin[i] + v[i])),
+            )
+        };
+        let stroke = Stroke::new(1.7, BLUE);
+        let curve = |count: usize, f: &dyn Fn(f64) -> P| {
+            let path = (0..=count).map(|i| screen(f(i as f64 / count as f64)));
+            p.add(Shape::line(path.collect(), stroke));
+        };
+        let h = value("height");
+        let radius = value("radius");
+        match self.key() {
+            "box" | "cylinder" => {
+                let edge = |i: usize, z: f64| {
+                    let l = value("length");
+                    let w = value("width");
+                    if self.key() == "box" {
+                        [[0., 0., z], [l, 0., z], [l, w, z], [0., w, z]][i % 4]
+                    } else {
+                        let t = i as f64 * TAU / 4.;
+                        [radius * t.cos(), radius * t.sin(), z]
+                    }
+                };
+                for z in [0., h] {
+                    if self.key() == "box" {
+                        p.add(Shape::line(
+                            (0..=4).map(|i| screen(edge(i, z))).collect(),
+                            stroke,
+                        ));
+                    } else {
+                        curve(80, &|t| {
+                            [radius * (TAU * t).cos(), radius * (TAU * t).sin(), z]
+                        });
+                    }
+                }
+                for i in 0..4 {
+                    p.line_segment([screen(edge(i, 0.)), screen(edge(i, h))], stroke);
+                }
+            }
+            "sphere" => {
+                for axis in 0..3 {
+                    curve(80, &|t| {
+                        let mut v = [radius * (TAU * t).cos(), radius * (TAU * t).sin(), 0.];
+                        v.rotate_left(axis);
+                        v
+                    });
+                }
+            }
+            "torus" => {
+                let (major, minor) = (value("major"), value("minor"));
+                for i in 0..4 {
+                    let (s, c) = (i as f64 * TAU / 4.).sin_cos();
+                    let q = major + c * minor;
+                    curve(80, &|t| {
+                        [q * (TAU * t).cos(), q * (TAU * t).sin(), s * minor]
+                    });
+                    curve(48, &|t| {
+                        let d = major + minor * (TAU * t).cos();
+                        [c * d, s * d, minor * (TAU * t).sin()]
+                    });
+                }
+            }
+            "coil" => {
+                let q = value("diameter") * 0.5;
+                let turns = value("turns");
+                curve((turns * 48.).clamp(48., 1024.) as usize, &|t| {
+                    let (s, c) = (turns * TAU * t).sin_cos();
+                    [q * c, q * s, h * t]
+                });
+            }
+            _ => {}
         }
     }
     fn size_handles(
