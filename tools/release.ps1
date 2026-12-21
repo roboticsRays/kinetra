@@ -171,7 +171,7 @@ try {
     & "$dest/Kinetra.exe" --export-components "$dest/sketch-history.sldrcad" "$dest/HistorySTEP" | Out-Null
     if ($LASTEXITCODE -or !(Select-String '25384' "$dest/HistorySTEP/components.csv" -Quiet)) {throw 'History example volume check failed'}
     & "$dest/Kinetra.exe" --sketch "$dest/sketch-history.sldrcad" sketch:1 view "$dest/history-view.svg" | Out-Null
-    if ($LASTEXITCODE -or ([regex]::Matches([IO.File]::ReadAllText("$dest/history-view.svg"), 'Ø16')).Count -ne 2) {throw 'Pasted dimension check failed'}
+    if ($LASTEXITCODE -or ([regex]::Matches((Get-Content -LiteralPath "$dest/history-view.svg" -Raw -Encoding utf8), 'Ø16')).Count -ne 2) {throw 'Pasted dimension check failed'}
     Get-ChildItem $dest -Recurse -File | Get-FileHash | ForEach-Object {
         $_.Hash + '  ' + [IO.Path]::GetRelativePath((Resolve-Path $dest).Path,$_.Path)
     } | Set-Content "$dest/SHA256SUMS.txt"
