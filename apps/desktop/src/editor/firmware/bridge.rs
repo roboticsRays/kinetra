@@ -231,7 +231,7 @@ impl Dialog {
             if !self.target.error.is_empty() {
                 ui.colored_label(Color32::RED, &self.target.error);
             }
-            ui.label("Один STEP на тип устройства. Пустая строка сохраняет уже импортированную модель. Новые устройства без файла останутся только на схеме.");
+            ui.label("Один STEP на тип устройства. Пустая строка сохраняет текущую модель. Чтобы добавить остальные устройства, нажмите «Обновить из схемы» в CAD.");
             ScrollArea::vertical().id_salt("mapping").max_height(ctx.screen_rect().height() * 0.43).show(ui, |ui| {
                 for (k, f) in &mut self.rows {
                     ui.push_id(k, |ui| {
@@ -274,6 +274,19 @@ fn sync(
     imports: Imports,
     remove: bool,
 ) -> Result<String> {
+    reconcile(doc, scene, path, imports, remove, false)
+}
+
+// Explicit STEP mapping may intentionally cover only a subset. CAD placement
+// and simulation also fill unmapped devices, retaining every existing STEP.
+fn reconcile(
+    doc: &mut Document,
+    scene: &mut Scene,
+    path: String,
+    imports: Imports,
+    remove: bool,
+    fill: bool,
+) -> Result<String> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
         .as_nanos() as u64;
@@ -286,16 +299,6 @@ fn sync(
     }
     scene.check()?;
     let rack = &mut doc.views.modules;
-    for p in &mut scene.parts {
-        let k = key(p.kind);
-        if let Some((hash, _)) = imports.get(k)
-            && !rack.mounts.iter().any(|m| {
-                m.circuit == id && Some(m.device) == p.device && m.kind == k && &m.model == hash
-            })
-        {
-            p.shaft = modules::shaft(k, hash);
-        }
-    }
     let wanted: BTreeSet<_> = devices(scene).map(|(d, _)| d.unwrap()).collect();
     if remove {
         rack.mounts
@@ -313,7 +316,16 @@ fn sync(
     for (hash, model) in imports.values() {
         rack.models.insert(hash.clone(), model.clone());
     }
-    for m in &rack.mounts {
+    // Do not decode a heavy vendor STEP on the UI thread just to revisit
+    // an already placed assembly. Rack::ready handles the cold render.
+    let needs_layout = devices(scene).any(|(device, kind)| {
+        (fill || imports.contains_key(kind))
+            && !rack
+                .mounts
+                .iter()
+                .any(|m| m.circuit == id && Some(m.device) == device)
+    });
+    for m in rack.mounts.iter().filter(|_| needs_layout) {
         let [w, h, d] = rack.models[&m.model].geometry()?.size;
         let pose = m.pose();
         for x in [-w / 2., w / 2.] {
@@ -324,8 +336,11 @@ fn sync(
             }
         }
     }
+    let start = next;
+    let (mut y, mut row_height) = (0., 0_f64);
     let mut count = 0;
-    for (index, (device, kind)) in devices(scene).enumerate() {
+    let entries: Vec<_> = devices(scene).collect();
+    for (index, (device, kind)) in entries.into_iter().enumerate() {
         let device = device.unwrap();
         let (reference, caption) = Lab::device_label(scene, index + usize::from(!scene.has_board));
         let name = format!("{reference} · {caption}");
@@ -333,22 +348,53 @@ fn sync(
             .mounts
             .iter_mut()
             .find(|m| m.circuit == id && m.device == device);
-        if let Some((hash, model)) = imports.get(kind) {
-            let g = model.geometry()?;
+        let part = index
+            .checked_sub(usize::from(scene.has_board))
+            .map(|i| &mut scene.parts[i]);
+        let builtin;
+        let mut choice = imports.get(kind);
+        if choice.is_none()
+            && fill
+            && old
+                .as_ref()
+                .is_none_or(|m| m.kind != kind || modules::standard(&m.model))
+        {
+            builtin = Model::standard(kind, part.as_ref().map_or(1, |p| p.value));
+            rack.models
+                .entry(builtin.0.clone())
+                .or_insert_with(|| builtin.1.clone());
+            choice = Some(&builtin);
+        }
+        if let Some((hash, _)) = choice {
+            if let Some(p) = part
+                && (old
+                    .as_ref()
+                    .is_none_or(|m| m.model != *hash || m.kind != kind)
+                    || modules::standard(hash))
+            {
+                p.shaft = modules::shaft(kind, hash);
+            }
+            let g = rack.models[hash].geometry()?;
             warnings += g.warnings;
             if let Some(m) = old {
                 m.model = hash.clone();
                 m.kind = kind.into();
                 m.name = name;
             } else {
+                if next > start && next + g.size[0] - start > 175. {
+                    next = start;
+                    y -= row_height + 10.;
+                    row_height = 0.;
+                }
                 let x = next + 8. + g.size[0] * 0.5;
+                row_height = row_height.max(g.size[1]);
                 rack.mounts.push(Mount {
                     circuit: id,
                     device,
                     kind: kind.into(),
                     model: hash.clone(),
                     name,
-                    xyz: [x, 0., 0.],
+                    xyz: [x, y - g.size[1] * 0.5, 0.],
                     degrees: [0.; 3],
                     hidden: false,
                 });
@@ -442,7 +488,11 @@ impl Editor {
         lab.remember(old);
         lab.stage.set_model(doc);
         lab.stage.notice = report;
-        self.code.view = LayoutMode::Simulation;
+        if in_folder || active {
+            self.begin_electronics_placement();
+        } else {
+            self.navigate(WorkspaceMode::Sim);
+        }
         self.code.log = if in_folder {
             "Сохраните проект целиком".into()
         } else if active {
@@ -453,22 +503,123 @@ impl Editor {
         self.code.show_files = false;
         Ok(())
     }
-    pub(in crate::editor) fn code_workspace(&mut self, ctx: &Context) {
-        self.code.ui(ctx, &self.shell);
-        let i = self.code.active;
-        if std::mem::take(&mut self.code.request_model)
-            && let Some(lab) = &self.code.files[i].lab
-            && lab.scene.assembly.is_some()
+
+    fn active_assembly(&self) -> Result<Document> {
+        if !self.is_assembly()
+            && let Some(project) = &self.folder
         {
-            let result = self.robot_doc(&target(self, &lab.scene));
-            let stage = &mut self.code.files[i].lab.as_mut().unwrap().stage;
+            if let Some(doc) = project.assembly_tab() {
+                return Ok(doc.clone());
+            }
+            return self.robot_doc(&project.root.join(folder::ASSEMBLY));
+        }
+        Ok(self.doc.clone())
+    }
+
+    pub(super) fn place_circuit(&mut self) -> Result<()> {
+        let i = self.code.active;
+        let mut scene = self.code.files[i]
+            .lab
+            .as_ref()
+            .ok_or("Выберите скетч Arduino")?
+            .drawing_scene()?
+            .clone();
+        if !scene.has_board && scene.parts.is_empty() && scene.assembly.is_none() {
+            return Err("Добавьте устройства на схему в программировании".into());
+        }
+        let path = if self.folder.is_some() {
+            folder::ASSEMBLY.to_owned()
+        } else if Path::new(&self.path).is_file() {
+            std::path::absolute(&self.path)?.display().to_string()
+        } else {
+            "@active".to_owned()
+        };
+        let mut doc = self.active_assembly()?;
+        let report = reconcile(&mut doc, &mut scene, path, Imports::new(), true, true)?;
+        if self.folder.is_some() {
+            self.switch_tab(folder::ASSEMBLY)?;
+        }
+        if doc.views.modules != self.doc.views.modules {
+            let before = self.doc.revision;
+            self.change(doc);
+            if before == self.doc.revision {
+                return Err(self.message.clone().into());
+            }
+        }
+        let lab = self.code.files[i].lab.as_mut().unwrap();
+        let old = std::mem::replace(&mut lab.scene, scene);
+        lab.remember(old);
+        self.begin_electronics_placement();
+        self.message = report;
+        Ok(())
+    }
+
+    // Prepare a transient copy. Merely switching workspaces never edits the
+    // drawing or writes to an external assembly, even on a first preview.
+    fn stage_document(&self) -> Result<(Document, Scene, bool)> {
+        let lab = self.code.files[self.code.active]
+            .lab
+            .as_ref()
+            .ok_or("Выберите скетч")?;
+        let mut scene = lab.drawing_scene()?.clone();
+        let mut doc = match scene.assembly.as_ref() {
+            None => self.active_assembly()?,
+            Some(link)
+                if link.path == "@active"
+                    || (link.path == folder::ASSEMBLY && self.folder.is_some())
+                    || self
+                        .doc
+                        .views
+                        .modules
+                        .mounts
+                        .iter()
+                        .any(|m| m.circuit == link.id) =>
+            {
+                self.active_assembly()?
+            }
+            Some(_) => self.robot_doc(&target(self, &scene))?,
+        };
+        let before = doc.views.modules.clone();
+        let path = scene
+            .assembly
+            .as_ref()
+            .map_or_else(|| "@active".into(), |l| l.path.clone());
+        reconcile(&mut doc, &mut scene, path, Imports::new(), true, true)?;
+        let changed = doc.views.modules != before;
+        Ok((doc, scene, changed))
+    }
+    pub(super) fn refresh_stage(&mut self) {
+        let result = self.stage_document();
+        if let Some(lab) = &mut self.code.files[self.code.active].lab {
+            let stage = &mut lab.stage;
             match result {
-                Ok(doc) => stage.set_model(doc),
+                Ok((doc, scene, changed)) => {
+                    let arena = lab.scene.assembly.is_none() && scene.world.chassis.is_some();
+                    stage.set_model(doc);
+                    stage.arena = arena;
+                    if changed {
+                        stage.notice="Предпросмотр схемы. Нажмите «Расставить в CAD», чтобы добавить устройства в сборку.".into();
+                    }
+                    if scene != lab.scene {
+                        stage.preview = Some(scene);
+                    }
+                }
                 Err(e) => {
                     *stage = Default::default();
                     stage.notice = e.to_string();
                 }
             }
+        }
+    }
+
+    pub(in crate::editor) fn code_workspace(&mut self, ctx: &Context) {
+        self.code.ui(ctx, &self.shell);
+        let i = self.code.active;
+        if std::mem::take(&mut self.code.request_assembly) {
+            if let Err(e) = self.place_circuit() {
+                self.code.log = e.to_string();
+            }
+            return;
         }
         if std::mem::take(&mut self.code.request_link)
             && let Some(lab) = &self.code.files[i].lab

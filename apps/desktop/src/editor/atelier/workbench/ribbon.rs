@@ -190,6 +190,7 @@ impl Editor {
             Model | Sketch => DESIGN,
             Drawing => DRAWING,
             Code => PROGRAMMING,
+            Sim => SIMULATION,
         };
         let screen = ui.ctx().screen_rect().width();
         let side = ui

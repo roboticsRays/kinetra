@@ -21,7 +21,7 @@ pub(super) const FAMILIES: &[Family] = &[
     ] },
     Family { key: "arc.", title: "Дуга", methods: &[
         Method { id: "arc.center_point", label: "Из центра", tip: "Центр · начало дуги · конец дуги" },
-        Method { id: "arc.three_point", label: "По трём точкам", tip: "Начало · точка на дуге · конец" },
+        Method { id: "arc.three_point", label: "По трём точкам", tip: "Начало · конец · точка на дуге" },
         Method { id: "arc.tangent", label: "Касательная дуга", tip: "Конец опорной кривой · конец дуги" },
     ] },
     Family { key: "polygon.", title: "Многоугольник", methods: &[
@@ -34,7 +34,7 @@ pub(super) const FAMILIES: &[Family] = &[
         Method { id: "slot.overall", label: "По габариту", tip: "Крайние точки паза · ширина" },
         Method { id: "slot.center_point", label: "Из центра", tip: "Середина паза · центр дуги · ширина" },
         Method { id: "slot.arc_center", label: "Дуговой из центра", tip: "Центр дуги · начало · конец · ширина" },
-        Method { id: "slot.arc_three_point", label: "Дуговой по трём точкам", tip: "Начало · точка на дуге · конец · ширина" },
+        Method { id: "slot.arc_three_point", label: "Дуговой по трём точкам", tip: "Начало · конец · точка на дуге · ширина" },
     ] },
     Family { key: "spline.", title: "Сплайн", methods: &[
         Method { id: "spline.fit_point", label: "По точкам", tip: "Точки на кривой · Enter для завершения" },

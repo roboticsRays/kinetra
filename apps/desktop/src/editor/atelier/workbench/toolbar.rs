@@ -363,11 +363,11 @@ mod tests {
                 "line".into(),
             ],
         );
-        layout.insert("modify".into(), vec![]);
+        layout.insert("modify".into(), vec!["break".into(),"fillet".into(),"scale".into(),"extend".into()]);
         save(&path, &layout).unwrap();
         let restored = restore(&path);
         assert_eq!(restored["create"], ["circle.center", "line"]);
-        assert!(restored["modify"].is_empty());
+        assert_eq!(restored["modify"],["fillet"]);
         save(&path, &PinLists::new()).unwrap();
         assert!(restore(&path).is_empty());
         std::fs::remove_file(path).unwrap();

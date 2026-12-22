@@ -4,7 +4,7 @@ use eframe::egui::{self, Modifiers};
 
 #[derive(Default)]
 pub(super) struct Search {
-    active: bool,
+    pub(super) active: bool,
     focus: bool,
     text: String,
 }
@@ -66,7 +66,7 @@ impl Studio2 {
                 if let Some((name,_))=query.split_once('{') {
                     let k=name.trim().strip_prefix("sketch.").unwrap_or(name.trim());
                     let args=query[name.len()..].trim();
-                    let valid=allowed(k) && serde_json::from_str::<V>(args)
+                    let valid=allowed(k) && !legacy_modify(k) && serde_json::from_str::<V>(args)
                         .is_ok_and(|v|v.is_object() && !unsafe_input(&v));
                     if valid {
                         ui.label(format!("{}  ·  {}",label(k),k));

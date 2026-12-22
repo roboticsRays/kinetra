@@ -5,6 +5,12 @@ use eframe::egui::{ImageData, TextureId, epaint::Primitive};
 use image::{Rgb, RgbImage};
 use std::collections::HashMap;
 use std::path::Path;
+mod sizing;
+mod contours;
+mod modify;
+mod movement;
+mod axes;
+mod plane_support;
 
 #[derive(Default)]
 struct Atlas(HashMap<TextureId, ([usize; 2], Vec<Color32>)>);
@@ -1146,7 +1152,10 @@ fn line_continuation_does_not_cover_dimensions_or_snap_hint() {
         w.frame(vec![Event::Text("25".into())]);
         w.key(Key::Tab, false);
         w.frame(vec![Event::Text("30".into())]);
-        w.key(Key::Enter, false);
+        // A click continues a line chain with the typed dimensions. Enter now
+        // completes the whole command and dismisses its settings.
+        w.click(w.point(12., -18.));
+        assert!(w.a().continuation, "{pct}% {}", w.a().report);
         w.frame(vec![]);
         let out = w.frame(vec![Event::PointerMoved(origin)]);
         let labels = out
@@ -2104,7 +2113,7 @@ fn workspace_selector_switches_editors_and_guards_the_draft() {
             w.click(at);
             assert!(w.editor.sk_ui.popup(), "{current}");
             let out = w.frame(vec![]);
-            let rows = ["Проектирование", "Чертёж", "Программирование"]
+            let rows = ["Проектирование", "Чертёж", "Программирование", "Симуляция"]
                 .map(|t| w.visible(&out, t));
             assert!(rows.iter().all(|p| p.x < 320. && p.y > at.y));
             assert!(rows.windows(2).all(|p| (p[1].y - p[0].y - 36.).abs() < 1.));
@@ -2115,7 +2124,8 @@ fn workspace_selector_switches_editors_and_guards_the_draft() {
             ("Главное меню", "workspace-home", 0, Model),
             ("Проектирование", "workspace-model", 1, Drawing),
             ("Чертёж", "workspace-drawing", 2, Code),
-            ("Программирование", "workspace-code", 0, Model),
+            ("Программирование", "workspace-code", 3, Sim),
+            ("Симуляция", "workspace-sim", 0, Model),
         ] {
             let rows = open(&mut w, current, file);
             w.click(rows[row]);
@@ -2221,14 +2231,19 @@ fn sketch_methods_pick_and_protect_unfinished_geometry() {
         } else {
             w.editor.draft.as_mut().unwrap().studio.as_mut().unwrap().choose("rectangle.center");
         }
-        // Use the actual painted button bounds, also on the compact palette.
+        // Chamfer methods live in the floating window. Other methods remain
+        // on the right, including on the compact palette.
         let buttons = |w: &mut Workbench| {
             w.frame(vec![]);
             let out = w.frame(vec![]);
+            let window = w.a().tool.starts_with("chamfer.").then(||
+                w.ctx.memory(|m| m.area_rect(Id::new(("sketch-modify", "Фаска")))).unwrap()
+            );
             let mut cells = vec![];
             for s in &out.shapes {
                 if let Shape::Rect(r) = &s.shape
-                    && r.rect.left() > size[0] as f32 / w.pp - 310.
+                    && window.map_or_else(||r.rect.left() > size[0] as f32 / w.pp - 310.,
+                        |panel| panel.contains_rect(r.rect))
                     && (35.0..=44.1).contains(&r.rect.width())
                     && (r.rect.height() - r.rect.width()).abs() < 0.1
                 {
@@ -4137,3 +4152,6 @@ fn exchange_stl_from_viewport_to_solid() {
     assert_eq!(w.editor.doc.parts.len(), 1);
     w.save_frame("stl-solid", 100, size);
 }
+
+mod construction;
+mod solid_modify;

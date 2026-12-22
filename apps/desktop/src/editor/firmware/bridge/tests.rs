@@ -9,6 +9,95 @@ fn scene() -> Scene {
 }
 
 #[test]
+fn electronics_reconcile_offline_and_run() -> Result<()> {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/ServoBench/project.sldrproj");
+    let mut e = Editor::new(Studio::new(build(Plate::SAMPLE)?));
+    e.open_simulation(path.to_str());
+    assert!(e.is_assembly(), "{}", e.message);
+    assert_eq!(e.doc.parts.len(), 2);
+    let (doc, mut scene, _) = e.stage_document()?;
+    assert_eq!(doc.views.modules.mounts.len(), 4);
+    let mut sim = Simulation::new(compile(&e.code.files[e.code.active].text)?, &scene)?;
+    sim.advance(&scene, 500)?;
+    let first = doc.views.modules.meshes(Some((&scene, &sim)));
+    let rotor = doc
+        .views
+        .modules
+        .piece_owners()
+        .iter()
+        .position(|&i| i == 1)
+        .unwrap();
+    assert_eq!(first.iter().filter(|p| p.2.is_some()).count(), 2);
+    for _ in 0..6 {
+        sim.advance(&scene, 500)?;
+    }
+    let second = doc.views.modules.meshes(Some((&scene, &sim)));
+    assert!(second.iter().all(|p| p.2.is_none()));
+    assert_ne!(first[rotor].0.positions, second[rotor].0.positions);
+    assert_eq!(first[rotor + 1].0.positions, second[rotor + 1].0.positions);
+    let mut doc = doc;
+    let m = &mut doc.views.modules.mounts[1];
+    m.xyz = [0.1, 10.5, 50.2];
+    m.degrees = [37., 20., 90.];
+    let placed = m.clone();
+    scene.remove(2);
+    let mut strip = Device::new(Kind::Ws2812b, [20., -100.]);
+    strip.value = 17;
+    scene.parts.push(strip);
+    reconcile(
+        &mut doc,
+        &mut scene,
+        folder::ASSEMBLY.into(),
+        Imports::new(),
+        true,
+        true,
+    )?;
+    let restored = File::restore(serde_json::from_slice(&doc.bytes()?)?)?;
+    let rack = &restored.views.modules;
+    assert_eq!(rack.mounts.len(), 4);
+    assert!(rack.mounts.contains(&placed));
+    assert!(!rack.mounts.iter().any(|m| m.kind == "led"));
+    let strip = rack.mounts.iter().find(|m| m.kind == "ws2812b").unwrap();
+    assert_eq!(
+        rack.models[&strip.model]
+            .geometry()?
+            .pieces
+            .iter()
+            .filter(|p| p.name == "Линза")
+            .count(),
+        17
+    );
+    Ok(())
+}
+
+#[test]
+fn electronics_preview_does_not_change_documents() -> Result<()> {
+    let mut e = Editor::new(Studio::new(build(Plate::SAMPLE)?));
+    e.open_arduino(None);
+    e.code.open_sketch(
+        "DriveBot",
+        include_str!("../../../../../../examples/DriveBot/DriveBot.ino"),
+        scene(),
+    );
+    let original = e.doc.bytes()?;
+    let (preview, linked, changed) = e.stage_document()?;
+    assert!(changed);
+    assert_eq!(preview.views.modules.mounts.len(), linked.parts.len() + 1);
+    assert_eq!(e.doc.bytes()?, original);
+    assert_eq!(
+        e.code.files[e.code.active].lab.as_ref().unwrap().scene,
+        scene()
+    );
+    e.place_circuit()?;
+    let bytes = e.doc.bytes()?;
+    e.place_circuit()?;
+    assert_eq!(bytes, e.doc.bytes()?);
+    assert!(!e.stage_document()?.2);
+    Ok(())
+}
+
+#[test]
 fn assigned_models_survive_reordering_removal_and_offline_reopen() -> Result<()> {
     let root = tempfile::tempdir()?;
     let file = root.path().join("TT-6V-481-200RP Motor.stp");
@@ -145,7 +234,7 @@ fn simulation_and_link_dialog_render_in_small_windows() -> Result<()> {
         include_str!("../../../../../../examples/DriveBot/DriveBot.ino"),
         scene(),
     );
-    e.code.view = LayoutMode::Simulation;
+    e.navigate(WorkspaceMode::Sim);
     for link in [false, true] {
         e.code.request_link = link;
         let output = ctx.run(
@@ -153,7 +242,13 @@ fn simulation_and_link_dialog_render_in_small_windows() -> Result<()> {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1024., 680.))),
                 ..Default::default()
             },
-            |ctx| e.code_workspace(ctx),
+            |ctx| {
+                if link {
+                    e.code_workspace(ctx)
+                } else {
+                    e.simulation_workspace(ctx)
+                }
+            },
         );
         assert!(!output.shapes.is_empty());
     }

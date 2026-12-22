@@ -202,7 +202,7 @@ impl Op {
             _ => label(&self.key).into(),
         }
     }
-    fn new(k: &str, face: Option<&Support>) -> Self {
+    pub(super) fn new(k: &str, face: Option<&Support>) -> Self {
         let o = face.map_or([0.; 3], |f| f.frame[3]);
         let point = face
             .and_then(|f| {
@@ -747,6 +747,7 @@ impl Editor {
         }
         match k {
             "press_pull" => self.press_pull(),
+            "silhouette" => self.begin_silhouette(),
             "create_sketch" => self.choose_plane(),
             "extrude" => self.begin_pull(None),
             "revolve" => {
@@ -915,10 +916,12 @@ impl Editor {
             return;
         };
         let mut form =
-            settings::Form::begin(ui, panel.icon(), &panel.op.title(), !panel.error.is_empty());
+            settings::Form::begin(ui, panel.icon(), &panel.modify_title(), !panel.error.is_empty());
         if form.reset {
+            let silhouette = panel.is_silhouette();
             panel = Panel::new(panel.initial.0.clone(), panel.initial.1, panel.live.original.or(panel.active));
             panel.start_interaction(self);
+            if silhouette { panel.start_silhouette(self); }
         }
         let commit = panel.take_accept(ui.ctx());
         let key = panel.op.key.clone();
@@ -1046,12 +1049,14 @@ impl Panel {
             return;
         }
         let before = (self.op.clone(), self.raw.clone(), self.target);
+        let guided = self.guided();
         let has_position = self
             .op
             .args
             .as_object()
             .is_some_and(|a| a.iter().any(|(k, v)| position_field(k, v)));
         if self.raw.is_none()
+            && !guided
             && (has_position
                 || self.op.derived.is_some()
                 || sections::uses_sketch(&self.op.key)
@@ -1206,6 +1211,8 @@ impl Panel {
                     _ => self.error = "Нужен JSON-объект".into(),
                 }
             }
+        } else if self.modify_parameters(ui) {
+            // Dedicated dimensions and selectors are kept in sync with the viewport.
         } else {
             if self.op.key == "thread" {
                 ui.small("Задайте точку цилиндрической грани. Стандарт и обозначение — в дополнительных параметрах.");
@@ -1248,7 +1255,8 @@ fn input(ui: &mut Ui, k: &str, v: &mut V) {
         "tab_width" => "Ширина шипа, мм",
         "from" => "От точки",
         "to" => "До точки",
-        "target" => "Целевая плоскость",
+        "from_plane" => "Исходная плоскость",
+        "to_plane" | "target" => "Целевая плоскость",
         "origin" => "Начало",
         "base_radius" => "Базовый радиус",
         "twist" => "Закручивание",
@@ -3047,26 +3055,5 @@ impl Editor {
             op.args["distance"]=json!(v);
         }
         Panel::new(op,Target::Append(i),Some(i)).compute(self.doc.clone())
-    }
-}
-
-impl Editor{
-    pub(in crate::editor) fn begin_silhouette(&mut self){
-        let Some(h)=self.current_hit() else{self.message="Выберите боковую грань цилиндра".into();return;};
-        let Ok(body)=self.doc.parts[h.body].pick_geometry()else{return};
-        let Ok(record)=body.try_record()else{return};
-        let Some(f)=record.faces.get(h.id as usize)else{return};
-        if let kernel::api::record::brep::Surface::Cylinder{frame,..}=&f.surface{
-            let q=self.camera.project_axes().map(|v|v[2] as f64);
-            let o=frame.origin;
-            let dot=|v:[f64;3]|v[0]*q[0]+v[1]*q[1]+v[2]*q[2];
-            let u=dot(frame.x_axis); let v=dot(frame.y_axis);
-            let len=u.hypot(v);
-            if len<1e-8{self.message="Поверните вид поперёк оси цилиндра".into();return;}
-            let q=std::array::from_fn(|i|(u*frame.x_axis[i]+v*frame.y_axis[i])/len);
-            let inv=assembly::Pose::default().relative(self.doc.parts[h.body].spec.component.pose);
-            self.start_model("split_face",Target::Append(h.body));
-            if let Some(p)=&mut self.model_tool{p.op.args["plane"]=json!({"origin":inv.point(o),"normal":inv.dir(q)});}
-        }else{self.message="Для разделения по силуэту выберите цилиндрическую грань".into();}
     }
 }

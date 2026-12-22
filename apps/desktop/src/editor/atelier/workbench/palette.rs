@@ -135,7 +135,7 @@ impl Editor {
         let Some(a) = self.pen() else { return };
         let tool = a.tool.clone();
         let detail = self.sk_ui.details;
-        let editing = tool != "@select" || !a.picks.is_empty() || !a.report.is_empty();
+        let editing = !a.has_modify_dialog() && (tool != "@select" || !a.picks.is_empty() || !a.report.is_empty());
         let r = ui.available_rect_before_wrap();
         let (head, end, margin) = if m.small {
             (38., 48., 10.)
@@ -281,7 +281,7 @@ impl Editor {
                     Studio2::panel(d, ui, &self.doc);
                     ui.separator();
                 }
-                let support = d.support_label();
+                let support = d.support_name.as_deref().unwrap_or_else(|| d.support_label());
                 let Some(a) = d.studio.as_mut() else { return };
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
                 let scale = if m.small {
@@ -299,14 +299,19 @@ impl Editor {
                     22.,
                     true,
                 );
+                let full = format!("Эскиз {} · {support}", d.saved.unwrap_or(self.doc.sketches.len()) + 1);
+                let mut title = full.clone();
+                while !title.is_empty() && width(ui, &title, 14.5, true) > card.width() - x - 40. {
+                    title.pop();
+                }
+                if title != full {
+                    title.pop();
+                    title.push('…');
+                }
                 left(
                     ui,
                     card.left_center() + vec2(x, -10.),
-                    &format!(
-                        "Эскиз {} · {}",
-                        d.saved.unwrap_or(self.doc.sketches.len()) + 1,
-                        support
-                    ),
+                    &title,
                     14.5,
                     true,
                     INK,
@@ -326,7 +331,7 @@ impl Editor {
                     false,
                     color,
                 );
-                hit(ui, card, "status", false).on_hover_text(&a.scene.status);
+                hit(ui, card, "status", false).on_hover_text(format!("{full}\n{}", a.scene.status));
                 if image_button(
                     ui,
                     centered(card.right_center() - vec2(22., 0.), 26.),
@@ -363,7 +368,7 @@ impl Editor {
                     }
                     if !self.sk_ui.folded[i] {
                         let v = &a.scene.view;
-                        let h = 31. * scale;
+                        let h = if m.small { 26. * scale } else { 31. * scale };
                         match i {
                             0 => {
                                 if !editing && let Some(b) = &mut d.spec.book {
@@ -384,6 +389,21 @@ impl Editor {
                                     d.snap = !d.snap || v.no_snap;
                                     if v.no_snap {
                                         action = Some(("snap", true));
+                                    }
+                                }
+                                if tick(
+                                    ui,
+                                    "Привязка к осям",
+                                    h,
+                                    a.palette.axes && a.magnet && !v.no_snap,
+                                    !a.sketch_axes_hidden,
+                                ) {
+                                    a.palette.axes = !a.palette.axes || !a.magnet || v.no_snap;
+                                    if a.palette.axes {
+                                        a.magnet = true;
+                                        if v.no_snap {
+                                            action = Some(("snap", true));
+                                        }
                                     }
                                 }
                                 if tick(ui, "Сечение", h, v.slice, d.on_face.is_some()) {

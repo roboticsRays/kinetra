@@ -1,0 +1,53 @@
+#!/usr/bin/python3 -I
+"""Install one verified Kinetra update after the normal pkexec authorization."""
+import hashlib
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+
+def main(args, source):
+    if os.geteuid() != 0 or len(args) != 3:
+        return 10
+    name, size, digest = args
+    if not (re.fullmatch(r"kinetra-[0-9]+\.[0-9]+\.[0-9]+-(?:0\.preview\.[0-9]+\.)?"
+                         r"[1-9][0-9]*\.redos7_3\.x86_64\.rpm", name)
+            and re.fullmatch(r"[1-9][0-9]{0,9}", size) and int(size) <= 1024**3
+            and re.fullmatch(r"[0-9a-f]{64}", digest)):
+        return 10
+
+    with tempfile.TemporaryDirectory(prefix="kinetra-", dir="/var/tmp") as tmp:
+        path = os.path.join(tmp, name)
+        remaining = int(size)
+        sha = hashlib.sha256()
+        with open(path, "xb") as output:
+            while remaining:
+                data = source.read(min(remaining, 256 * 1024))
+                if not data:
+                    return 10
+                output.write(data)
+                sha.update(data)
+                remaining -= len(data)
+        if source.read(1) or sha.hexdigest() != digest:
+            return 10
+
+        # Do not let a renamed RPM select a different package or architecture.
+        query = ["/usr/bin/rpm", "-q", "--qf", "%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}.rpm"]
+        if subprocess.check_output(query + ["-p", path]) != name.encode():
+            return 10
+        subprocess.run(["/usr/bin/dnf", "-y", "--disablerepo=*", "upgrade", path],
+                       check=True, stdin=subprocess.DEVNULL)
+        # DNF can also exit successfully when no transaction was needed.
+        installed = subprocess.check_output(query + ["kinetra.x86_64"])
+        return 0 if installed == name.encode() else 12
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:], sys.stdin.buffer))
+    except OSError:
+        sys.exit(11)
+    except subprocess.CalledProcessError:
+        sys.exit(12)

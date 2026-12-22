@@ -26,17 +26,55 @@ impl FacePicker {
     }
 }
 
+// Use the very same patches and non-overlapping labels that were painted.
+// Near an edge, prefer the outlined plane to any patch behind that edge.
+fn plane_at(planes: &[viewport::PlanePatch], p: Pos2) -> Option<&viewport::PlanePatch> {
+    let mut inside = None;
+    let mut edge = None;
+    let mut best = 5.;
+    for plane in planes {
+        if plane.label.is_some_and(|r| r.contains(p)) {
+            return Some(plane);
+        }
+        let q = &plane.corners;
+        // Perspective can turn a rectangular patch into a trapezoid.
+        // Interior points lie strictly on the same side of all four edges.
+        let mut sides = 0;
+        for i in 0..4 {
+            let a = q[i];
+            let ab = q[(i + 1) % 4] - a;
+            let cross = ab.x * (p.y - a.y) - ab.y * (p.x - a.x);
+            sides += (cross > 0.) as i32 - (cross < 0.) as i32;
+            let t = ((p - a).dot(ab) / ab.length_sq().max(1e-8)).clamp(0., 1.);
+            let distance = p.distance(a + t * ab);
+            if distance <= best {
+                best = distance;
+                edge = Some(plane);
+            }
+        }
+        if sides == 4 || sides == -4 {
+            inside = Some(plane);
+        }
+    }
+    edge.or(inside)
+}
+
 impl Editor {
     pub(in crate::editor) fn pick_sketch_support(
         &mut self,
         res: &Response,
         painter: &Painter,
-        size: [usize; 2],
+        size: Option<[usize; 2]>,
         fitting: bool,
+        projection: Option<crate::view::Projection>,
+        planes: &[viewport::PlanePatch],
     ) {
         let r = res.rect;
         let pos = res.hover_pos().filter(|_| !res.dragged() && !fitting);
+        let datum = pos.filter(|_| !res.ctx.input(|i| i.modifiers.alt))
+            .and_then(|p| plane_at(planes, p));
         let pixel = pos.and_then(|p| {
+            let size = size?;
             let [x, y] = std::array::from_fn(|i| {
                 (((p[i] - r.min[i]) / r.size()[i] * size[i] as f32) as usize).min(size[i] - 1)
             });
@@ -44,9 +82,9 @@ impl Editor {
         });
         let surface = pixel.filter(|&(part, _)| part != u32::MAX);
         // The small origin planes never intercept a click on a body.
-        if !self.sk_ui.hide_axes
-            && let Some(proj) = self.scene_projection(r)
-        {
+        if !self.sk_ui.hide_axes {
+            let proj = projection.or_else(|| self.scene_projection(r)).unwrap_or_else(||
+                crate::view::Projection::new(self.camera, r.size().into(), [-40.; 3], [40.; 3]));
             let [x, y, _] = proj.point([0.; 3]);
             let origin = r.min + vec2(x, y);
             let extent =
@@ -60,7 +98,8 @@ impl Editor {
                     continue;
                 }
                 let quad = [origin, origin + a, origin + a + b, origin + b];
-                let over = surface.is_none() && pos.is_some_and(|p| workspace::in_quad(p, &quad));
+                let over = datum.is_none() && surface.is_none()
+                    && pos.is_some_and(|p| workspace::in_quad(p, &quad));
                 let color = if over {
                     BLUE
                 } else {
@@ -83,7 +122,26 @@ impl Editor {
                 }
             }
         }
-        let Some(pixel @ (part, id)) = surface else {
+        if let Some(plane) = datum {
+            painter.add(Shape::convex_polygon(
+                plane.corners.to_vec(),
+                Color32::from_rgba_unmultiplied(22, 126, 255, 48),
+                Stroke::new(2., BLUE),
+            ));
+            if let Some(label) = plane.label {
+                painter.rect_stroke(label, 3., Stroke::new(1.5, BLUE), StrokeKind::Outside);
+            }
+            res.clone()
+                .on_hover_cursor(CursorIcon::PointingHand)
+                .on_hover_text(format!(
+                    "Эскиз на плоскости «{}»\nAlt · выбрать под плоскостью", plane.name
+                ));
+            if res.clicked() {
+                self.start_plane_sketch(&plane.name);
+            }
+            return;
+        }
+        let (Some(pixel @ (part, id)), Some(size)) = (surface, size) else {
             return;
         };
         let Some(body) = (0..self.doc.parts.len())
@@ -167,6 +225,7 @@ impl Editor {
         let Some(d) = self.draft.as_ref() else { return };
         let plane = d.spec.plane;
         let mounted = d.on_face.is_some() || d.spec.mount.is_some();
+        let title = if mounted { d.support_label() } else { NORMAL[plane] };
         let labels = d.axis_labels();
         self.draft_canvas(
             ui,
@@ -182,7 +241,6 @@ impl Editor {
         }
         let at = r.min + vec2(16., 15.);
         let home = Rect::from_min_size(at, vec2(34., 32.));
-        let title = if mounted { "Грань" } else { NORMAL[plane] };
         let normal = Rect::from_min_size(at + vec2(40., 0.), vec2(88., 32.));
         outline(ui, home, 6., WHITE, LINE);
         if image_button(ui, home, "House", "Показать весь эскиз", false, true).clicked()
@@ -309,7 +367,9 @@ impl Editor {
         }
     }
     fn plane_scene(&mut self, ui: &mut Ui, r: Rect) {
-        if !self.doc.parts.is_empty() || !self.doc.no_extra_geometry() {
+        if !self.doc.parts.is_empty() || !self.doc.no_extra_geometry()
+            || self.doc.datum_planes().next().is_some()
+        {
             self.scene(ui);
             if self.picking_plane {
                 self.plane_shortcuts(ui, r, None);

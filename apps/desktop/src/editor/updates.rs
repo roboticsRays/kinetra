@@ -1,4 +1,4 @@
-//! Manual Windows updates. Only accept the expected asset from our release repository.
+//! User-initiated updates. Only accept a matching installer from our release repository.
 use eframe::egui;
 use semver::Version;
 use serde::Deserialize;
@@ -22,7 +22,7 @@ struct Release {
     prerelease: bool,
     assets: Vec<Asset>,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct Asset {
     name: String,
     size: u64,
@@ -32,29 +32,122 @@ struct Asset {
 #[derive(Clone, Debug)]
 struct Package {
     version: Version,
+    installer: Installer,
+    // Zero denotes the Windows installer. Linux package revisions start at one.
+    revision: u32,
     url: String,
     size: u64,
     sha256: String,
 }
 
-fn select(entries: Vec<Release>, current: &Version) -> Result<Option<Package>, String> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Installer {
+    Windows,
+    RedOs,
+    Arch,
+}
+
+impl Installer {
+    // Only distribution builds can update a system installation.
+    fn current() -> Option<(Self, u32)> {
+        if cfg!(windows) {
+            return Some((Self::Windows, 0));
+        }
+        if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            return None;
+        }
+        let (kind, revision) = match (
+            option_env!("KINETRA_RPM_REVISION"),
+            option_env!("KINETRA_ARCH_PKGREL"),
+        ) {
+            (Some(rev), None) => (Self::RedOs, rev),
+            (None, Some(rev)) => (Self::Arch, rev),
+            _ => return None,
+        };
+        Some((kind, revision.parse().ok().filter(|n| *n > 0)?))
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::RedOs => "РЕД ОС 7.3 · RPM",
+            Self::Arch => "Arch Linux · pacman",
+            Self::Windows => "Windows x64",
+        }
+    }
+
+    fn extension(self) -> &'static str {
+        match self {
+            Self::RedOs => ".rpm",
+            Self::Arch => ".pkg.tar.zst",
+            Self::Windows => ".exe",
+        }
+    }
+}
+
+fn linux_prefix(v: &Version, installer: Installer) -> Option<String> {
+    let base = format!("kinetra-{}.{}.{}", v.major, v.minor, v.patch);
+    if v.pre.is_empty() {
+        return Some(format!("{base}-"));
+    }
+    let preview = v
+        .pre
+        .as_str()
+        .strip_prefix("preview.")?
+        .parse::<u64>()
+        .ok()?;
+    match installer {
+        Installer::RedOs => Some(format!("{base}-0.preview.{preview}.")),
+        Installer::Arch => Some(format!("{base}preview{preview}-")),
+        Installer::Windows => None,
+    }
+}
+
+fn revision_for(name: &str, version: &Version, installer: Installer) -> Option<u32> {
+    let suffix = match installer {
+        Installer::Windows => {
+            return (name == format!("Kinetra-Setup-{version}-win64.exe")).then_some(0);
+        }
+        Installer::RedOs => ".redos7_3.x86_64.rpm",
+        Installer::Arch => "-x86_64.pkg.tar.zst",
+    };
+    let number = name
+        .strip_prefix(&linux_prefix(version, installer)?)?
+        .strip_suffix(suffix)?;
+    let revision = number.parse::<u32>().ok()?;
+    (revision > 0 && number == revision.to_string()).then_some(revision)
+}
+
+fn select(
+    entries: Vec<Release>,
+    current: &Version,
+    (installer, installed_revision): (Installer, u32),
+) -> Result<Option<Package>, String> {
     let candidate = entries
         .into_iter()
         .filter_map(|r| {
             let v = Version::parse(r.tag_name.strip_prefix('v')?).ok()?;
             if r.draft
                 || !v.build.is_empty()
-                || &v <= current
+                || &v < current
                 || (current.pre.is_empty() && (r.prerelease || !v.pre.is_empty()))
             {
                 return None;
             }
-            let name = format!("Kinetra-Setup-{v}-win64.exe");
-            let asset = r.assets.into_iter().find(|a| a.name == name)?;
-            Some((v, asset))
+            let (revision, asset) = r
+                .assets
+                .into_iter()
+                .filter_map(|asset| {
+                    let revision = revision_for(&asset.name, &v, installer)?;
+                    Some((revision, asset))
+                })
+                .max_by_key(|(revision, _)| *revision)?;
+            if &v == current && revision <= installed_revision {
+                return None;
+            }
+            Some((v, revision, asset))
         })
-        .max_by(|a, b| a.0.cmp(&b.0));
-    let Some((version, asset)) = candidate else {
+        .max_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
+    let Some((version, revision, asset)) = candidate else {
         return Ok(None);
     };
     let url = format!("{RELEASES}/download/v{version}/{}", asset.name);
@@ -72,6 +165,8 @@ fn select(entries: Vec<Release>, current: &Version) -> Result<Option<Package>, S
     }
     Ok(Some(Package {
         version,
+        installer,
+        revision,
         url,
         size: asset.size,
         sha256: digest.to_ascii_lowercase(),
@@ -187,7 +282,8 @@ fn check_feed() -> Outcome {
     let releases =
         serde_json::from_reader(input).map_err(|_| "Не удалось прочитать список выпусков.")?;
     let current = Version::parse(env!("CARGO_PKG_VERSION")).expect("Cargo version");
-    Ok(select(releases, &current)?.map_or(State::Current, State::Available))
+    let installed = Installer::current().ok_or("Недоступно для этой сборки.")?;
+    Ok(select(releases, &current, installed)?.map_or(State::Current, State::Available))
 }
 
 // Hash the bytes being written and reject both truncated and oversized responses.
@@ -225,7 +321,7 @@ fn copy_verified(
 fn download(p: Package, progress: Arc<AtomicU64>) -> Outcome {
     let mut file = tempfile::Builder::new()
         .prefix("Kinetra-Setup-")
-        .suffix(".exe")
+        .suffix(p.installer.extension())
         .tempfile()
         .map_err(|_| "Не удалось создать временный файл.")?;
     copy_verified(get(&p.url, 1800)?.into_reader(), &mut file, &p, &progress)?;
@@ -259,6 +355,47 @@ fn install(p: Package, path: tempfile::TempPath) -> Outcome {
     Ok(State::Started)
 }
 
+#[cfg(target_os = "linux")]
+fn install(p: Package, path: tempfile::TempPath) -> Outcome {
+    use std::io::Seek;
+    use std::process::Command;
+    let name = p.url.rsplit('/').next().unwrap_or_default();
+    if Installer::current().map(|(kind, _)| kind) != Some(p.installer)
+        || revision_for(name, &p.version, p.installer) != Some(p.revision)
+    {
+        return Err("Этот пакет не подходит для установленной Кинетры.".into());
+    }
+    let (helper, log) = match p.installer {
+        Installer::RedOs => ("/usr/libexec/kinetra-update", "/var/log/dnf.log"),
+        Installer::Arch => ("/usr/lib/kinetra/kinetra-update", "/var/log/pacman.log"),
+        Installer::Windows => return Err("Требуется пакет Linux.".into()),
+    };
+    // Pass the same open file through stdin. The privileged helper never opens a
+    // user-supplied path, and verifies its private copy after authentication.
+    let mut file = std::fs::File::open(&path).map_err(|_| "Не удалось открыть пакет.")?;
+    copy_verified(&mut file, std::io::sink(), &p, &AtomicU64::default())?;
+    file.rewind().map_err(|_| "Не удалось прочитать пакет.")?;
+    let status = Command::new("/usr/bin/pkexec")
+        .args(["--disable-internal-agent", helper, name])
+        .arg(p.size.to_string())
+        .arg(&p.sha256)
+        .stdin(file)
+        .status()
+        .map_err(|_| "Не удалось запустить pkexec. Проверьте установку polkit.")?;
+    match status.code() {
+        Some(0) => Ok(State::Started),
+        Some(126) => Err("Установка отменена.".into()),
+        Some(127) => Err(
+            "Нет разрешения на установку. Проверьте агент polkit в сеансе рабочего стола.".into(),
+        ),
+        Some(10) => Err("Проверка пакета перед установкой не пройдена.".into()),
+        Some(11) => Err("Не удалось сохранить пакет. Проверьте место в /var/tmp.".into()),
+        _ => Err(format!(
+            "Обновление не подтверждено. Проверьте зависимости и журнал {log}."
+        )),
+    }
+}
+
 #[derive(Default)]
 enum State {
     #[default]
@@ -279,7 +416,10 @@ pub(super) struct Updates {
 
 impl Updates {
     pub(super) fn check(&mut self) {
-        if cfg!(windows) && self.job.is_none() && !matches!(self.state, State::Ready(..)) {
+        if Installer::current().is_some()
+            && self.job.is_none()
+            && !matches!(self.state, State::Ready(..) | State::Started)
+        {
             self.message = "Проверяем выпуски на GitHub…";
             self.job = Some(std::thread::spawn(check_feed));
         }
@@ -290,8 +430,12 @@ impl Updates {
             ui.strong("Обновления");
             ui.hyperlink_to("Выпуски на GitHub", RELEASES);
         });
-        if !cfg!(windows) {
-            return;
+        match Installer::current() {
+            None => return,
+            Some((Installer::Windows, _)) => (),
+            Some((kind, revision)) => {
+                ui.label(format!("{}, редакция {revision}", kind.label()));
+            }
         }
         if let Some(job) = self.job.take() {
             if !job.is_finished() {
@@ -330,11 +474,24 @@ impl Updates {
                 ui.colored_label(ui.visuals().error_fg_color, reason);
             }
             State::Started => {
-                ui.label("Сохраните работу и закройте Кинетру для продолжения установки.");
+                if cfg!(windows) {
+                    ui.label("Сохраните работу и закройте Кинетру для продолжения установки.");
+                } else {
+                    ui.label("Обновление установлено. Сохраните работу и перезапустите Кинетру.");
+                }
                 return;
             }
             State::Available(p) => {
-                ui.label(format!("Доступна Кинетра {} для Windows x64.", p.version));
+                if p.revision > 0 {
+                    ui.label(format!(
+                        "Доступна Кинетра {} · {}, редакция {}.",
+                        p.version,
+                        p.installer.label(),
+                        p.revision
+                    ));
+                } else {
+                    ui.label(format!("Доступна Кинетра {} для Windows x64.", p.version));
+                }
                 if ui
                     .button(format!("Скачать обновление · {} МБ", p.size.div_ceil(MIB)))
                     .clicked()
@@ -350,12 +507,25 @@ impl Updates {
             }
             State::Ready(p, _) => {
                 ui.label(format!("Кинетра {} скачана. SHA-256 проверен.", p.version));
-                ui.label("Сохраните проект и закройте программу после запуска установщика.");
                 #[cfg(windows)]
-                if ui.button("Запустить установщик").clicked()
+                let button = {
+                    ui.label("Сохраните проект и закройте программу после запуска установщика.");
+                    "Запустить установщик"
+                };
+                #[cfg(target_os = "linux")]
+                let button = {
+                    ui.label("Сохраните проект. Подтвердите установку в системном окне.");
+                    "Установить обновление"
+                };
+                #[cfg(any(windows, target_os = "linux"))]
+                if ui.button(button).clicked()
                     && let State::Ready(p, path) = std::mem::take(&mut self.state)
                 {
-                    self.message = "Проверяем файл перед установкой…";
+                    self.message = if cfg!(windows) {
+                        "Проверяем файл перед установкой…"
+                    } else {
+                        "Подтвердите установку и дождитесь её завершения…"
+                    };
                     self.job = Some(std::thread::spawn(move || install(p, path)));
                     ui.ctx().request_repaint();
                 }
@@ -372,6 +542,10 @@ impl Updates {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn select(entries: Vec<Release>, current: &Version) -> Result<Option<Package>, String> {
+        super::select(entries, current, (Installer::Windows, 0))
+    }
+
     fn release(ver: &str) -> Release {
         let name = format!("Kinetra-Setup-{ver}-win64.exe");
         Release {
@@ -450,6 +624,138 @@ mod tests {
                 data == "abc"
             );
         }
+    }
+
+    fn with_rpm(ver: &str, revisions: &[u32]) -> Release {
+        let mut r = release(ver);
+        let prefix = linux_prefix(&Version::parse(ver).unwrap(), Installer::RedOs).unwrap();
+        for revision in revisions {
+            let name = format!("{prefix}{revision}.redos7_3.x86_64.rpm");
+            r.assets.push(Asset {
+                browser_download_url: format!("{RELEASES}/download/v{ver}/{name}"),
+                name,
+                size: 3,
+                digest: Some(format!("sha256:{:x}", Sha256::digest(b"abc"))),
+            });
+        }
+        r
+    }
+
+    #[test]
+    fn redos_revisions_and_channels() {
+        let v = "0.8.0-preview.9";
+        let current = Version::parse(v).unwrap();
+        let rpm = |entries| super::select(entries, &current, (Installer::RedOs, 2)).unwrap();
+        assert!(rpm(vec![with_rpm(v, &[1, 2]), release("1.0.0")]).is_none());
+        let p = rpm(vec![with_rpm(v, &[10, 3])]).unwrap();
+        assert_eq!(p.revision, 10);
+        assert!(
+            p.url
+                .ends_with("/kinetra-0.8.0-0.preview.9.10.redos7_3.x86_64.rpm")
+        );
+        let p = rpm(vec![with_rpm(v, &[10]), with_rpm("0.8.0-preview.10", &[1])]).unwrap();
+        assert_eq!(p.version.to_string(), "0.8.0-preview.10");
+        assert_eq!(p.revision, 1);
+        assert!(rpm(vec![with_rpm("0.8.0-preview.8", &[99])]).is_none());
+        let p = rpm(vec![with_rpm("0.8.0", &[1])]).unwrap();
+        assert!(p.url.ends_with("/kinetra-0.8.0-1.redos7_3.x86_64.rpm"));
+        assert!(
+            super::select(
+                vec![with_rpm("0.9.0-preview.2", &[1])],
+                &Version::new(0, 8, 0),
+                (Installer::RedOs, 1)
+            )
+            .unwrap()
+            .is_none()
+        );
+        assert!(
+            select(vec![with_rpm("0.8.0", &[1])], &current)
+                .unwrap()
+                .unwrap()
+                .url
+                .ends_with(".exe")
+        );
+    }
+
+    #[test]
+    fn redos_rejects_mismatched_metadata() {
+        let current = Version::new(0, 7, 0);
+        let v = Version::parse("0.8.0-preview.9").unwrap();
+        for bad in [
+            "0.redos7_3.x86_64.rpm",
+            "01.redos7_3.x86_64.rpm",
+            "2.redos8.x86_64.rpm",
+            "2.redos7_3.aarch64.rpm",
+            "2.redos7_3.x86_64.rpm.sha256",
+        ] {
+            assert!(
+                revision_for(
+                    &format!("kinetra-0.8.0-0.preview.9.{bad}"),
+                    &v,
+                    Installer::RedOs
+                )
+                .is_none()
+            );
+        }
+        let mut bad = with_rpm("0.8.0", &[1]);
+        bad.assets[1].browser_download_url = "https://example.org/package.rpm".into();
+        assert!(super::select(vec![bad], &current, (Installer::RedOs, 1)).is_err());
+        let mut bad = with_rpm("0.8.0", &[1]);
+        bad.assets[1].digest = None;
+        assert!(super::select(vec![bad], &current, (Installer::RedOs, 1)).is_err());
+    }
+
+    #[test]
+    fn arch_uses_only_matching_packages_and_numeric_pkgrel() {
+        let v = "0.8.0-preview.9";
+        let current = Version::parse(v).unwrap();
+        let mut r = with_rpm(v, &[99]);
+        let arch = |r| super::select(vec![r], &current, (Installer::Arch, 2));
+        for name in [
+            "kinetra-0.8.0preview9-2-x86_64.pkg.tar.zst",
+            "kinetra-0.8.0preview9-11-aarch64.pkg.tar.zst",
+            "kinetra-0.8.0preview9-11-x86_64.pkg.tar.zst.sha256",
+            "kinetra-0.8.0preview9-011-x86_64.pkg.tar.zst",
+            "kinetra-0.8.0preview10-11-x86_64.pkg.tar.zst",
+            "kinetra-0.8.0-11-x86_64.pkg.tar.zst",
+        ] {
+            assert!(revision_for(name, &current, Installer::Arch).is_none_or(|rev| rev <= 2));
+        }
+        assert!(arch(with_rpm(v, &[99])).unwrap().is_none());
+        for rev in [10, 3] {
+            let name = format!("kinetra-0.8.0preview9-{rev}-x86_64.pkg.tar.zst");
+            let mut a = r.assets[0].clone();
+            a.browser_download_url = format!("{RELEASES}/download/v{v}/{name}");
+            a.name = name;
+            r.assets.push(a);
+        }
+        let pkg = arch(r).unwrap().unwrap();
+        assert_eq!((pkg.installer, pkg.revision), (Installer::Arch, 10));
+        assert_eq!(
+            revision_for(
+                "kinetra-0.8.0-1-x86_64.pkg.tar.zst",
+                &Version::new(0, 8, 0),
+                Installer::Arch
+            ),
+            Some(1)
+        );
+    }
+
+    #[test]
+    #[ignore = "online: download and verify the latest public RPM without installing it"]
+    fn public_rpm() {
+        let entries = serde_json::from_reader(get(FEED, 30).unwrap().into_reader()).unwrap();
+        let p = super::select(
+            entries,
+            &Version::parse("0.8.0-preview.7").unwrap(),
+            (Installer::RedOs, 1),
+        )
+        .unwrap()
+        .unwrap();
+        assert!(matches!(
+            download(p, Arc::new(AtomicU64::default())),
+            Ok(State::Ready(..))
+        ));
     }
 
     #[test]

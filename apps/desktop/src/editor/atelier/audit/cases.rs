@@ -163,7 +163,7 @@ fn circle_pattern() {
     t.tool("pattern.circular", &["rim"], &[], |a| {
         a.angle = 360.;
         a.n = 4;
-        a.at = [0., 0.];
+        a.pick_center(Some("origin"), [0.; 2]);
     });
     assert_eq!(t.0.scene.areas.len(), 4);
     t.constraint("pattern_radius");

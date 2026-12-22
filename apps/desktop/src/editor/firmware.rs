@@ -3,12 +3,13 @@ use super::*;
 use std::path::Path;
 use workspace::*;
 
-mod examples;
 mod bridge;
+mod examples;
 mod modules;
 pub(super) use modules::Rack;
-mod simulation;
 mod lab;
+mod placement;
+mod simulation;
 use lab::Lab;
 pub(super) use lab::{DRIVER, STRIP, nominal};
 use solidarcad_firmware::Scene;
@@ -16,9 +17,7 @@ use solidarcad_firmware::Scene;
 impl Editor {
     pub(crate) fn open_simulation(&mut self, path: Option<&str>) {
         self.open_arduino(path);
-        self.code.view = LayoutMode::Simulation;
-        self.code.show_files = false;
-        self.code.request_model = true;
+        self.navigate(WorkspaceMode::Sim);
     }
 
     pub(crate) fn open_arduino(&mut self, path: Option<&str>) {
@@ -105,11 +104,12 @@ enum LayoutMode {
     Circuit,
     Split,
     Code,
-    Simulation,
 }
 
 pub(super) struct Program {
     binding: Option<bridge::Dialog>,
+    placement: placement::Placement,
+    request_assembly: bool,
     request_link: bool,
     request_model: bool,
     directory: Option<std::path::PathBuf>,
@@ -130,6 +130,8 @@ impl Default for Program {
     fn default() -> Self {
         Self {
             binding: None,
+            placement: Default::default(),
+            request_assembly: false,
             request_link: false,
             request_model: false,
             directory: None,
@@ -392,7 +394,6 @@ impl Program {
             }
             self.log.clear();
             self.monitor = false;
-            self.request_model = self.view == LayoutMode::Simulation;
         }
         self.active = i;
         self.reveal_tab = true;
@@ -602,6 +603,39 @@ impl Program {
             LayoutMode::Split
         }
     }
+    fn output(&mut self, ctx: &Context) {
+        TopBottomPanel::bottom("src-output")
+            .frame(white(7))
+            .show(ctx, |ui| {
+                let file = &self.files[self.active];
+                ui.horizontal_wrapped(|ui| {
+                    if file.lab.is_some() {
+                        ui.toggle_value(&mut self.monitor, "Serial")
+                            .on_hover_text("Монитор порта");
+                    }
+                    if let Some(lab) = &file.lab {
+                        lab.status(ui);
+                        if self.monitor {
+                            lab.serial_feedback(ui);
+                        }
+                    }
+                    if !self.log.is_empty() {
+                        ui.add(
+                            Label::new(RichText::new(&self.log).color(MUTED).small()).truncate(),
+                        )
+                        .on_hover_text(&self.log);
+                        if ui.small_button("×").clicked() {
+                            self.log.clear();
+                        }
+                    }
+                });
+                if self.monitor
+                    && let Some(lab) = &mut self.files[self.active].lab
+                {
+                    ui.push_id(("serial-monitor", self.active), |ui| lab.serial_monitor(ui));
+                }
+            });
+    }
     pub(super) fn ui(&mut self, ctx: &Context, _shell: &Workspace) {
         if let Some((i, p)) = self.confirm.clone() {
             Modal::new(Id::new("replace_source")).show(ctx, |ui| {
@@ -686,7 +720,6 @@ impl Program {
                                         (LayoutMode::Circuit, "Схема"),
                                         (LayoutMode::Split, "Схема и код"),
                                         (LayoutMode::Code, "Код"),
-                                        (LayoutMode::Simulation, "Симуляция"),
                                     ] {
                                         if ui
                                             .add(
@@ -703,13 +736,24 @@ impl Program {
                                             .clicked()
                                         {
                                             self.view = mode;
-                                            self.request_model = mode == LayoutMode::Simulation;
                                         }
                                     }
                                 });
                             });
                         if self.view != LayoutMode::Code
-                            && ui.button("Привязать к сборке").on_hover_text("Выбрать сборку и сопоставить локальные STEP").clicked() {
+                            && ui
+                                .button("В сборку")
+                                .on_hover_text("Добавить компоненты схемы в CAD и расставить их")
+                                .clicked()
+                        {
+                            self.request_assembly = true;
+                        }
+                        if self.view != LayoutMode::Code
+                            && ui
+                                .button("Привязать к сборке")
+                                .on_hover_text("Выбрать сборку и сопоставить локальные STEP")
+                                .clicked()
+                        {
                             self.request_link = true;
                         }
                         if ui.available_size_before_wrap().x > 660. {
@@ -751,46 +795,12 @@ impl Program {
         {
             self.show_library = lab.library(ctx);
         }
-        TopBottomPanel::bottom("src-output")
-            .frame(white(7))
-            .show(ctx, |ui| {
-                let file = &self.files[self.active];
-                ui.horizontal_wrapped(|ui| {
-                    if file.lab.is_some() {
-                        ui.toggle_value(&mut self.monitor, "Serial")
-                            .on_hover_text("Монитор порта");
-                    }
-                    if let Some(lab) = &file.lab {
-                        lab.status(ui);
-                        if self.monitor {
-                            lab.serial_feedback(ui);
-                        }
-                    }
-                    if !self.log.is_empty() {
-                        ui.add(
-                            Label::new(RichText::new(&self.log).color(MUTED).small()).truncate(),
-                        )
-                        .on_hover_text(&self.log);
-                        if ui.small_button("×").clicked() {
-                            self.log.clear();
-                        }
-                    }
-                });
-                if self.monitor
-                    && let Some(lab) = &mut self.files[self.active].lab
-                {
-                    ui.push_id(("serial-monitor", self.active), |ui| lab.serial_monitor(ui));
-                }
-            });
+        self.output(ctx);
         let view = if self.files[self.active].lab.is_none() {
             LayoutMode::Code
         } else {
             self.view
         };
-        if view == LayoutMode::Simulation && let Some(lab) = &mut self.files[self.active].lab {
-            lab.simulation_ui(ctx, &mut self.request_model);
-            return;
-        }
         if view == LayoutMode::Split {
             let w = ctx.available_rect().width();
             SidePanel::right("uno-sketch")

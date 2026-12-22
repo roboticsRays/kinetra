@@ -17,6 +17,18 @@ struct Inputs {
     dimension_style: Option<(usize, bool)>,
     batch_values: Option<Vec<(String, String)>>,
     pattern_count: [String; 2],
+    #[serde(default)]
+    pattern: patterns::Pattern,
+    #[serde(default)]
+    mirror: selection::Mirror,
+    #[serde(default)]
+    offset_options: modify::OffsetOptions,
+    #[serde(default)]
+    offset_chain: bool,
+    #[serde(default)]
+    move_pivot: Option<Pt>,
+    #[serde(default)]
+    picking_pivot: bool,
     pattern_edit: String,
     axis: usize,
     filters: [bool; 4],
@@ -41,6 +53,8 @@ struct Inputs {
     associative: bool,
     pending_copy: Option<(Rc<Snapshot>, u32)>,
     snap_filters: [bool; 6],
+    #[serde(default)]
+    snap_axes: Option<bool>,
     snap_radius: f64,
     snap_infer: bool,
     snap_auto: bool,
@@ -52,6 +66,12 @@ impl Inputs {
             dimension_style: Some((a.dim_precision, a.dim_stack)),
             batch_values: a.batch_values.clone(),
             pattern_count: a.pattern_count.clone(),
+            pattern: a.pattern.clone(),
+            mirror: a.mirror.clone(),
+            offset_options:a.offset_options,
+            offset_chain:a.offset_chain,
+            move_pivot: a.move_pivot,
+            picking_pivot: a.picking_pivot,
             pattern_edit: a.pattern_edit.clone(),
             axis: a.axis,
             filters: a.filters,
@@ -76,6 +96,7 @@ impl Inputs {
             associative: a.associative,
             pending_copy: a.pending_copy.clone(),
             snap_filters: a.palette.filters,
+            snap_axes: Some(a.palette.axes),
             snap_radius: a.palette.radius,
             snap_infer: a.palette.infer,
             snap_auto: a.palette.auto,
@@ -95,6 +116,13 @@ impl Inputs {
             a.dim_stack = stack;
         }
         a.pattern_count = self.pattern_count;
+        a.pattern = self.pattern;
+        a.mirror = self.mirror;
+        a.offset_options = self.offset_options;
+        a.offset_chain = self.offset_chain;
+        a.move_pivot = self.move_pivot;
+        a.picking_pivot = self.picking_pivot && a.tool == "move";
+        a.pattern.picking_direction = a.pattern.picking_direction.filter(|i| *i < 2);
         a.pattern_edit = self.pattern_edit;
         a.axis = self.axis;
         a.filters = self.filters;
@@ -119,6 +147,7 @@ impl Inputs {
         a.associative = self.associative;
         a.pending_copy = self.pending_copy;
         a.palette.filters = self.snap_filters;
+        a.palette.axes = self.snap_axes.unwrap_or(true);
         a.palette.radius = self.snap_radius;
         a.palette.infer = self.snap_infer;
         a.palette.auto = self.snap_auto;
@@ -161,6 +190,8 @@ struct Recovery {
     state: DraftState,
     index: Option<usize>,
     saved: Option<usize>,
+    #[serde(default)]
+    support_name: Option<String>,
     face: Option<(usize, [[f64; 3]; 4])>,
     #[serde(default)]
     witness: Option<Pt>,
@@ -236,6 +267,7 @@ impl Recovery {
             state: d.snapshot(),
             index: d.index,
             saved: d.saved,
+            support_name: d.support_name.clone(),
             reuse: d.reuse,
             witness: d.on_face.as_ref().and_then(|f| f.support.witness()),
             face: d.on_face.as_ref().map(|f| (f.slot, f.support.frame)),
@@ -291,6 +323,14 @@ impl Recovery {
         }
         let mut d = Draft::new(r.state.spec, r.index);
         d.saved = r.saved;
+        d.support_name = r.support_name.or_else(|| {
+            r.saved.and_then(|_| doc.views.supports.get(&d.spec.model_id).cloned())
+        });
+        if let Some(name) = &d.support_name
+            && (r.index.is_some() || !doc.datum_planes().any(|(s, _)| s == name))
+        {
+            return Err("Не найдена опорная плоскость эскиза".into());
+        }
         d.input = r.input;
         d.reuse = r.reuse;
         if let Some((slot, frame)) = r.face {
@@ -317,7 +357,7 @@ impl Recovery {
             d.studio_start();
             d.sync_studio();
             let a = d.studio.as_mut().ok_or("Недоступен редактор")?;
-            a.choose(&p.tool);
+            a.choose(if legacy_modify(&p.tool) { "@select" } else { &p.tool });
             a.workplane = p.workplane.min(2);
             a.xy = p.xy;
             a.palette.refs = p.refs;
@@ -458,6 +498,22 @@ impl Editor {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn recover_new_plane_sketch_before_first_save() -> Result<()> {
+    let mut e = Editor::new(Studio::new(crate::build(crate::Plate::SAMPLE)?));
+    e.doc = e.datum_trial("plane.offset", json!({"base":"XY","offset":12}), None)?;
+    let name = e.doc.datum_planes().next().unwrap().0.to_owned();
+    e.start_plane_sketch(&name);
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("plane.draft");
+    Recovery::take(&e.doc, e.draft.as_ref().unwrap()).save(&path)?;
+    let (doc, d) = Recovery::read(&path)?;
+    assert_eq!(d.support_name.as_deref(), Some(name.as_str()));
+    assert_eq!(d.spec.mount, Some(doc.datum_planes().next().unwrap().1));
+    Ok(())
 }
 
 #[cfg(test)]

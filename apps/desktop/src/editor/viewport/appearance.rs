@@ -170,6 +170,9 @@ impl Coat {
                     .pick_geometry()
                     .is_ok_and(|b| covered.len() < b.face_count()))
     }
+    pub(in crate::editor) fn assembly_finish(&self, part: &Part) -> Finish {
+        self.finish(part, Mode::Normal)
+    }
     fn finish(&self, p: &Part, mode: Mode) -> Finish {
         let mut f = Finish {
             base: self.body.as_ref().map(|l| l.rgba),

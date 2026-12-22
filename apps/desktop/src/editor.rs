@@ -5,6 +5,7 @@ mod folder;
 mod exchange;
 mod home;
 mod model3;
+mod modify;
 mod viewport;
 mod workspace;
 mod updates;
@@ -768,6 +769,8 @@ impl Draft {
                 input=ui.interact(Rect::NOTHING,ui.id().with("hand"),Sense::hover());
                 input.rect=r;
             }
+            a.sketch_axes_hidden = hide_axes;
+            a.sketch_axis_labels = [u,v];
             a.canvas(ui, &paint, &input, b, origin, self.zoom, self.grid, self.snap);
             return;
         }
@@ -1930,9 +1933,9 @@ impl Editor {
             self.draw_triad(&painter,r);
             return;
         }
-        let joint_input = playing || self.handle_joint_scene(ui, &res, r);
+        let joint_input = playing || (!self.body_command() && !self.direct_datum() && self.handle_joint_scene(ui, &res, r));
         let fit =
-            !joint_input && !self.pull.as_ref().is_some_and(|c| c.dragging()) && self.navigate_scene(ui, &res, r);
+            !joint_input && !self.arranging() && !self.controls.dimension.dragging() && !self.pull.as_ref().is_some_and(|c| c.dragging()) && self.navigate_scene(ui, &res, r);
         // Keep the cheaper frame between successive wheel / orbit events.
         // Schedule the final full-resolution frame even if the pointer stops.
         let now = ui.input(|s| s.time);
@@ -1957,6 +1960,15 @@ impl Editor {
         if self.nav.grid {
             self.scene_grid(&painter, r);
         }
+        if self.picking_plane && self.doc.no_extra_geometry()
+            && (self.doc.parts.is_empty() || self.doc.selected.is_none())
+            && self.doc.datum_planes().next().is_some()
+        {
+            let projection = self.paint_sketches(&painter, r);
+            let planes = self.paint_datums(&painter, r, projection);
+            self.pick_sketch_support(&res, &painter, None, fit, projection, &planes);
+            return;
+        }
         if self.picking_plane && self.doc.parts.is_empty() && self.doc.no_extra_geometry() {
             if let Some(i) = plane_picker(&res, &painter, r, self.camera, self.nav.plane_scale(), "Выберите плоскость эскиза") {
                 self.plane = i;
@@ -1969,7 +1981,8 @@ impl Editor {
             self.draw_triad(&painter, r);
             return;
         }
-        if !self.doc.parts.is_empty() && self.doc.selected.is_none() && self.doc.no_extra_geometry() {
+        if !self.doc.parts.is_empty() && self.doc.selected.is_none() && self.doc.no_extra_geometry()
+            && !(0..self.doc.parts.len()).any(|i|self.in_scene(i)) {
             self.model_context(&res);
             painter.text(
                 r.center(),
@@ -2009,6 +2022,7 @@ impl Editor {
         if self.doc.parts.is_empty() && self.doc.no_extra_geometry() {
             let projection = self.paint_sketches(&painter, r);
             self.paint_datums(&painter, r, projection);
+            if self.construction_scene(projection) { self.draw_triad(&painter,r); return; }
             self.paint_analysis(&painter, r);
             if !self.doc.sketches.is_empty() {
                 return;
@@ -2116,7 +2130,7 @@ impl Editor {
                     }
                 }
             }
-            let pick = if self.controls.picking() {
+            let pick = if self.controls.picking() && trial.is_none() {
                 Some((self.controls.picked.as_slice(), &mut self.controls.pixels))
             } else {
                 None
@@ -2163,47 +2177,21 @@ impl Editor {
             );
         }
         let projection = self.paint_sketches(&painter, r);
-        self.paint_datums(&painter, r, projection);
+        let planes = self.paint_datums(&painter, r, projection);
+        if self.construction_scene(projection) { self.draw_triad(&painter,r); return; }
         if self.picking_plane {
-            self.pick_sketch_support(&res, &painter, size, fit);
+            self.pick_sketch_support(&res, &painter, Some(size), fit, projection, &planes);
             return;
         }
         self.paint_analysis(&painter, r);
         self.paint_joints(&painter, r, playing);
         if joint_input { self.draw_triad(&painter, r); return; }
+        if self.body_command_overlay(ui,&res,&painter,fit) || self.finish_overlay(ui, &res, &painter, fit) { self.draw_triad(&painter,r); return; }
         if (res.clicked() || res.secondary_clicked())
             && !fit
             && let Some(pos) = res.interact_pointer_pos()
         {
-            let x = ((pos.x - r.min.x) / r.width() * size[0] as f32) as usize;
-            let y = ((pos.y - r.min.y) / r.height() * size[1] as f32) as usize;
             if self.controls.current.is_some() || self.controls.mirror.is_some() {
-                if self.controls.picking() {
-                    let best = self
-                        .controls
-                        .pixels
-                        .iter()
-                        .map(|&(k, id)| {
-                            let dx = (k % size[0]) as f32 - x as f32;
-                            let dy = (k / size[0]) as f32 - y as f32;
-                            (dx.hypot(dy), id)
-                        })
-                        .min_by(|a, b| a.0.total_cmp(&b.0));
-                    if let Some((dist, id)) = best
-                        && dist < 8. * size[0] as f32 / r.width()
-                    {
-                        if let Some(j) = self.controls.picked.iter().position(|&n| n == id) {
-                            self.controls.picked.remove(j);
-                        } else {
-                            self.controls.picked.push(id);
-                        }
-                        self.texture = None;
-                        self.message.clear();
-                        ui.ctx().request_repaint();
-                    } else {
-                        self.message = "Щёлкните ближе к видимому ребру выбранного тела".into();
-                    }
-                }
                 return;
             }
             if !res.clicked() || !self.review_click(r, pos) {
@@ -2644,6 +2632,7 @@ impl Editor {
             WorkspaceMode::Home => ctx.request_repaint(),
             WorkspaceMode::Drawing => self.drawing_ui(ctx),
             WorkspaceMode::Code => self.code_workspace(ctx),
+            WorkspaceMode::Sim => self.simulation_workspace(ctx),
             _ => self.cad(ctx),
         }
     }

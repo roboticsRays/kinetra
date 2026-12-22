@@ -35,6 +35,11 @@ pub(super) use repair::Repair;
 #[cfg(test)]
 mod audit;
 mod interaction;
+mod axes;
+mod measure;
+mod modify;
+mod patterns;
+mod selection;
 #[cfg(feature = "manual-audit")]
 pub(crate) mod manual;
 mod preview3d;
@@ -359,7 +364,12 @@ fn execute(s: &mut Session, k: &str, v: &V) -> Result<V> {
     audit::executed(&id);
     Ok(response)
 }
+// Kept in the journal reader for pre-existing sketches.
+fn legacy_modify(k: &str) -> bool {
+    matches!(k, "extend" | "scale" | "break")
+}
 fn allowed(k: &str) -> bool {
+    legacy_modify(k) ||
     matches!(
         k,
         "insert_svg"
@@ -503,7 +513,14 @@ impl Scene {
             .sketch(s.active_sketch.ok_or("Нет эскиза")?)?
             .view
             .clone();
+        let datum_links: std::collections::BTreeMap<_,_> = sk.links.iter().filter_map(|l| {
+            if let sketch::LinkSource::SketchAxis { name } = &l.source {
+                Some((l.id.as_str(), name.as_str()))
+            } else {None}
+        }).collect();
+        let datum = |id: &Option<String>| id.as_deref().and_then(|k|datum_links.get(k).copied());
         for link in &sk.links {
+            if datum_links.contains_key(link.id.as_str()) { continue; }
             out.refs.push((
                 link.id.clone(),
                 format!(
@@ -567,13 +584,17 @@ impl Scene {
             }
         }
         for p in sk.points.iter() {
+            if datum(&p.link).is_some() {
+                out.hidden.push(p.id.clone());
+                continue;
+            }
             if invisible(&p.link) {
                 out.hidden.push(p.id.clone())
             }
             out.points.push((p.id.clone(), [p.pos.x, p.pos.y], p.fixed))
         }
         for (i, c) in sk.curves.iter().enumerate() {
-            if invisible(&c.link) || c.construction && sk.view.hide_construction {
+            if datum(&c.link).is_some() || invisible(&c.link) || c.construction && sk.view.hide_construction {
                 continue;
             }
             out.lines.push(Trace {
@@ -662,7 +683,8 @@ impl Scene {
             out.groups.push(g.id.clone())
         }
         for c in &sk.constraints {
-            let ids = sk.constraint_points(&c.kind);
+            let mut ids = sk.constraint_points(&c.kind);
+            ids.retain(|&i| datum(&sk.points[i].link).is_none());
             if c.kind.is_dimension() {
                 out.dimension_ids.push(c.id.clone());
                 out.dimension_roles.insert(c.id.clone(), c.driven);
@@ -679,13 +701,13 @@ impl Scene {
                             .indices()
                             .1
                             .into_iter()
-                            .filter_map(|i| sk.curves.get(i).map(|c| c.id.clone())),
+                            .filter_map(|i| sk.curves.get(i).map(|c| datum(&c.link).unwrap_or(&c.id).to_owned())),
                     )
                     .collect(),
             );
             let mid = (!ids.is_empty()).then(|| {
                 std::array::from_fn(|j| {
-                    ids.iter().map(|&i| out.points[i].1[j]).sum::<f64>() / ids.len() as f64
+                    ids.iter().map(|&i| [sk.points[i].pos.x,sk.points[i].pos.y][j]).sum::<f64>() / ids.len() as f64
                 })
             });
             let name = format!("{:?}", c.kind);
@@ -767,10 +789,8 @@ const GROUPS: &[(&str, &[Item])] = &[
             ("chamfer.equal_distance", "Фаска"),
             ("chamfer.two_distance", "Фаска 2 длины"),
             ("chamfer.distance_angle", "Фаска по углу"),
-            ("offset", "Оффсет"),
+            ("offset", "Смещение"),
             ("trim", "Обрезать"),
-            ("extend", "Продлить"),
-            ("break", "Разбить"),
             ("point.divide", "Разделить"),
             ("merge_lines", "Объединить"),
             ("trim.path", "Обрезать росчерком"),
@@ -810,8 +830,7 @@ const GROUPS: &[(&str, &[Item])] = &[
             ("@project", "Проекция"),
             ("@intersect", "Пересечение"),
             ("@region", "Область"),
-            ("move", "Перенос / поворот"),
-            ("scale", "Масштаб"),
+            ("move", "Переместить / копировать"),
             ("mirror", "Зеркало"),
             ("pattern.rectangular", "По сетке"),
             ("pattern.circular", "По кругу"),
@@ -920,7 +939,7 @@ const GROUPS: &[(&str, &[Item])] = &[
             ("update_references", "Обновить"),
             ("freeze_link", "Заморозить"),
             ("resume_link", "Возобновить"),
-            ("break_link", "Разорвать"),
+            ("break_link", "Разорвать связь"),
             ("link_visibility", "Видимость"),
             ("repair_link", "Переназначить"),
             ("remove_link", "Удалить"),
@@ -1020,7 +1039,17 @@ pub(super) struct Studio2 {
     tab: usize,
     tool: String,
     picks: Vec<String>,
+    mirror: selection::Mirror,
+    pattern: patterns::Pattern,
+    last_edge: Option<selection::EdgeClick>,
+    offset_chain: bool,
+    offset_options: modify::OffsetOptions,
+    move_pivot: Option<Pt>,
+    picking_pivot: bool,
+    pub(super) sketch_axes_hidden: bool,
+    pub(super) sketch_axis_labels: [&'static str; 2],
     measurement: Vec<Pt>,
+    measure_refs: [Option<String>;2],
     xy: Vec<Pt>,
     z_values: Vec<f64>,
     forms: forms::Forms,
@@ -1116,7 +1145,17 @@ impl Studio2 {
             }
             .into(),
             picks: vec![],
+            mirror: Default::default(),
+            pattern: Default::default(),
+            last_edge: None,
+            offset_chain: false,
+            offset_options: Default::default(),
+            move_pivot: None,
+            picking_pivot: false,
+            sketch_axes_hidden: false,
+            sketch_axis_labels: ["X","Y"],
             measurement: vec![],
+            measure_refs: Default::default(),
             xy: vec![],
             z_values: vec![],
             forms: Default::default(),
@@ -1193,6 +1232,14 @@ impl Studio2 {
             self.picks.clear();
         }
         self.pattern_count = Default::default();
+        self.offset_options = Default::default();
+        if matches!(k, "pattern.circular" | "pattern.rectangular") {
+            self.n = 3;
+            self.ny = 3;
+        } else if self.is_pattern() {
+            self.n = 6;
+            self.ny = 1;
+        }
         self.pattern_edit.clear();
         self.feedback = Default::default();
         self.conflicts.clear();
@@ -1200,7 +1247,20 @@ impl Studio2 {
         self.continuation = false;
         self.z_values.clear();
         self.measurement.clear();
+        self.measure_refs = Default::default();
         self.tool = k.into();
+        self.clear_selection_state();
+        if matches!(k, "mirror" | "pattern.circular" | "pattern.rectangular" | "move") {
+            self.prepare_objects();
+        } else if !axes::accepts_axis(k) {
+            self.picks.retain(|id| !axes::is_axis(id));
+        }
+        if self.is_profile_edit() {
+            self.prepare_profile_edit();
+        }
+        if k == "move" {
+            self.copy = false;
+        }
         self.box_start = None;
         self.pressed = None;
         self.change_preview = None;
@@ -1208,7 +1268,11 @@ impl Studio2 {
         self.palette.reopen = true;
         self.palette.pending = true;
         self.palette.hint.clear();
-        self.second = if k == "dimension_tolerance" {
+        self.second = if k == "move" {
+            "0"
+        } else if k == "pattern.rectangular" {
+            "40"
+        } else if k == "dimension_tolerance" {
             "0.1"
         } else {
             "10"
@@ -1238,6 +1302,8 @@ impl Studio2 {
             _ => 0.,
         };
         self.amount = match k {
+            "move" => "0",
+            "pattern.rectangular" => "40",
             "scale" | "scale_ink" => "2",
             "brush_3d" | "edit_ink" => "1",
             "offset" => "2",
@@ -1293,6 +1359,7 @@ impl Studio2 {
         self.continuation = false;
         self.palette.refs.clear();
         self.picks.clear();
+        self.clear_selection_state();
         self.live = None;
         self.drag = None;
     }
@@ -1336,6 +1403,9 @@ impl Studio2 {
         if b.ops.len() + ops.len() + usize::from(typed) > 2000 {
             return Err("Предел истории эскиза — 2000 операций".into());
         }
+        let anchors = if ops.len()==1 && (ops[0].0==self.tool || ops[0].0=="draw.dimensioned") {
+            self.axis_anchors()
+        } else {Vec::new()};
         let mut trial = Box::new(self.session.as_ref().ok_or("Нет сеанса")?.scratch());
         let s = &mut *trial;
         if let Some(copy) = &clip
@@ -1392,6 +1462,39 @@ impl Studio2 {
                 let v = json!({"curves":[id],"value":true});
                 execute(s, op, &v)?;
                 ops.push((op.to_string(), v));
+            } else if self.guide && self.has_line_style() && ops.len()==1
+                && (ops[0].0==self.tool || ops[0].0=="draw.dimensioned")
+                && (needed(&self.tool) > 0 || self.tool == "equation_curve")
+            {
+                // Some composite creators only mark their centre curves. Only
+                // promote new geometry, never the tangent or snapped references.
+                let active=s.active_sketch.ok_or("Нет эскиза")?;
+                let before=self.session.as_ref().unwrap().model.state();
+                let old=&before.sketch(active).ok_or("Нет исходной геометрии")?.sketch;
+                let state=s.model.state();
+                let sk=&state.sketch(active).ok_or("Нет геометрии")?.sketch;
+                let old_ids=old.curves.iter().map(|c|&c.id).collect::<std::collections::BTreeSet<_>>();
+                let curves=sk.curves.iter().filter(|c|!c.construction && !old_ids.contains(&c.id))
+                    .map(|c|&c.id).collect::<Vec<_>>();
+                let points=sk.points.iter().filter(|p|self.tool=="point" && !p.construction && old.points.iter().all(|q|q.id!=p.id))
+                    .map(|p|&p.id).collect::<Vec<_>>();
+                if !curves.is_empty() || !points.is_empty() {
+                    if b.ops.len()+ops.len()>=2000 {
+                        return Err("Предел истории эскиза — 2000 операций".into());
+                    }
+                    let mut v=json!({"value":true});
+                    if !curves.is_empty(){v["curves"]=json!(curves);}
+                    if !points.is_empty(){v["points"]=json!(points);}
+                    execute(s,"construction",&v)?;
+                    ops.push(("construction".into(),v));
+                }
+            }
+            for (op, result) in self.attach_axes(s,&anchors)? {
+                if b.ops.len()+ops.len()>=2000 {
+                    return Err("Предел истории эскиза — 2000 операций".into());
+                }
+                created.extend(history::outputs(&result));
+                ops.push(op);
             }
             let scene = Scene::read(s)?;
             if let Some(ref error) = scene.error {
@@ -1487,7 +1590,13 @@ impl Studio2 {
                 {
                     self.feedback.warnings.push(message);
                 }
-                b.update_selection(&self.scene, &scene, drawing);
+                if ops.len() == 1 && modify::corner(&ops[0].0)
+                    && let Some(ids) = b.corner_selection(&self.scene, &scene)
+                {
+                    b.set_regions(&scene.profiles, &ids)?;
+                } else {
+                    b.update_selection(&self.scene, &scene, drawing);
+                }
                 self.scene = scene;
                 if let Some(clip) = clip {
                     b.clips.push(clip);
@@ -1501,8 +1610,9 @@ impl Studio2 {
                     self.report="Проверьте границы и отверстия. Выберите область заново или отмените правку.".into();
                 }
                 self.cache = Some(b.clone());
+                self.clear_selection_state();
                 self.xy.clear();
-                if drawing {
+                if drawing || needed(&self.tool) == 0 && !self.fields().is_empty() {
                     self.reset_fields();
                 }
                 self.palette.refs.clear();
@@ -1647,7 +1757,7 @@ impl Studio2 {
             "rectangle.three_point" | "circle.three_point" => json!({"p0":a,"p1":b,"p2":c}),
             "ellipse" => json!({"center":a,"major":b,"minor":c}),
             "arc.center_point" => json!({"center":a,"start":b,"end":c}),
-            "arc.three_point" => json!({"start":a,"through":b,"end":c}),
+            "arc.three_point" => json!({"start":a,"end":b,"through":c}),
             "arc.tangent" => json!({"start":id(0)?,"end":a}),
             "circle.two_tangent" => json!({"curves":ids,"radius":m,"near":a}),
             "circle.three_tangent" => json!({"curves":ids,"near":a}),
@@ -1659,17 +1769,10 @@ impl Studio2 {
             "slot.center_to_center" | "slot.overall" => json!({"p0":a,"p1":b,"width":m}),
             "slot.center_point" => json!({"center":a,"end":b,"width":m}),
             "slot.arc_center" => json!({"center":a,"start":b,"end":c,"width":m}),
-            "slot.arc_three_point" => json!({"start":a,"through":b,"end":c,"width":m}),
+            "slot.arc_three_point" => json!({"start":a,"end":b,"through":c,"width":m}),
             "text" => json!({"at":a,"text":self.text,"height":m,"angle":self.angle}),
-            "fillet"
-            | "chamfer.equal_distance"
-            | "chamfer.two_distance"
-            | "chamfer.distance_angle" => {
-                let mut v = if ids.len() == 1 {
-                    json!({"point":id(0)?})
-                } else {
-                    json!({"a":id(0)?,"b":id(1)?})
-                };
+            "fillet" | "chamfer.equal_distance" | "chamfer.two_distance" | "chamfer.distance_angle" => {
+                let mut v = self.corner_args()?;
                 v[if k == "fillet" { "radius" } else { "distance" }] = m;
                 if k.ends_with("two_distance") {
                     v["distance2"] = w
@@ -1680,7 +1783,7 @@ impl Studio2 {
                 v
             }
             "trim" | "extend" | "break" => json!({"curve":id(0)?,"at":self.at}),
-            "offset" => json!({"curves":ids,"distance":m,"chain":self.chain}),
+            "offset" => self.offset_args(m,w)?,
             "point.divide" => json!({"curves":ids,"segments":self.n}),
             "construction" | "centerline" | "infinite" | "group.make" => json!({"curves":ids}),
             "merge_lines" => json!({"curves":ids}),
@@ -1711,6 +1814,12 @@ impl Studio2 {
             "constraint.pierce" => self.form_args(k)?,
             _ if k.starts_with("constraint.") => json!({"a":id(0)?,"b":id(1)?}),
             "dimension" => {
+                if self.axis_only() {
+                    return Err("Выберите точку или кривую для размера от оси".into());
+                }
+                if ids.len()==2 && ids.iter().all(|id|axes::is_axis(id)) {
+                    return Err("Обе оси неподвижны. Выберите ось и геометрию эскиза".into());
+                }
                 let mut v = json!({"entities":ids,"type":self.kind,"driven":self.driven});
                 if !self.driven && !self.amount.trim().is_empty() {
                     v["value"] = m
@@ -1718,13 +1827,14 @@ impl Studio2 {
                 v
             }
             "move" => {
-                json!({"entities":ids,"translate":[m,w],"angle":self.angle,"center":self.at,"copy":self.copy})
+                if self.picking_pivot {
+                    return Err("Укажите центр поворота".into());
+                }
+                let center = self.move_center().ok_or("Выберите объекты для перемещения")?;
+                json!({"entities":ids,"translate":[m,w],"angle":self.angle,"center":center,"copy":self.copy})
             }
             "scale" => json!({"entities":ids,"base":self.at,"factor":m}),
-            "mirror" => {
-                let (axis, entities) = ids.split_last().ok_or("Последней выберите ось")?;
-                json!({"entities":entities,"line":axis})
-            }
+            "mirror" => self.mirror_args()?,
             "pattern.circular" => {
                 json!({"entities":ids,"center":self.at,"angle":self.angle,"count":self.n})
             }
@@ -1749,7 +1859,27 @@ impl Studio2 {
             }
         }
         self.size_args(k, &mut v)?;
+        if k == "move" && v["translate"][0].as_f64() == Some(0.)
+            && v["translate"][1].as_f64() == Some(0.)
+            && v["angle"].as_f64().is_some_and(|a| a % 360. == 0.)
+        {
+            return Err("Задайте сдвиг или угол поворота".into());
+        }
+        if matches!(k, "pattern.circular" | "pattern.rectangular") {
+            self.pattern_args(&mut v)?;
+        }
         self.use_refs(k, &mut v);
+        // A three-point arc accepts a positive sweep only. The dimension solver
+        // treats it as counterclockwise, so pass the endpoints (including their
+        // snap references) in that order to keep the chosen side of the chord.
+        if k == "arc.three_point"
+            && !self.expression("sweep").trim().is_empty()
+            && (b[0] - a[0]) * (c[1] - a[1]) > (b[1] - a[1]) * (c[0] - a[0])
+        {
+            let start = v["start"].take();
+            v["start"] = v["end"].take();
+            v["end"] = start;
+        }
         if self.guide
             && need > 0
             && !spatial(k)
@@ -1803,8 +1933,21 @@ impl Studio2 {
                 }
             }
             Ok(v) => {
-                let (name, params) = self.drawing_op(&k, v);
+                let (mut name, mut params) = self.drawing_op(&k, v);
+                if k == "dimension" && self.axis_angle()
+                    && let Some(at) = self.entry.axis_label_at
+                {
+                    params["text_at"] = json!(at);
+                }
+                if k == "constraint.coincident" && self.dimension_axis()
+                    .is_some_and(|(_,id)| !axes::is_axis(id) && self.straight_axis(id)) {
+                    name = "constraint.collinear".into();
+                }
                 self.one(b, &name, params);
+                if (matches!(k.as_str(), "mirror" | "pattern.circular" | "pattern.rectangular")
+                    || self.has_modify_dialog()) && self.feedback.changed {
+                    self.choose("@select");
+                }
             }
             Err(e) => self.report = e.to_string(),
         }
@@ -1837,14 +1980,15 @@ impl Studio2 {
         self.z_values.truncate(self.xy.len());
         self.z_values.push(self.level);
         self.xy.push(p);
-        self.next_fields();
         self.entry.raw = Some(p);
-        if self.xy.len() == n {
+        if self.xy.len() < n {
+            self.next_fields();
+        } else {
             let next = self.tool == "line"
                 && self.chain
                 && !self.scene.points.iter().any(|q| dist(q.1, p) < 1e-6);
             self.apply(b);
-            if !self.xy.is_empty() && (typed || self.dims.iter().any(|d| !d.is_empty())) {
+            if !self.xy.is_empty() {
                 self.xy.pop();
                 self.z_values.pop();
                 self.palette.refs.pop();
@@ -1873,6 +2017,39 @@ impl Studio2 {
         }
     }
     fn toggle(&mut self, id: String) {
+        if self.pick_transform_reference(&id) {
+            return;
+        }
+        if self.tool != "@select" && axes::is_axis(&id) && axes::accepts_axis(&self.tool) {
+            self.picks.retain(|p| !axes::is_axis(p) || p == &id);
+        }
+        if self.tool == "move" && !self.mirror_object(&id) { return; }
+        if self.is_profile_edit() && !self.prepare_edit_pick(&id) { return; }
+        if self.is_pattern() {
+            if let Some(i) = self.pattern.picking_direction {
+                self.pick_direction(i, &id);
+                return;
+            }
+            if self.pattern.picking_center {
+                self.pick_center(Some(&id), self.at);
+                return;
+            }
+            if !self.mirror_object(&id) { return; }
+        }
+        if self.tool == "mirror" {
+            if self.mirror.picking_axis {
+                self.pick_axis(&id);
+                return;
+            }
+            if self.mirror.axis.as_ref() == Some(&id) || !self.mirror_object(&id) {
+                return;
+            }
+        }
+        if self.tool == "dimension" {
+            self.entry.dimension_value = None;
+            self.entry.axis_label_at = None;
+            self.entry.dimension_tips.clear();
+        }
         // A highlighted existing constraint is feedback, never a point for the next command.
         if self.feedback.duplicate {
             self.picks.clear();
@@ -2323,12 +2500,31 @@ impl Studio2 {
         if self.tool != key {
             return;
         }
+        if key == "mirror" || self.is_pattern() {
+            let labels = if face.is_some() || mount.is_some() {
+                ("U", "V")
+            } else {
+                [("X", "Y"), ("X", "Z"), ("Y", "Z")][plane]
+            };
+            if key == "mirror" {
+                self.mirror_panel(ui, b, labels);
+            } else {
+                self.pattern_panel(ui, b, labels);
+            }
+            return;
+        }
         if key == "@measure" {
-            ui.label("Укажите две точки для измерения расстояния.");
-            if let [a, b] = self.measurement.as_slice() {
-                ui.strong(format!("{:.3} мм", dist(*a, *b)));
-                ui.label(format!("ΔX {:.3}   ΔY {:.3}", b[0]-a[0], b[1]-a[1]));
-                if ui.button("Измерить ещё").clicked() { self.measurement.clear(); }
+            ui.label("Укажите две точки либо выберите ось и точку или отрезок.");
+            if let Some(reading) = self.measurement_at() {
+                ui.strong(reading.label());
+                if let measure::Reading::Length(a,b) = reading {
+                    let [u,v] = self.sketch_axis_labels;
+                    ui.label(format!("Δ{u} {:.3}   Δ{v} {:.3}", b[0]-a[0], b[1]-a[1]));
+                }
+                if self.measurement.len()==2 && ui.button("Измерить ещё").clicked() {
+                    self.measurement.clear();
+                    self.measure_refs=Default::default();
+                }
             }
             return;
         }
@@ -2389,6 +2585,8 @@ impl Studio2 {
                 });
         }
         if matches!(key, "@project" | "@intersect") {
+            ui.label("Щёлкните по ребру или нажмите Enter, чтобы добавить все показанные рёбра.");
+            workbench::line_types(ui,self,b,34.);
             if key == "@intersect" {
                 if face.is_some() {
                     ui.label("Пересечение доступно на координатной плоскости");
@@ -2403,6 +2601,7 @@ impl Studio2 {
                     )
                     .changed()
                 {
+                    self.reset_fields();
                     self.reset_projection_preview();
                 }
             }
@@ -2618,7 +2817,7 @@ impl Studio2 {
                 .show_ui(ui, |ui| {
                     for spec in solidcraft_engine::cmd::command_specs() {
                         if let Some(id) = spec.id.strip_prefix("sketch.")
-                            && allowed(id)
+                            && allowed(id) && !legacy_modify(id)
                         {
                             ui.selectable_value(&mut self.command, id.to_owned(), id);
                         }
@@ -2680,25 +2879,22 @@ impl Studio2 {
                     }
                 });
             ui.checkbox(&mut self.driven, "Новый размер справочный");
-            ui.label("Выберите геометрию, затем щёлкните в месте надписи. Enter — разместить автоматически.");
+            ui.label("Выберите геометрию и ось для размера от неё. Щёлкните в месте надписи или нажмите Enter.");
         }
         let field = match key {
             "dimension" if !self.driven => "Значение / выражение",
-            "rectangle.rounded" | "fillet" | "circle.two_tangent" => "Радиус",
+            "rectangle.rounded" | "circle.two_tangent" => "Радиус",
             "dimension_tolerance" => "Верхний допуск +",
             "conic" => "Параметр ρ",
-            "offset" => "Смещение ±",
             "text" => "Высота",
             "scale" | "scale_ink" => "Коэффициент",
             "brush_3d" | "edit_ink" => "Диаметр кисти",
             "move" => "ΔU",
-            "pattern.rectangular" => "Шаг U",
-            s if s.starts_with("chamfer.") => "Расстояние",
             _ => "",
         };
         if !field.is_empty() {
             ui.label(field);
-            let response = ui.add(
+            ui.add(
                 TextEdit::singleline(&mut self.amount)
                     .hint_text(if key == "dimension" {
                         "По геометрии"
@@ -2707,27 +2903,19 @@ impl Studio2 {
                     })
                     .background_color(Color32::from_rgb(235, 242, 250)),
             );
-            if key == "dimension"
-                && response.lost_focus()
-                && ui.input(|i| i.key_pressed(Key::Enter))
-                && !self.picks.is_empty()
-            {
-                self.apply(b)
-            }
         }
         if matches!(
             key,
-            "dimension_tolerance" | "move" | "pattern.rectangular" | "chamfer.two_distance"
+            "dimension_tolerance" | "move"
         ) {
             ui.label(match key {
                 "move" => "ΔV",
-                "pattern.rectangular" => "Шаг V",
                 "dimension_tolerance" => "Нижний допуск −",
                 _ => "Второе расстояние",
             });
             ui.text_edit_singleline(&mut self.second);
         }
-        if key.starts_with("polygon.") || key.starts_with("pattern.") || key == "point.divide" {
+        if key.starts_with("polygon.") || key == "point.divide" {
             let min = if key.starts_with("polygon.") { 3 } else { 2 };
             ui.add(
                 DragValue::new(&mut self.n)
@@ -2735,55 +2923,9 @@ impl Studio2 {
                     .range(min..=500),
             );
         }
-        if matches!(key, "pattern.rectangular" | "pattern.circular") {
-            ui.add(
-                TextEdit::singleline(&mut self.pattern_count[0]).hint_text("Формула количества"),
-            );
-            if key == "pattern.rectangular" {
-                ui.add(
-                    TextEdit::singleline(&mut self.pattern_count[1])
-                        .hint_text("Формула числа рядов"),
-                );
-            }
-            ComboBox::from_id_salt("edit_pattern")
-                .selected_text(if self.pattern_edit.is_empty() {
-                    "Новый массив"
-                } else {
-                    &self.pattern_edit
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.pattern_edit, String::new(), "Новый массив");
-                    for (id, n, seeds) in &self.scene.patterns {
-                        ui.selectable_value(
-                            &mut self.pattern_edit,
-                            id.clone(),
-                            format!("{id} · {n} · {}", seeds.join(", ")),
-                        );
-                    }
-                });
-            if !self.pattern_edit.is_empty() {
-                ui.small(
-                    "Без выбора сохраняются исходные объекты. Количество и шаг задаются заново.",
-                );
-                if ui.button("Сделать экземпляры независимыми").clicked()
-                {
-                    self.one(b, "pattern.detach", json!({"pattern":self.pattern_edit}));
-                    self.pattern_edit.clear();
-                }
-            }
-        }
-        if key == "pattern.rectangular" {
-            ui.add(
-                DragValue::new(&mut self.ny)
-                    .prefix("Рядов  ")
-                    .range(1..=500),
-            );
-        }
         if matches!(
             key,
-            "chamfer.distance_angle"
-                | "move"
-                | "pattern.circular"
+            "move"
                 | "rectangle.edge_center"
                 | "text"
         ) {
@@ -2824,7 +2966,7 @@ impl Studio2 {
         if key == "move" {
             ui.checkbox(&mut self.copy, "Копировать");
         }
-        if matches!(key, "line" | "offset") {
+        if key == "line" {
             ui.checkbox(&mut self.chain, "Цепочка");
         }
         if !roles(key).is_empty() {
@@ -2913,10 +3055,8 @@ impl Studio2 {
                 }
             }
         } else {
-            if matches!(key, "mirror" | "constraint.symmetry") {
-                ui.label("Последней выберите ось");
-            }
             if key == "constraint.symmetry" {
+                ui.label("Последней выберите ось");
                 ui.checkbox(&mut self.forms.alt, "Симметрия прямых без привязки концов");
             }
             if matches!(key, "trim" | "extend" | "break") {
@@ -2925,6 +3065,9 @@ impl Studio2 {
             ui.horizontal_wrapped(|ui| {
                 ui.label("Выбор");
                 for name in ["origin", "x", "y", "xy", "xz", "yz"] {
+                    if axes::is_axis(name) && (!axes::accepts_axis(key) || self.sketch_axes_hidden) {
+                        continue;
+                    }
                     if matches!(name, "xy" | "yz" | "xz")
                         && (self.scene.xyz.is_empty()
                             || !matches!(
@@ -2937,8 +3080,9 @@ impl Studio2 {
                     {
                         continue;
                     }
+                    let caption = if axes::is_axis(name) {self.axis_label(name)} else {name};
                     if ui
-                        .selectable_label(self.picks.iter().any(|s| s == name), name)
+                        .selectable_label(self.picks.iter().any(|s| s == name), caption)
                         .clicked()
                     {
                         self.toggle(name.into())
@@ -2951,7 +3095,7 @@ impl Studio2 {
             }
             if matches!(
                 key,
-                "paste" | "move3d" | "spline.insert_point" | "move" | "scale" | "pattern.circular"
+                "paste" | "move3d" | "spline.insert_point" | "move" | "scale"
             ) {
                 ui.label("Центр");
                 coords(ui, &mut self.at, ["U", "V"])
@@ -3024,6 +3168,7 @@ impl Studio2 {
         let screen = |p: Pt| o + vec2(p[0] as f32, -p[1] as f32) * z;
         let local = |v: Pos2| [(v.x - o.x) as f64 / z as f64, (o.y - v.y) as f64 / z as f64];
         let bounds = res.rect.intersect(paint.clip_rect()).shrink(2.);
+        let settings = self.modify_dialog(ui.ctx(), b, bounds);
         // Defer placement until this frame's dimension bounds are known.
         let mut id_labels = Vec::new();
         let mut snap_label = None;
@@ -3056,6 +3201,7 @@ impl Studio2 {
         let mut ghost = None;
         let mut hover_args = None;
         let mut over = None;
+        let mut snapped_axis = None;
         let project = matches!(self.tool.as_str(), "@project" | "@intersect");
         // egui 0.31 clears press_origin on release and never starts a drag
         // when all movement and button-up arrive in the same frame.
@@ -3118,10 +3264,16 @@ impl Studio2 {
             None
         };
         let stopped = quick.is_some() || res.drag_stopped_by(PointerButton::Primary);
+        self.commit_single(ui.ctx(), b, false);
+        // A newly displayed grip or input can cover the first edge click.
+        // Keep the second click on that edge within the double-click interval.
+        let repeat_move = self.tool == "move" && ui.input(|i| i.pointer.interact_pos())
+            .is_some_and(|p| self.pending_edge_click(ui.ctx(), p));
+        let manipulating = !repeat_move && self.handle_size_input(res);
         if let Some(mouse) = quick
             .or_else(|| res.interact_pointer_pos())
             .or_else(|| res.hover_pos())
-            .filter(|p| !self.over_field(*p, res))
+            .filter(|p| !manipulating && (repeat_move || !self.over_field(*p, res)))
         {
             let raw = local(mouse);
             if (res.drag_started_by(PointerButton::Primary) || quick.is_some())
@@ -3186,10 +3338,16 @@ impl Studio2 {
             let mut reference = None;
             self.palette.hint.clear();
             if !bypass
-                && !self.stage_has_input()
-                && (needed(&self.tool) > 0 || self.drag.is_some())
+                && (!self.stage_has_input() || self.picking_pivot || self.pattern.picking_center)
+                && (needed(&self.tool) > 0 || self.drag.is_some() || self.picking_pivot
+                    || self.pattern.picking_center || self.tool=="@measure")
                 && let Some(interaction::Target(mut q, id, name)) = self.snap_target(raw, z)
             {
+                snapped_axis = id.as_deref().and_then(axes::snap_axis)
+                    .map(|axis| if axis=="x" {"x"} else {"y"});
+                if let Some(axis) = snapped_axis {
+                    q = axes::project(axis,p);
+                }
                 if name == "Горизонталь" {
                     q[0] = p[0]
                 } else if name == "Вертикаль" {
@@ -3197,7 +3355,9 @@ impl Studio2 {
                 }
                 p = q;
                 reference = id;
-                let mode = self.snap_mode(reference.as_deref());
+                let mode = if self.picking_pivot || self.pattern.picking_center || self.tool=="@measure" {
+                    "по координате"
+                } else {self.snap_mode(reference.as_deref())};
                 self.palette.hint = format!("{name} · {mode} · {:.2}, {:.2}", p[0], p[1]);
                 let color = Color32::from_rgb(0, 125, 94);
                 let pos = screen(p);
@@ -3223,17 +3383,27 @@ impl Studio2 {
                 paint.galley(corner + vec2(6., 3.), text, Color32::WHITE);
             }
             let modify = matches!(self.tool.as_str(), "trim" | "extend" | "break");
+            let picking_axis = self.mirror.picking_axis || self.pattern.picking_direction.is_some();
             let mut candidates = self.candidates(raw, tol);
-            if self.waiting_for_reference() && self.tool == "arc.tangent" {
+            if self.tool == "mirror" || self.is_pattern() {
+                self.transform_candidates(&mut candidates, raw, tol);
+            } else if self.tool == "move" && !self.picking_pivot {
+                candidates.retain(|id| self.mirror_object(id));
+            } else if self.tool == "offset" {
+                candidates.retain(|id| self.scene.lines.iter().any(|l| &l.id == id));
+            } else if self.waiting_for_reference() && self.tool == "arc.tangent" {
                 candidates.retain(|id| self.scene.points.iter().any(|q| &q.0 == id));
             } else if modify || self.waiting_for_reference() {
                 candidates.retain(|id| self.scene.lines.iter().any(|l| &l.id == id));
+            }
+            if self.offer_axes() && let Some(axis) = self.nearest_axis(raw,tol) {
+                candidates.push(axis.into());
             }
             if self.cycle_pos.is_none_or(|q| dist(q, raw) > tol * 0.5) {
                 self.cycle_pos = Some(raw);
                 self.cycle = 0;
             }
-            if self.fields().is_empty() && ui.input(|k| k.key_pressed(Key::Tab)) {
+            if self.tool != "mirror" && !self.is_pattern() && self.fields().is_empty() && ui.input(|k| k.key_pressed(Key::Tab)) {
                 self.cycle = self.cycle.wrapping_add(1);
             }
             over = candidates
@@ -3242,9 +3412,15 @@ impl Studio2 {
             if (res.clicked() || res.dragged_by(PointerButton::Primary))
                 && let Some((_, target)) = &self.pressed
             {
-                over = target.clone()
+                if target.is_some() || !over.as_deref().is_some_and(axes::is_axis) {
+                    over = target.clone();
+                }
             }
             let hit = over.clone();
+            if self.tool=="@measure" && self.measurement.len()<2 {
+                self.at=p;
+                self.measure_refs[self.measurement.len()]=snapped_axis.map(String::from).or_else(||hit.clone());
+            }
             self.preview_changes(hit.as_deref().map(|id| (id, raw)));
             if self.tool == "trim"
                 && let (Some(id), Some(s)) = (&hit, &self.session)
@@ -3264,7 +3440,6 @@ impl Studio2 {
             let world = if space {
                 let target = self.spatial_target(raw, self.palette.radius / z as f64, bypass);
                 let xyz = if let Some((id, v)) = target {
-                    p = placement::project(v);
                     self.palette.hint = format!("XYZ · {id}");
                     v
                 } else {
@@ -3275,6 +3450,9 @@ impl Studio2 {
                         .map_or(self.level, |p| p[[2, 1, 0][self.workplane]]);
                     placement::intersect(p, self.workplane, h)
                 };
+                self.entry.world = Some(xyz);
+                let xyz = self.sized_world(xyz).unwrap_or(xyz);
+                p = placement::project(xyz);
                 let xyz_label = paint.layout_no_wrap(
                     format!("X {:.2}  Y {:.2}  Z {:.2}", xyz[0], xyz[1], xyz[2]),
                     FontId::monospace(13.),
@@ -3341,8 +3519,35 @@ impl Studio2 {
                     self.release_point(b, &id, p, reference.as_deref());
                 }
             } else if quick.is_none() && res.clicked() {
-                if self.tool=="@measure" {
-                    if self.measurement.len()>=2 {self.measurement.clear();}
+                let add = ui.input(|i| i.modifiers.shift || i.modifiers.command);
+                let repeat = !picking_axis && !self.pattern.picking_center && !self.picking_pivot
+                    && self.repeat_edge(ui.ctx(), hit.as_deref(), mouse);
+                if self.picking_pivot || self.pattern.picking_center {
+                    self.pick_center(hit.as_deref(), p);
+                } else if picking_axis {
+                    if let Some(id) = &hit {
+                        if let Some(i) = self.pattern.picking_direction {
+                            self.pick_direction(i, id);
+                        } else {
+                            self.pick_axis(id);
+                        }
+                    } else {
+                        self.report = "Выберите прямую линию или координатную ось".into();
+                    }
+                } else if repeat && !project && self.tool != "@region"
+                    && let Some(id) = &hit
+                {
+                    if modify || self.tool=="@measure"
+                        || needed(&self.tool)>0 && !self.waiting_for_reference() && self.xy.len()<=1 {
+                        self.choose("@select");
+                    }
+                    self.select_contour(id,raw,add);
+                } else if self.tool=="@measure" {
+                    if self.measurement.len()>=2 {
+                        self.measurement.clear();
+                        self.measure_refs=[snapped_axis.map(String::from).or_else(||hit.clone()),None];
+                        self.at=p;
+                    }
                     self.measurement.push(p);
                 } else if project {
                     if let Some((i, _)) = self
@@ -3395,7 +3600,8 @@ impl Studio2 {
                 } else if needed(&self.tool) > 0 {
                     if let Some(xyz) = world {
                         self.point_xyz(b, xyz)
-                    } else {
+                    } else if needed(&self.tool)!=1 || !self.defer_single(ui.ctx(),raw,
+                        selection::SingleClick::Point(p,reference.clone(),bypass)) {
                         self.bypass_infer = bypass;
                         self.point_ref(b, p, reference);
                     }
@@ -3404,11 +3610,21 @@ impl Studio2 {
                     if let Some(id) = hit {
                         self.picks = vec![id];
                         self.at = raw;
-                        self.apply(b)
+                        if !self.defer_single(ui.ctx(),raw,selection::SingleClick::Modify) {
+                            self.apply(b)
+                        }
                     }
                 } else if let Some(id) = over.clone() {
+                    if self.tool == "@select" && !add {
+                        self.picks.clear();
+                    }
                     self.toggle(id);
-                    self.check_constraint(b)
+                    if self.palette.auto && self.tool.starts_with("constraint.")
+                        && self.defer_single(ui.ctx(),raw,selection::SingleClick::Constraint) {
+                        self.palette.pending=false;
+                    } else {
+                        self.check_constraint(b)
+                    }
                 } else if self.tool == "dimension" && !self.picks.is_empty() {
                     match self.args() {
                         Ok(mut v) => {
@@ -3417,7 +3633,7 @@ impl Studio2 {
                         }
                         Err(e) => self.report = e.to_string(),
                     }
-                } else {
+                } else if !matches!(self.tool.as_str(), "mirror" | "move") && !self.is_pattern() {
                     self.picks.clear();
                     self.at = p
                 }
@@ -3434,6 +3650,13 @@ impl Studio2 {
             );
         }
         self.check_constraint(b);
+        if self.tool == "mirror" || self.is_pattern() || self.has_modify_dialog()
+            || !self.fields().is_empty() && needed(&self.tool) == 0
+        {
+            // Recompute before drawing the fill, including when a handle
+            // owns the pointer and the canvas skipped regular hit testing.
+            self.preview_changes(None);
+        }
         let draw = |path: &[Pt], stroke: Stroke| {
             if path.len() > 1 {
                 paint.add(Shape::line(
@@ -3448,8 +3671,23 @@ impl Studio2 {
             }
         }
         let hot = BLUE;
+        if !self.sketch_axes_hidden {
+            for (id,ends) in [
+                ("x",[pos2(bounds.left(),o.y),pos2(bounds.right(),o.y)]),
+                ("y",[pos2(o.x,bounds.top()),pos2(o.x,bounds.bottom())]),
+            ] {
+                if self.mirror.axis.as_deref()==Some(id) || over.as_deref()==Some(id)
+                    || snapped_axis==Some(id) || self.picks.iter().any(|s|s==id)
+                    || self.tool=="@measure" && self.measure_refs.iter().flatten().any(|s|s==id)
+                    || self.pattern.directions.iter().flatten().any(|d| d == id) {
+                    paint.line_segment(ends,Stroke::new(2.6,BLUE));
+                }
+            }
+        }
         let selected = |id: &String| {
             self.picks.contains(id)
+                || self.mirror.axis.as_ref()==Some(id)
+                || self.pattern.directions.iter().flatten().any(|d| d == id)
                 || over.as_ref() == Some(id)
                 || self.picks.iter().any(|rule| {
                     self.scene
@@ -3458,18 +3696,14 @@ impl Studio2 {
                         .is_some_and(|ids| ids.contains(id))
                 })
         };
-        if self.tool=="@measure" && let Some(&first)=self.measurement.first(){
-            let last=self.measurement.get(1).copied().unwrap_or(self.at);
-            let pts=[screen(first),screen(last)];
-            paint.line_segment(pts,Stroke::new(1.6,BLUE));
-            for p in pts{paint.circle(p,3.,WHITE,Stroke::new(1.5,BLUE));}
-            paint.text(pts[0].lerp(pts[1],0.5)-vec2(0.,13.),Align2::CENTER_CENTER,format!("{:.3} мм",dist(first,last)),FontId::proportional(14.),BLUE);
-        }
+        let shape_preview = self.change_preview.as_ref()
+            .filter(|((k,_),_)| modify::corner(k) || k == "move" && !self.copy)
+            .and_then(|(_,delta)|delta.as_ref().ok());
         let active = b.resolve(&self.scene.profiles).unwrap_or_default();
         if !self.scene.view.hide_profile {
             use solidcraft_engine::geom::Seg2Geom;
-            for &i in &active {
-                let region=&self.scene.profiles[i].region;
+            let draw_region = |profile: &sketch::Profile| {
+                let region=&profile.region;
                 let rings:Vec<Vec<Pos2>>=std::iter::once(&region.outer)
                     .chain(&region.holes)
                     .map(|wire|wire.segs.iter()
@@ -3477,11 +3711,22 @@ impl Studio2 {
                         .map(|q|screen([q.x,q.y])).collect())
                     .collect();
                 extrusion::tint(paint,res.rect,&rings,Color32::from_rgba_premultiplied(27,41,57,57));
+            };
+            if let Some(ps) = shape_preview.and_then(|delta|delta.regions.as_ref()) {
+                ps.iter().for_each(draw_region);
+            } else {
+                for &i in &active { draw_region(&self.scene.profiles[i]); }
             }
         }
         for l in &self.scene.lines {
+            if self.tool != "move" && shape_preview.is_some_and(|delta|delta.added.iter().any(|edge|edge.id==l.id)) {
+                continue;
+            }
             let color = if self.conflicts.contains(&l.id) {
                 Color32::RED
+            } else if self.tool == "move" && shape_preview.is_some()
+                && self.picks.contains(&l.id) && over.as_ref() != Some(&l.id) {
+                Color32::from_rgb(157, 176, 202)
             } else if selected(&l.id) {
                 hot
             } else if let Some(([r, g, b], _)) = l.ink {
@@ -3568,8 +3813,19 @@ impl Studio2 {
                 if *fixed { PALE } else { Color32::WHITE },
                 Stroke::new(1.5, col),
             );
-            if self.ids || selected(id) {
+            if (self.ids || selected(id)) && !(id == "origin" && self.tool == "pattern.circular") {
                 queue_id(screen(*p), id, col, true, over.as_ref() == Some(id));
+            }
+        }
+        if self.tool == "pattern.circular" {
+            let origin = over.as_deref() == Some("origin");
+            if self.pattern.center.is_some() || origin {
+                let at = if origin { o } else { screen(self.at) };
+                paint.circle_filled(at, 4., BLUE);
+                paint.circle_stroke(at, 8., Stroke::new(1.7, BLUE));
+                if origin {
+                    queue_id(at, "Начало координат", BLUE, true, true);
+                }
             }
         }
         if let Some(part) = trim_preview {
@@ -3611,6 +3867,7 @@ impl Studio2 {
             Vec::new()
         };
         let mut used = std::mem::take(&mut self.palette.labels);
+        used.extend(settings);
         used.extend(snap_label);
         for (i, (mut area, text, color, active)) in id_labels.into_iter().enumerate() {
             if i < 64 || active {
@@ -3687,15 +3944,30 @@ impl Studio2 {
         if !ui.input(|i| i.pointer.primary_down()) {
             self.pressed = None;
         }
-        self.change_overlay(paint, res.rect, screen);
+        self.change_overlay(paint, res.rect, screen, &mut used);
+        if self.tool=="@measure" && let Some(reading)=self.measurement_at() {
+            reading.draw(paint,screen,bounds);
+        }
+        self.entry.dimension_tips.clear();
+        if self.tool != "dimension" || self.picks.is_empty() {
+            self.entry.dimension_value = None;
+        }
         if self.tool == "dimension"
             && !self.picks.is_empty()
             && over.is_none()
             && self.show_dims
             && !self.scene.view.hide_dimensions
-            && let Some(mouse) = res.hover_pos()
+            && let Some(mouse) = res.hover_pos().or_else(||self.entry.raw.map(screen))
         {
-            self.dimension_preview(paint, local(mouse), z, o);
+            let at = if manipulating { self.entry.raw.unwrap_or_else(||local(mouse)) } else {local(mouse)};
+            self.dimension_preview(paint, at, z, o);
+        }
+        if ghost.is_none() && !self.fields().is_empty() && needed(&self.tool) > 0
+            && let Some(raw) = self.entry.raw
+        {
+            let world = if spatial(&self.tool) { self.entry.world.and_then(|v|self.sized_world(v).ok()) } else {None};
+            ghost = Some(world.map(placement::project).unwrap_or_else(||self.sized_point(raw).unwrap_or(raw)));
+            hover_args = Some((None,world,false));
         }
         if let Some(p) = ghost {
             let mut q = self.xy.clone();
@@ -3823,8 +4095,7 @@ impl Studio2 {
             paint.circle_filled(screen(p), 4., hot);
         }
         if let Some((pos,text))=guidance{paint.galley(pos,text,MUTED);}
-        self.entry.anchor_y = self.xy.first().map(|p| screen(*p).y);
-        self.draw_fields(ui, paint, bounds);
+        self.draw_fields(ui, paint, bounds, o, z, &mut used, settings);
     }
 }
 impl Draft {
@@ -3915,9 +4186,73 @@ impl Draft {
         }
     }
     pub(super) fn sketch_keys(&mut self, ctx: &Context) {
+        let submit = ctx.input(|i| i.events.iter().any(|e| matches!(e,
+            Event::Key { key: Key::Enter, pressed: true, repeat: false, modifiers, .. }
+                if modifiers.is_none()
+        )));
+        let before = self.spec.book.as_ref().map(|b| b.ops.len());
+        if submit && let Some(a) = &mut self.studio
+            && a.feedback.changed && a.picks.is_empty() && (a.xy.is_empty() || a.continuation)
+            && !a.stage_has_input() && !matches!(a.tool.as_str(), "@select" | "@more")
+            && !ctx.input(|i| i.events.iter().any(|e| matches!(e, Event::Text(_))))
+        {
+            a.choose("@select");
+            return;
+        }
+        self.dispatch_sketch_keys(ctx);
+        // Intermediate dimensions only advance the current construction step.
+        if submit && let (Some(a), Some(b)) = (&mut self.studio, &self.spec.book)
+            && !matches!(a.tool.as_str(), "@select" | "@more")
+            && (before != Some(b.ops.len()) || a.tool == "@measure" && a.measurement.len() == 2)
+        {
+            a.choose("@select");
+            a.picks.clear();
+        }
+    }
+
+    fn dispatch_sketch_keys(&mut self, ctx: &Context) {
         let (Some(a), Some(b)) = (&mut self.studio, &mut self.spec.book) else {
             return;
         };
+        if ctx.input(|i| i.key_pressed(Key::Enter)) && a.commit_single(ctx,b,true) {
+            return;
+        }
+        if a.is_pattern() && a.pattern_keys(ctx) {
+            return;
+        }
+        if a.tool == "mirror" {
+            if ctx.input_mut(|i|i.consume_key(Modifiers::NONE,Key::Tab) || i.consume_key(Modifiers::SHIFT,Key::Tab)) {
+                a.mirror_field(!a.mirror.picking_axis,false);
+                ctx.memory_mut(|m|m.stop_text_input());
+                return;
+            }
+            if ctx.input(|i|i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace)) {
+                a.mirror_field(a.mirror.picking_axis,true);
+                return;
+            }
+        }
+        // A hardware shortcut and its generated text can arrive together.
+        // Leave expressions (including names of parameters) to the active editor.
+        let shortcut=ctx.input(|i|i.events.iter().find_map(|e|match e{
+            Event::Key{key,physical_key,pressed:true,repeat:false,modifiers,..} if modifiers.is_none() =>
+                Some(physical_key.unwrap_or(*key)),
+            _=>None,
+        }));
+        if !a.stage_has_input() && !a.editing_expression() {
+            if shortcut==Some(Key::X) && a.has_line_style() {
+                a.toggle_construction(b);
+                return;
+            }
+            if shortcut==Some(Key::S) && a.xy.is_empty() {
+                a.search.open();
+                return;
+            }
+            if (a.xy.is_empty() || a.continuation) && let Some(k)=shortcut.and_then(workbench::sketch_shortcut) {
+                a.request_tool(k);
+                a.tab=GROUPS.iter().position(|g|g.1.iter().any(|s|s.0==k)).unwrap_or(0);
+                return;
+            }
+        }
         // egui-winit may replace the physical keystroke with a clipboard event.
         if a.inline_keys(b, ctx) {
             return;
@@ -3966,6 +4301,10 @@ impl Draft {
         });
         if let Some(key) = clipboard {
             match key {
+                Key::A if matches!(a.tool.as_str(),"@select" | "mirror") || a.is_pattern() => {
+                    a.marquee([1e12,1e12],[-1e12,-1e12],false,false);
+                    a.picks.retain(|id| id!="origin" && a.mirror.axis.as_ref()!=Some(id));
+                }
                 Key::C => a.one(b, "copy", json!({"entities":a.picks})),
                 Key::X => a.one(b, "cut", json!({"entities":a.picks})),
                 Key::V => a.one(b, "paste", json!({})),
@@ -3976,43 +4315,13 @@ impl Draft {
         if ctx.input(|i| i.modifiers.command) {
             return;
         }
-        if a.fields().is_empty() && ctx.input(|i| i.modifiers.is_none() && i.key_pressed(Key::S)) {
-            a.search.open();
-            return;
-        }
-        if a.fields().is_empty() && ctx.input(|i| i.events.iter().any(|e| matches!(e,
-            Event::Key { key: Key::X, pressed: true, repeat: false, modifiers, .. } if modifiers.is_none()
-        ))) {
-            a.toggle_construction(b);
-            return;
-        }
-        for (key, k) in [
-            (Key::Escape, "@select"),
-            (Key::M, "move"),
-            (Key::I, "@measure"),
-            (Key::L, "line"),
-            (Key::R, "rectangle.two_point"),
-            (Key::C, "circle.center"),
-            (Key::D, "dimension"),
-            (Key::F, "fillet"),
-            (Key::O, "offset"),
-            (Key::T, "trim"),
-            (Key::P, "@project"),
-        ] {
-            if ctx.input(|i| i.key_pressed(key)) {
-                if key == Key::Escape {
-                    a.choose(k)
-                } else {
-                    a.request_tool(k)
-                }
-                if key == Key::Escape {
-                    a.picks.clear()
-                }
-                a.tab = GROUPS
-                    .iter()
-                    .position(|g| g.1.iter().any(|s| s.0 == k))
-                    .unwrap_or(0)
-            }
+        if shortcut==Some(Key::Escape) {
+            a.choose("@select");
+            a.picks.clear();
+            a.tab=0;
+        } else if let Some(k)=shortcut.and_then(workbench::sketch_shortcut) {
+            a.request_tool(k);
+            a.tab=GROUPS.iter().position(|g|g.1.iter().any(|s|s.0==k)).unwrap_or(0);
         }
         if ctx.input(|i| i.key_pressed(Key::Delete)) && !a.picks.is_empty() {
             a.one(b, "delete", json!({"entities":a.picks}))
@@ -4028,11 +4337,13 @@ impl Draft {
                 )
             })
         }) {
-            if a.tool == "line" {
-                a.xy.clear();
-                a.z_values.clear();
-                a.continuation = false;
-                a.palette.refs.clear()
+            if a.tool == "@select" {
+                a.picks.clear();
+                a.report.clear();
+            } else if a.tool == "@project" {
+                a.confirm_projection(b);
+            } else if a.tool == "line" || a.tool == "@measure" {
+                a.choose("@select")
             } else {
                 a.apply(b)
             }
@@ -4191,6 +4502,13 @@ impl Editor {
 impl Studio2 {
     pub(super) fn panel(d: &mut Draft, ui: &mut Ui, doc: &Document) {
         if let (Some(a), Some(b)) = (&mut d.studio, &mut d.spec.book) {
+            // TextEdit consumes Enter and surrenders focus while drawing the panel.
+            // Only submit the field that belonged to this inspector (never a popup).
+            let submit = ui.input(|i| i.key_pressed(Key::Enter) && i.modifiers.is_none())
+                && !ui.memory(|m| m.any_popup_open())
+                && ui.memory(|m| m.focused()).and_then(|id| ui.ctx().read_response(id))
+                    .is_some_and(|r| r.rect.intersects(ui.clip_rect()));
+            let original = submit.then(|| (a.tool.clone(), b.ops.len()));
             a.inspector(
                 ui,
                 b,
@@ -4201,7 +4519,27 @@ impl Studio2 {
                 d.spec.mount,
                 &mut d.zoom,
                 &mut d.pan,
-            )
+            );
+            if let Some((tool, before)) = original
+                && a.tool == tool && !matches!(tool.as_str(), "@select" | "@more")
+                && !ui.ctx().wants_keyboard_input()
+            {
+                if b.ops.len() == before {
+                    if tool == "@project" {
+                        a.confirm_projection(b);
+                    } else if needed(&tool) > 0 && !a.stage_has_input() && !a.waiting_for_reference()
+                        && !(needed(&tool) == usize::MAX && a.xy.len() >= 2)
+                    {
+                        a.point(b, d.input);
+                    } else {
+                        a.enter_size(b);
+                    }
+                }
+                if before != b.ops.len() && a.tool != "@select" {
+                    a.choose("@select");
+                    a.picks.clear();
+                }
+            }
         }
     }
     pub(super) fn resize(
@@ -4321,6 +4659,14 @@ impl Studio2 {
         self.projections.clear();
         self.projected_from = None;
         self.report.clear();
+    }
+
+    fn confirm_projection(&mut self, b:&mut Book) {
+        if self.projections.is_empty() {
+            if self.report.is_empty(){ self.report="Нет рёбер для проецирования".into(); }
+            return;
+        }
+        self.insert_projection(b,(0..self.projections.len()).collect());
     }
 
     fn insert_projection(&mut self, b: &mut Book, mut indices: Vec<usize>) {
@@ -4711,7 +5057,11 @@ mod tests {
                 vec![lines[0].clone()]
             };
             if k == "mirror" {
-                a.picks.push("x".into())
+                a.pick_axis("x")
+            } else if k == "move" {
+                a.set_expression("dx", "5".into());
+            } else if k == "pattern.circular" {
+                a.pick_center(Some("origin"), [0.; 2]);
             }
             a.apply(&mut b);
             assert_eq!(b.ops.len(), 2, "{k} · {}", a.report);
@@ -5760,13 +6110,16 @@ mod input_tests {
         let a = d.studio.as_mut().unwrap();
         a.choose("line");
         a.chain = false;
+        // Keep the second endpoint free for the later drag onto the origin.
+        // Axis snapping and its additional constraint are tested in dpi::axes.
+        a.palette.axes = false;
         click(&ctx, &mut d, o + vec2(-200., -160.));
         click(&ctx, &mut d, o + vec2(200., -157.));
         click(&ctx, &mut d, o + vec2(2., -159.));
         click(&ctx, &mut d, o + vec2(0., 80.));
         d.studio.as_mut().unwrap().choose("dimension");
         click(&ctx, &mut d, o + vec2(80., -160.));
-        click(&ctx, &mut d, o + vec2(0., -210.));
+        click(&ctx, &mut d, o + vec2(30., -210.)); // Place the label clear of Y.
         click(&ctx, &mut d, o + vec2(0., -80.));
         click(&ctx, &mut d, o + vec2(90., -40.));
         let a = d.studio.as_mut().unwrap();
@@ -6068,6 +6421,8 @@ pub(super) fn catalog(path: &str) -> Result<()> {
                 "Построение · Управляющие размеры".into()
             } else if matches!(k, "drag" | "drag_end") {
                 "Выбор · Перетаскивание кривой".into()
+            } else if legacy_modify(k) {
+                "Только воспроизведение истории".into()
             } else if allowed(k) {
                 "Расширенная команда · Копии и проекции · Команды".into()
             } else if matches!(

@@ -134,6 +134,29 @@ fn keyboard_geometry_replay() {
     assert!((a.scene.areas[0] - 64. * std::f64::consts::PI).abs() < 1e-5);
 }
 #[test]
+fn typed_arc_uses_the_cursor_side_for_both_sweep_directions() {
+    for sign in [-1., 1.] {
+        for sweep in ["90", "180", "270"] {
+            let (a, _) = typed(
+                "arc.three_point",
+                &[[0., 0.], [30., 0.], [15., sign * 12.]],
+                &[&[], &[("sweep", sweep)]],
+            );
+            let arc = &a.scene.lines[0].path;
+            assert!(
+                arc[arc.len() / 2][1] * sign > 1.,
+                "{sweep}° with side {sign}"
+            );
+            assert!(
+                arc.iter().all(|p| p[1] * sign > -1e-5),
+                "{sweep}° with side {sign}"
+            );
+            assert!(arc.iter().any(|p| dist(*p, [0., 0.]) < 1e-5));
+            assert!(arc.iter().any(|p| dist(*p, [30., 0.]) < 1e-5));
+        }
+    }
+}
+#[test]
 fn staged_and_partial_dimensions() {
     for k in [
         "line.midpoint",

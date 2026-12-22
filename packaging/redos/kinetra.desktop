@@ -10,6 +10,6 @@ Exec=kinetra %f
 Icon=kinetra
 Terminal=false
 Categories=Graphics;Engineering;
-Keywords=CAD;3D;Arduino;
+Keywords=3D;Arduino;STEP;STL;
 Keywords[ru]=САПР;3D;ЕСКД;Чертёж;Arduino;
 MimeType=application/x-kinetra-cad;application/x-kinetra-project;

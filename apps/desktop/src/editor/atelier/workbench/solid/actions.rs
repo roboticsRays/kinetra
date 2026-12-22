@@ -90,7 +90,7 @@ impl Editor {
             "extrude" => self.begin_pull(None),
             "fillet" | "chamfer" => self.begin_finish(id == "fillet"),
             "offset_face" | "shell" => self.start_direct(id),
-            k if k.starts_with("plane.") || k.starts_with("axis.") || k.starts_with("point.") => {
+            k if k=="ucs" || k.starts_with("plane.") || k.starts_with("axis.") || k.starts_with("point.") => {
                 self.start_direct(k)
             }
             "revolve" | "sweep" | "loft" | "rib" | "web" | "emboss" | "thread" | "box"
@@ -105,16 +105,7 @@ impl Editor {
             "config" | "new_config" => self.sk_command("$config"),
             "history" => self.project.history = true,
             "bom" => self.project.table = true,
-            "delete" => {
-                if let Err(err) = self.delete_selection() {
-                    self.message = err.to_string();
-                }
-            }
-            "exclude" => {
-                for i in self.selected_bodies() {
-                    self.toggle_visibility(i);
-                }
-            }
+            "delete" | "exclude" => self.extra_action(id),
             "rebuild" => match self.doc.reparameterize(self.doc.variables.clone()) {
                 Ok(doc) => {
                     self.change(doc);

@@ -58,7 +58,9 @@ pub(in crate::editor::atelier) fn inspector_title(ui: &mut Ui, studio: &mut Stud
         });
         return;
     };
-    ui.label(RichText::new(family.title).strong().size(18.).color(INK));
+    if !studio.is_profile_edit() {
+        ui.label(RichText::new(family.title).strong().size(18.).color(INK));
+    }
     let n = family.methods.len() as f32;
     let gap = 4.;
     let side = ((ui.available_width() - (n - 1.) * gap) / n).min(44.).floor();

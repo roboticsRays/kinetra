@@ -5,7 +5,7 @@ type Point = [f64; 3];
 #[derive(Default, Clone)]
 pub(super) struct Transform {
     pub(super) pivot: bool,
-    drag: Option<(usize, Pos2, Vec2, f64)>,
+    pub(super) drag: Option<(usize, Pos2, Vec2, f64)>,
 }
 
 fn center(part: &Part) -> Point {
@@ -37,6 +37,7 @@ impl Panel {
                 .on_hover_text("Укажите точку на поверхности")
                 .clicked()
             {
+                self.live.tools.axis_pick=false;
                 state.pivot = !state.pivot;
             }
             if ui.button("Центр тела").clicked() {
@@ -58,6 +59,7 @@ impl Panel {
                         args.insert("origin".into(), json!(center(part)));
                     }
                 } else {
+                    self.live.tools.axis_pick=false;
                     args.remove("angle");
                     args.remove("axis");
                 }
@@ -101,7 +103,7 @@ impl Panel {
         let moving = self.key() == "move";
         if (!moving && self.key() != "scale")
             || self.live.transform.pivot
-            || matches!(self.target, Target::Edit(..))
+            || self.live.tools.axis_pick || self.live.tools.handle.dragging()
             || self.op.args.get("matrix").is_some()
             || self.op.args.get("about").is_some()
         {
@@ -222,7 +224,7 @@ impl Panel {
         let args = &self.op.args;
         if args.get("matrix").is_some()
             || args.get("about").is_some()
-            || args["angle"].as_f64().unwrap_or_default() != 0.
+            || !matches!(self.key(), "move" | "scale")
         {
             return None;
         }
@@ -239,7 +241,13 @@ impl Panel {
             }
             ([0.; 3], factors)
         };
-        let pose = part.spec.component.pose;
+        let mut pose = part.spec.component.pose;
+        let angle=args["angle"].as_f64().unwrap_or_default();
+        if angle!=0. {
+            let axis=modify::unit(point(&args["axis"])?)?;
+            let pivot=modify::add(origin,shift,1.);
+            pose.rotate(pose.dir(axis),angle.to_radians(),pose.point(pivot));
+        }
         let mut mesh = part.local().clone();
         for v in mesh
             .positions
@@ -262,6 +270,6 @@ impl Panel {
     }
 
     pub(super) fn is_dragging(&self) -> bool {
-        self.live.transform.drag.is_some() || self.live.placement.drag.is_some()
+        self.live.transform.drag.is_some() || self.live.placement.drag.is_some() || self.live.tools.handle.dragging()
     }
 }

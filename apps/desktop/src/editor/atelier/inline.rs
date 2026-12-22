@@ -3,6 +3,7 @@
 use super::*;
 use std::collections::BTreeMap;
 mod geometry;
+mod guides;
 #[cfg(test)]
 mod tests;
 
@@ -10,18 +11,45 @@ mod tests;
 pub(super) struct Entry {
     pub(super) extra: BTreeMap<String, String>,
     pub(super) raw: Option<Pt>,
-    pub(super) anchor_y: Option<f32>,
-    active: usize,
+    pub(super) world: Option<[f64; 3]>,
+    pub(super) active: usize,
     // None means selected: the next character replaces the whole value.
-    caret: Option<usize>,
-    boxes: Vec<Rect>,
+    pub(super) caret: Option<usize>,
+    pub(super) boxes: Vec<Rect>,
+    pub(super) dimension_tips: Vec<Pos2>,
+    pub(super) dimension_value: Option<(f64, bool)>,
+    pub(super) axis_label_at: Option<Pt>,
+    handles: Vec<guides::Handle>,
+    gizmo: Option<guides::MoveGizmo>,
+    drag: Option<guides::Drag>,
     pub(super) error: String,
 }
 
 fn name(key: &str) -> &'static str {
     match key {
-        "length" | "guide_length" => "Длина",
-        "angle" | "guide_angle" => "Угол",
+        "length" | "guide_length" | "segment" => "Длина",
+        "angle" | "guide_angle" | "bearing" | "turn" => "Угол",
+        "x" | "cx" => "X",
+        "y" | "cy" => "Y",
+        "z" => "Z",
+        "size" => "Размер",
+        "dx" => "Сдвиг X",
+        "dy" => "Сдвиг Y",
+        "spacing" => "Шаг X",
+        "spacing2" => "Шаг Y",
+        "count" => "Количество",
+        "count2" => "Ряды",
+        "factor" => "Масштаб",
+        "distance" => "Расстояние",
+        "distance2" => "Отступ 2",
+        "text_height" => "Высота",
+        "chord" => "Хорда",
+        "face_x" => "X грани",
+        "face_y" => "Y грани",
+        "face_z" => "Z грани",
+        "range0" => "Начало t",
+        "range1" => "Конец t",
+        "level" => "По нормали",
         "width" => "Ширина",
         "height" => "Высота",
         "diameter" => "Диаметр",
@@ -37,8 +65,63 @@ fn name(key: &str) -> &'static str {
 }
 
 impl Studio2 {
+    pub(super) fn editing_expression(&self) -> bool {
+        self.entry.caret.is_some()
+    }
+    #[cfg(test)]
+    pub(super) fn size_handles(&self) -> Vec<Pos2> {
+        self.entry.handles.iter().map(|h| h.at).collect()
+    }
+    #[cfg(test)]
+    pub(super) fn size_drag(&self, i: usize) -> (Vec2, f64, bool) {
+        let h = self.entry.handles[i];
+        (h.axis, h.step, h.embedded)
+    }
     pub(super) fn fields(&self) -> &'static [&'static str] {
+        // Dimension boxes and arrows must not cover an axis or the origin
+        // while the user is explicitly choosing a new reference.
+        if self.pattern.picking_direction.is_some() || self.pattern.picking_center {
+            return &[];
+        }
         match (self.tool.as_str(), self.xy.len()) {
+            ("equation_curve" | "equation_curve.edit", _) => &["range0", "range1"],
+            ("project_to_surface" | "isoparametric_curve", _) => &["face_x", "face_y", "face_z"],
+            ("include_3d" | "project" | "intersect", _)
+                if matches!(self.forms.reference, 1..=3) =>
+            {
+                &["face_x", "face_y", "face_z"]
+            }
+            ("@intersect", _) => &["level"],
+            ("point", 0) => &["x", "y"],
+            ("paste", _) => &["cx", "cy"],
+            ("text", _) => &["text_height", "turn", "x", "y"],
+            (
+                "point3d" | "line3d" | "arc3d" | "spline3d" | "spline3d.control_point" | "brush_3d",
+                _,
+            ) => &["x", "y", "z"],
+            (
+                "trim.path"
+                | "spline.fit_point"
+                | "spline.control_point"
+                | "spline.control_point_5"
+                | "spline.control_knots"
+                | "spline.fit_tolerance",
+                n,
+            ) if n > 0 => &["segment", "bearing"],
+            ("arc.three_point" | "circle.three_point" | "slot.arc_three_point" | "conic", 1) => {
+                &["segment", "bearing"]
+            }
+            ("slot.arc_three_point", 2) => &["radius", "sweep"],
+            ("arc.tangent", 0) if !self.waiting_for_reference() => &["chord", "bearing"],
+            ("circle.three_tangent", 0) if !self.waiting_for_reference() => &["x", "y"],
+            ("construction_line", 1) => &["segment", "bearing"],
+            (
+                "construction_line.tangent_at"
+                | "construction_line.tangent_external"
+                | "construction_line.tangent_two"
+                | "construction_line.bisector",
+                0,
+            ) if !self.waiting_for_reference() => &["x", "y"],
             ("line" | "line.midpoint", 1) => &["length", "angle"],
             ("rectangle.center" | "rectangle.two_point", 1) => &["width", "height"],
             ("rectangle.rounded", 1) => &["width", "height", "corner"],
@@ -62,7 +145,7 @@ impl Studio2 {
             ("slot.center_to_center" | "slot.center_point" | "slot.overall", 1) => &["length"],
             ("slot.center_to_center" | "slot.center_point" | "slot.overall", 2)
             | ("slot.arc_center" | "slot.arc_three_point", 3) => &["width"],
-            ("conic", 2) => &["rho"],
+            ("conic", 2) => &["rho", "x", "y"],
             ("circle.two_tangent", 0) if self.picks.len() >= 2 => &["tangent_radius"],
             ("construction_line.horizontal", 0) => &["guide_length", "along", "offset"],
             ("construction_line.vertical", 0) => &["guide_length", "offset", "along"],
@@ -71,6 +154,29 @@ impl Studio2 {
                 &["guide_length", "offset"]
             }
             ("construction_line.perpendicular", 0) if !self.picks.is_empty() => &["guide_length"],
+            ("pattern.circular", _)
+                if (!self.picks.is_empty() && self.pattern.center.is_some())
+                    || !self.pattern_edit.is_empty() =>
+            {
+                if self.pattern.partial {
+                    &["count", "turn"]
+                } else {
+                    &["count"]
+                }
+            }
+            ("pattern.rectangular", _)
+                if !self.picks.is_empty() || !self.pattern_edit.is_empty() =>
+            {
+                &["spacing", "spacing2", "count", "count2"]
+            }
+            (k, _) if !self.picks.is_empty() => match k {
+                "point.divide" => &["count"],
+                "move_point" | "spline.insert_point" => &["cx", "cy"],
+                "scale" => &["factor", "cx", "cy"],
+                _ if self.has_modify_dialog() && self.edit_ready() => self.edit_fields(),
+                "dimension" if !self.driven && !self.axis_only() => &["size"],
+                _ => &[],
+            },
             _ => &[],
         }
     }
@@ -82,6 +188,16 @@ impl Studio2 {
         self.entry.active = 0;
         self.entry.caret = None;
         self.entry.boxes.clear();
+        self.entry.handles.clear();
+        self.entry.gizmo = None;
+        self.entry.drag = None;
+        self.entry.extra.remove("segment");
+        self.entry.extra.remove("bearing");
+        if spatial(&self.tool) {
+            for key in ["x", "y", "z"] {
+                self.entry.extra.remove(key);
+            }
+        }
         self.entry.error.clear();
     }
     pub(super) fn expression(&self, k: &str) -> &str {
@@ -91,7 +207,7 @@ impl Studio2 {
             self.entry.extra.get(k).map_or("", String::as_str)
         }
     }
-    fn set_expression(&mut self, k: &str, s: String) {
+    pub(super) fn set_expression(&mut self, k: &str, s: String) {
         if let Some(i) = roles(&self.tool).iter().position(|v| *v == k) {
             self.dims[i] = s;
         } else if s.is_empty() {
@@ -122,8 +238,37 @@ impl Studio2 {
         res.ctx.set_cursor_icon(CursorIcon::Text);
         true
     }
-    fn enter_size(&mut self, b: &mut Book) {
-        let Some(p) = self.entry.raw.or_else(|| self.xy.last().copied()) else {
+    pub(super) fn enter_size(&mut self, b: &mut Book) {
+        let n = needed(&self.tool);
+        if self.tool == "@intersect" {
+            match self.number("level") {
+                Err(e) => self.entry.error = e.to_string(),
+                Ok(Some(v)) if (self.level - v).abs() > 1e-8 => {
+                    self.level = v;
+                    self.reset_fields();
+                    self.reset_projection_preview();
+                }
+                _ => self.confirm_projection(b),
+            }
+            return;
+        }
+        if n == 0 || (n == usize::MAX && !self.stage_has_input() && self.xy.len() >= 2) {
+            self.apply(b);
+            return;
+        }
+        if spatial(&self.tool) {
+            match self.sized_world(self.entry.world.unwrap_or([0., 0., self.level])) {
+                Ok(xyz) => self.point_xyz(b, xyz),
+                Err(e) => self.entry.error = e.to_string(),
+            }
+            return;
+        }
+        let Some(p) = self
+            .entry
+            .raw
+            .or_else(|| self.xy.last().copied())
+            .or_else(|| self.stage_has_input().then_some([0.; 2]))
+        else {
             self.entry.error = "Укажите положение на холсте".into();
             return;
         };
@@ -213,6 +358,7 @@ impl Studio2 {
                             Key::Enter if !repeat => {
                                 if !self.stage_has_input()
                                     && self.tool == "line"
+                                    && self.continuation
                                     && !used
                                     && self.entry.caret.is_none()
                                 {
@@ -225,7 +371,9 @@ impl Studio2 {
                             Key::Home => self.entry.caret = Some(0),
                             Key::End => self.entry.caret = Some(s.len()),
                             Key::Backspace | Key::Delete => {
-                                if s.is_empty() && self.entry.caret.is_none() && k == Key::Backspace
+                                if s.is_empty()
+                                    && self.entry.caret.is_none()
+                                    && (k == Key::Backspace || needed(&self.tool) == 0)
                                 {
                                     continue;
                                 }
@@ -256,38 +404,100 @@ impl Studio2 {
         used
     }
 
-    pub(super) fn draw_fields(&mut self, ui: &Ui, paint: &Painter, bounds: Rect) {
+    pub(super) fn draw_fields(
+        &mut self,
+        ui: &Ui,
+        paint: &Painter,
+        bounds: Rect,
+        o: Pos2,
+        z: f32,
+        used: &mut Vec<Rect>,
+        panel: Option<Rect>,
+    ) {
         let fields = self.fields();
         self.entry.boxes.clear();
+        self.entry.handles.clear();
+        self.entry.gizmo = None;
         if fields.is_empty() || bounds.width() < 82. || bounds.height() < 90. {
             return;
         }
-        let count = fields.len();
-        let width = (bounds.width() - 18.).min(146. * count as f32);
-        let x = bounds.center().x - width / 2.;
-        let mut y = bounds.top() + 36.;
-        let h = 40.;
-        let cols = count.min(((width / 115.) as usize).max(1));
-        let cell = width / cols as f32;
-        // Put the strip at the other edge when it would cover the anchor.
-        if self
-            .entry
-            .anchor_y
-            .is_some_and(|v| v < y + 48. * count.div_ceil(cols) as f32)
-        {
-            y = (bounds.bottom() - 48. * count.div_ceil(cols) as f32 - 36.).max(bounds.top());
-        }
+        let usable = Rect::from_min_max(
+            bounds.min + vec2(4., 32.),
+            bounds.max - vec2(4., if bounds.height() > 200. { 58. } else { 30. }),
+        );
+        let size = vec2(
+            usable
+                .width()
+                .min(if bounds.width() < 460. { 106. } else { 125. }),
+            35.,
+        );
+        let clamp = |p: Pos2| {
+            Rect::from_min_size(
+                (p - size * 0.5).min(usable.max - size).max(usable.min),
+                size,
+            )
+        };
         let mut error = self.entry.error.clone();
-        let mut bottom = y;
+        let mut targets = Vec::new();
+        let occupied = used.len();
+        self.entry.gizmo = self.movement_gizmo(paint, usable, panel, o, z);
+        if bounds.width() > 235. {
+            used.push(Rect::from_min_size(
+                bounds.right_bottom() - vec2(60., 238.),
+                vec2(60., 238.),
+            ));
+        }
+        if let Some(raw) = self.entry.raw {
+            for xy in [raw, self.sized_point(raw).unwrap_or(raw)] {
+                used.push(Rect::from_center_size(
+                    o + vec2(xy[0] as f32, -xy[1] as f32) * z,
+                    Vec2::splat(18.),
+                ));
+            }
+        }
         for (i, key) in fields.iter().copied().enumerate() {
-            let rect = Rect::from_min_size(
-                pos2(
-                    x + (i % cols) as f32 * cell + 2.,
-                    y + (i / cols) as f32 * (h + 4.),
-                ),
-                vec2(cell - 4., h),
-            );
-            bottom = rect.bottom();
+            let focus = i == self.entry.active;
+            let col = if focus {
+                BLUE
+            } else {
+                Color32::from_rgb(90, 115, 146)
+            };
+            let (target, handle) = if let Some(g) = self.entry.gizmo {
+                g.guide(i, self.initial_size(key), z)
+            } else {
+                self.draw_guide(paint, bounds, o, z, key, i, col)
+            };
+            targets.push(target);
+            self.entry.handles.push(handle);
+            if !handle.embedded {
+                let keepout = if self.is_profile_edit() { 40. } else { 18. };
+                used.push(Rect::from_center_size(handle.at, Vec2::splat(keepout)));
+                if let Some(at) = handle.other {
+                    used.push(Rect::from_center_size(at, Vec2::splat(keepout)));
+                }
+            }
+        }
+        for (i, key) in fields.iter().copied().enumerate() {
+            let target = targets[i];
+            let rect = if let Some(g) = self.entry.gizmo {
+                g.input(i)
+            } else {
+                display::place_dimension(clamp(target), usable, used)
+            };
+            let handle = &mut self.entry.handles[i];
+            if self.entry.gizmo.is_none()
+                && (!usable.contains(handle.at)
+                    || handle.embedded
+                    || rect.expand(7.).contains(handle.at))
+            {
+                handle.at = rect.left_center() + vec2(10., 0.);
+                handle.axis = Vec2::X;
+                handle.other = None;
+            }
+            if !rect.expand(10.).contains(target) && bounds.contains(target) {
+                paint.line_segment([target, rect.clamp(target)], Stroke::new(0.9, MUTED));
+            }
+            used.push(rect.expand(2.));
             self.entry.boxes.push(rect);
             let text = self.expression(key);
             let locked = !text.trim().is_empty();
@@ -321,9 +531,49 @@ impl Studio2 {
                 Stroke::new(if focus { 1.8 } else { 1. }, col),
                 StrokeKind::Inside,
             );
-            let inside = rect.shrink2(vec2(7., 2.));
+            let handle = self.entry.handles[i];
+            let mut inside = rect.shrink2(vec2(7., 1.));
+            let on_control = ui
+                .ctx()
+                .pointer_hover_pos()
+                .is_some_and(|p| p.distance(handle.at) < 8.);
+            if rect.contains(handle.at) {
+                inside.min.x += 13.;
+                guides::arrow(paint, handle.at + vec2(5., 0.), Vec2::X, col);
+            }
+            if !self.has_modify_dialog() && (on_control || self.entry.drag.is_some() && focus) {
+                paint.circle_stroke(handle.at, 6., Stroke::new(1.6, BLUE));
+            }
+            if let Some(at) = handle.other
+                && ui
+                    .ctx()
+                    .pointer_hover_pos()
+                    .is_some_and(|p| p.distance(at) < 8.)
+            {
+                paint.circle_stroke(at, 6., Stroke::new(1.6, BLUE));
+            }
             let p = paint.with_clip_rect(inside.intersect(bounds));
-            let title = format!("{}{}", name(key), if locked { " •" } else { "" });
+            let label = match key {
+                "distance" if self.is_profile_edit() && fields.contains(&"distance2") => {
+                    "Длина 1, мм"
+                }
+                "distance2" if self.is_profile_edit() => "Длина 2, мм",
+                "distance" if self.is_profile_edit() => "Расстояние, мм",
+                "turn" if self.has_modify_dialog() => "Угол, °",
+                "dx" if rect.width() < 90. => "ΔX, мм",
+                "dy" if rect.width() < 90. => "ΔY, мм",
+                "dx" => "Сдвиг X, мм",
+                "dy" => "Сдвиг Y, мм",
+                "radius" if self.tool == "fillet" => "Радиус, мм",
+                "spacing" if self.pattern.extent => "Длина 1, мм",
+                "spacing2" if self.pattern.extent => "Длина 2, мм",
+                "spacing" => "Шаг 1, мм",
+                "spacing2" => "Шаг 2, мм",
+                "count" if self.tool == "pattern.rectangular" => "Количество 1",
+                "count2" => "Количество 2",
+                _ => name(key),
+            };
+            let title = format!("{}{}", label, if locked { " •" } else { "" });
             p.text(
                 inside.left_top(),
                 Align2::LEFT_TOP,
@@ -348,7 +598,7 @@ impl Studio2 {
             });
             let shift = (dx.unwrap_or(0.) - inside.width() + 3.).max(0.);
             let start = inside.left_bottom() - vec2(shift, galley.size().y);
-            if focus && caret.is_none() && locked {
+            if focus && caret.is_none() {
                 p.rect_filled(
                     Rect::from_min_size(start, galley.size()),
                     2.,
@@ -362,7 +612,12 @@ impl Studio2 {
         }
         let (hint, color) = if error.is_empty() {
             (
-                "Tab / Shift+Tab · Enter — принять · Esc — отменить".into(),
+                if bounds.width() < 560. {
+                    "Tab / Shift+Tab · Enter · Shift — удержать · Esc"
+                } else {
+                    "Tab / Shift+Tab · Enter — принять · Shift — удержать стрелки · Esc — отменить"
+                }
+                .into(),
                 MUTED,
             )
         } else {
@@ -372,9 +627,21 @@ impl Studio2 {
             hint,
             FontId::proportional(12.),
             color,
-            (bounds.width() - 24.).max(20.),
+            (bounds.width() - 84.).max(20.),
         );
-        let start = pos2(bounds.center().x - line.size().x / 2., bottom + 4.);
+        used.truncate(occupied);
+        let start = pos2(
+            (bounds.center().x - line.size().x / 2.)
+                .min(bounds.right() - 64. - line.size().x)
+                .max(bounds.left() + 4.),
+            bounds.bottom()
+                - line.size().y
+                - if bounds.width() < line.size().x + 400. {
+                    27.
+                } else {
+                    5.
+                },
+        );
         paint.rect_filled(
             Rect::from_min_size(start, line.size()).expand(2.),
             3.,

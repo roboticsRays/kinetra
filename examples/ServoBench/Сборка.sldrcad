@@ -1,0 +1,287 @@
+{
+  "format": "solidarcad.sketch/45",
+  "selected": 0,
+  "profiles": [
+    {
+      "model_id": 1,
+      "plane": 0,
+      "tool": "Rect",
+      "points": [
+        [
+          -65,
+          -39
+        ],
+        [
+          65,
+          39
+        ]
+      ],
+      "depth": 5,
+      "offset": 0,
+      "features": [
+        {
+          "tool": "Circle",
+          "points": [
+            [
+              -58,
+              -32
+            ],
+            [
+              -55.4,
+              -32
+            ]
+          ],
+          "depth": 5,
+          "cut": true,
+          "frame": [
+            [
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              0,
+              1
+            ],
+            [
+              0,
+              0,
+              5
+            ]
+          ]
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [
+              -58,
+              32
+            ],
+            [
+              -55.4,
+              32
+            ]
+          ],
+          "depth": 5,
+          "cut": true,
+          "frame": [
+            [
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              0,
+              1
+            ],
+            [
+              0,
+              0,
+              5
+            ]
+          ]
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [
+              58,
+              -32
+            ],
+            [
+              60.6,
+              -32
+            ]
+          ],
+          "depth": 5,
+          "cut": true,
+          "frame": [
+            [
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              0,
+              1
+            ],
+            [
+              0,
+              0,
+              5
+            ]
+          ]
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [
+              58,
+              32
+            ],
+            [
+              60.6,
+              32
+            ]
+          ],
+          "depth": 5,
+          "cut": true,
+          "frame": [
+            [
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              0,
+              1
+            ],
+            [
+              0,
+              0,
+              5
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "model_id": 2,
+      "plane": 0,
+      "tool": "Rect",
+      "points": [
+        [
+          14,
+          -2
+        ],
+        [
+          54,
+          18
+        ]
+      ],
+      "depth": 6,
+      "offset": 5
+    }
+  ],
+  "views": {
+    "named": {},
+    "modules": {
+      "models": {
+        "kinetra:device:1:uno:1": {
+          "file": "Встроенная модель · UNO",
+          "data": "kinetra:device:1:uno:1"
+        },
+        "kinetra:device:1:sg90:1": {
+          "file": "Встроенная модель · SG90",
+          "data": "kinetra:device:1:sg90:1"
+        },
+        "kinetra:device:1:led:1": {
+          "file": "Встроенная модель · LED",
+          "data": "kinetra:device:1:led:1"
+        },
+        "kinetra:device:1:resistor:1": {
+          "file": "Встроенная модель · RESISTOR",
+          "data": "kinetra:device:1:resistor:1"
+        }
+      },
+      "mounts": [
+        {
+          "circuit": 38421864,
+          "device": 0,
+          "kind": "uno",
+          "name": "A1 · Arduino Uno R3",
+          "xyz": [
+            -22,
+            0,
+            5
+          ],
+          "model": "kinetra:device:1:uno:1",
+          "degrees": [
+            0,
+            0,
+            0
+          ],
+          "hidden": false
+        },
+        {
+          "circuit": 38421864,
+          "device": 1,
+          "kind": "sg90",
+          "name": "SV1 · Серво SG90",
+          "xyz": [
+            34,
+            8,
+            11
+          ],
+          "model": "kinetra:device:1:sg90:1",
+          "degrees": [
+            0,
+            0,
+            0
+          ],
+          "hidden": false
+        },
+        {
+          "circuit": 38421864,
+          "device": 2,
+          "kind": "led",
+          "name": "LED1 · Красный",
+          "xyz": [
+            42,
+            -18,
+            5
+          ],
+          "model": "kinetra:device:1:led:1",
+          "degrees": [
+            0,
+            0,
+            0
+          ],
+          "hidden": false
+        },
+        {
+          "circuit": 38421864,
+          "device": 3,
+          "kind": "resistor",
+          "name": "R1 · 330 Ом",
+          "xyz": [
+            27,
+            -18,
+            5
+          ],
+          "model": "kinetra:device:1:resistor:1",
+          "degrees": [
+            0,
+            0,
+            0
+          ],
+          "hidden": false
+        }
+      ]
+    }
+  }
+}

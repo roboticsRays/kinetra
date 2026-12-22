@@ -1,6 +1,10 @@
 //! A purchased device is one rigid assembly instance. Keep the original STEP once
 //! per model, outside the editable feature list (a PCB can have hundreds of solids).
 use super::*;
+mod builtin;
+pub(super) fn standard(id: &str) -> bool {
+    id.starts_with(builtin::PREFIX)
+}
 use crate::view::Finish;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
@@ -20,6 +24,9 @@ const NEMA: &str = "b07fcaf549066cdf06dc8caa2626fc8e390938963e189d385a0df90b9e39
 
 pub(super) fn shaft(kind: &str, digest: &str) -> Option<(usize, usize)> {
     match (kind, digest) {
+        ("sg90" | "mg996" | "tt" | "n20" | "motor" | "nema17", key) if standard(key) => {
+            Some((1, 2))
+        }
         ("tt", TT) => Some((1, 0)),
         ("n20", N20) => Some((13, 0)),
         ("nema17", NEMA) => Some((4, 2)),
@@ -208,6 +215,9 @@ impl PartialEq for Model {
     }
 }
 impl Model {
+    pub(super) fn error(&self) -> Option<&str> {
+        self.geometry.get()?.as_ref().err().map(String::as_str)
+    }
     pub(super) fn import(path: &Path) -> Result<(String, Self)> {
         if path.is_symlink()
             || !path.is_file()
@@ -240,6 +250,9 @@ impl Model {
         ))
     }
     fn decode(&self) -> Result<Geometry> {
+        if standard(&self.data) {
+            return builtin::build(&self.data);
+        }
         let compressed = STANDARD.decode(self.data.as_bytes())?;
         let mut bytes = vec![];
         flate2::read::ZlibDecoder::new(&compressed[..])
@@ -357,6 +370,21 @@ impl Rack {
             }
         }
     }
+    pub(super) fn piece_owners(&self) -> Vec<usize> {
+        self.mounts
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| !m.hidden)
+            .flat_map(|(i, m)| {
+                std::iter::repeat_n(
+                    i,
+                    self.models[&m.model]
+                        .geometry()
+                        .map_or(0, |g| g.pieces.len()),
+                )
+            })
+            .collect()
+    }
     pub(in crate::editor) fn meshes(
         &self,
         live: Option<(&Scene, &Simulation)>,
@@ -393,11 +421,12 @@ impl Rack {
                 let mut pose = m.pose();
                 let mut color = p.color;
                 let mut light = None;
-                if builtin == Some(j) {
+                if builtin == Some(j) || (standard(&m.model) && p.name == "D13") {
                     let level = live
                         .filter(|(s, _)| {
                             s.has_board
-                                && s.controller == solidarcad_firmware::Controller::Uno
+                                && (s.controller == solidarcad_firmware::Controller::Uno)
+                                    == (m.kind == "uno")
                                 && s.assembly.as_ref().is_some_and(|a| a.id == m.circuit)
                         })
                         .map_or(0, |(_, sim)| sim.board.pwm[13]);
@@ -409,7 +438,13 @@ impl Rack {
                 let mut mesh = p.mesh.clone();
                 if let Some((part, i, sim)) = state {
                     use solidarcad_firmware::Kind::*;
-                    if part.kind == Led {
+                    if part.kind == Pot && standard(&m.model) && p.name == "Метка" {
+                        let mut spin = assembly::Pose::default();
+                        let a = (225. - 270. * part.value as f64 / 1023.).to_radians();
+                        spin.rotate([0., 0., 1.], a, p.center);
+                        pose = pose.compose(spin);
+                    }
+                    if part.kind == Led && (!standard(&m.model) || p.name == "Линза") {
                         let level = sim.signals.led[i];
                         color = [95 + level.min(160), 10, 16, 255];
                         if level > 0 {
@@ -417,6 +452,7 @@ impl Rack {
                         }
                     }
                     if part.kind == Ws2812b
+                        && (!standard(&m.model) || p.name == "Линза")
                         && let Some(&[r, g, b]) = sim.pixels(i).get(j)
                     {
                         color = [r, g, b, 255];

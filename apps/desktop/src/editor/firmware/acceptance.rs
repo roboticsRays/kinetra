@@ -21,6 +21,53 @@ fn capture(w: &mut Workbench, name: &str, pct: u32, size: [u32; 2]) {
 }
 
 #[test]
+fn arduino_electronics_assembly_workspace() {
+    let size = [1500, 940];
+    let mut w = Workbench::new(1, 100, size);
+    w.editor = Editor::new(crate::Studio::new(
+        crate::build(crate::Plate::SAMPLE).unwrap(),
+    ));
+    let root =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/ServoBench/project.sldrproj");
+    w.editor.open_simulation(root.to_str());
+    if std::env::var_os("UNO_CAPTURE").is_some() {
+        w.capture = Some(Atlas::default());
+    }
+    for _ in 0..4 {
+        w.frame(vec![]);
+    }
+    expect(&mut w, "Сборка 3D");
+    tap(&mut w, "Запустить");
+    expect(&mut w, "Пауза");
+    expect(&mut w, "Горят 1 из 1");
+    capture(&mut w, "assembly-simulation", 100, size);
+    tap(&mut w, "Расставить в CAD");
+    expect(&mut w, "Электроника");
+    expect(&mut w, "Серво SG90");
+    tap(&mut w, "Серво SG90");
+    capture(&mut w, "assembly-placement", 100, size);
+    tap(&mut w, "Сверху");
+    w.frame(vec![]);
+    let from = w.editor.electronics_test_point(1);
+    let before = w.editor.doc.bytes().unwrap();
+    drag(&mut w, from, from + vec2(35., 12.));
+    let after = w.editor.doc.bytes().unwrap();
+    assert_ne!(before, after);
+    w.editor.rewind_ui(false);
+    assert_eq!(before, w.editor.doc.bytes().unwrap());
+    w.editor.rewind_ui(true);
+    assert_eq!(after, w.editor.doc.bytes().unwrap());
+    tap(&mut w, "Готово");
+    tap(&mut w, "Симуляция");
+    expect(&mut w, "Сборка 3D");
+    tap(&mut w, "К схеме");
+    expect(&mut w, "В сборку");
+    tap(&mut w, "В сборку");
+    expect(&mut w, "Электроника");
+    assert_eq!(after, w.editor.doc.bytes().unwrap());
+}
+
+#[test]
 fn arduino_blink_in_workspace() {
     for (pct, size) in [(100, [1440, 900]), (150, [1440, 930]), (200, [1920, 1240])] {
         let mut w = Workbench::new(1, pct, size);
@@ -369,7 +416,7 @@ fn arduino_robot_circuit_and_track() {
     tap(&mut w, "+100 мс");
     expect(&mut w, "Продолжить");
     tap(&mut w, "Стоп");
-    tap(&mut w, "Схема");
+    tap(&mut w, "К схеме");
     tap(&mut w, "Привязать к сборке");
     expect(&mut w, "Импортировать");
     capture(&mut w, "drivebot-link", 100, size);
@@ -386,7 +433,11 @@ fn arduino_robot_embedded_steps() {
     ));
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let demo = root.join("output/Kinetra-Simulation/DriveBot/project.sldrproj");
-    let file = if demo.is_file() { demo } else { root.join("tmp/drivebot-demo/project.sldrproj") };
+    let file = if demo.is_file() {
+        demo
+    } else {
+        root.join("tmp/drivebot-demo/project.sldrproj")
+    };
     w.editor.open_simulation(Some(file.to_str().unwrap()));
     assert!(w.editor.folder.is_some());
     if std::env::var_os("UNO_CAPTURE").is_some() {
@@ -397,7 +448,7 @@ fn arduino_robot_embedded_steps() {
         w.frame(vec![]);
     }
     while !w.editor.doc.views.modules.ready(&w.ctx) {
-        assert!(start.elapsed().as_secs()<240);
+        assert!(start.elapsed().as_secs() < 240);
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     expect(&mut w, "Вращать выходной вал");

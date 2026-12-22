@@ -20,7 +20,9 @@ pub(in crate::editor) struct Backdrop {
 
 impl Draft {
     pub(in crate::editor) fn support_label(&self) -> &'static str {
-        if self.on_face.is_some() || self.spec.mount.is_some() {
+        if self.support_name.is_some() {
+            "Опора"
+        } else if self.on_face.is_some() || self.spec.mount.is_some() {
             "Грань"
         } else {
             PLANES[self.spec.plane]
@@ -354,6 +356,9 @@ impl SketchOverlay {
         bounds(self.paths.iter().filter(|l| visible[l.owner]))
     }
     // Test the same paths the user sees, even when the scene has no solids.
+    pub(in crate::editor) fn construction_paths<'a>(&'a self,doc:&'a Document)->impl Iterator<Item=(&'a [[f32;3]],bool)>+'a{
+        self.paths.iter().filter(move |l|doc.sketches.get(l.owner).is_some_and(|s|self.visible(doc,s.model_id))).map(move |l|(l.points.as_slice(),doc.sketches[l.owner].book.is_none()))
+    }
     pub(in crate::editor) fn hit_profile(&self,doc:&Document,proj:crate::view::Projection,paint:&Painter,r:Rect,pos:Pos2)->Option<usize>{
         let mut nearest=None;
         let mut best=8.;

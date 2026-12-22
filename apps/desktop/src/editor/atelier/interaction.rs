@@ -5,6 +5,7 @@ pub(super) struct Palette {
     pub(super) style: usize,
     pub(super) refs: Vec<Option<String>>,
     pub(super) filters: [bool; 6],
+    pub(super) axes: bool,
     pub(super) radius: f64,
     pub(super) hint: String,
     pub(super) infer: bool,
@@ -19,6 +20,7 @@ impl Default for Palette {
             style: 0,
             refs: vec![],
             filters: [true; 6],
+            axes: true,
             radius: 10.,
             hint: String::new(),
             infer: true,
@@ -139,6 +141,11 @@ impl Studio2 {
         if middle.is_some() {
             return middle;
         }
+        if let Some(axis) = self.axis_snap(raw,r)
+            && (on.is_none() || dist(axis.0,raw) < dc)
+        {
+            return Some(axis);
+        }
         if on.is_some() {
             return on;
         }
@@ -165,7 +172,7 @@ impl Studio2 {
             "rectangle.two_point" => &["p0", "p1"],
             "rectangle.center" => &["center", "corner"],
             "arc.center_point" => &["center", "start", "end"],
-            "arc.three_point" => &["start", "through", "end"],
+            "arc.three_point" => &["start", "end", "through"],
             "circle.three_point" => &["p0", "p1", "p2"],
             "line.midpoint" => &["mid", "end"],
             "arc.tangent" => &["end"],
@@ -189,6 +196,11 @@ impl Studio2 {
     pub(super) fn snap_mode(&self, reference: Option<&str>) -> &'static str {
         if self.drag.is_some() && reference.is_some() {
             return "ограничение";
+        }
+        if reference.and_then(axes::snap_axis).is_some() && !self.separate
+            && (Self::array_refs(&self.tool) || self.xy.len() < Self::ref_fields(&self.tool).len())
+        {
+            return "совпадение";
         }
         if self.separate
             || reference.is_none()
@@ -230,6 +242,7 @@ impl Studio2 {
         let fields = Self::ref_fields(k);
         for (i, reference) in self.palette.refs.iter().take(self.xy.len()).enumerate() {
             if let Some(id) = reference
+                && axes::snap_axis(id).is_none()
                 && Self::accepts_ref(k, id)
             {
                 if Self::array_refs(k) {
@@ -321,9 +334,9 @@ impl Studio2 {
         curves.chain(points).collect()
     }
 
-    fn has_line_style(&self) -> bool {
+    pub(super) fn has_line_style(&self) -> bool {
         let k = self.tool.as_str();
-        k == "@select"
+        matches!(k, "@select" | "@project" | "@intersect" | "equation_curve" | "project" | "intersect" | "include_3d")
             || (needed(k) > 0
                 && !spatial(k)
                 && !k.starts_with("construction_line")
@@ -428,7 +441,7 @@ impl Studio2 {
                 | "constraint.horizontal_vertical" => "Выберите отрезок или две точки",
                 "constraint.fix" => "Выберите точку или кривую для фиксации",
                 "constraint.midpoint" => "Выберите точку и отрезок или дугу",
-                "constraint.coincident" => "Выберите две точки или точку и кривую",
+                "constraint.coincident" => "Выберите две точки, точку и кривую либо ось и точку или отрезок",
                 "constraint.symmetry" => "Выберите пару объектов и ось",
                 "constraint.pierce" => "Выберите точку и задайте источник",
                 "constraint.parallel" | "constraint.perpendicular" | "constraint.collinear" => {
@@ -505,7 +518,9 @@ impl Studio2 {
             ));
         };
         if let Some(t) = target.filter(|t| *t != id) {
-            if let Some(line) = t.strip_prefix("mid:") {
+            if let Some(axis) = axes::snap_axis(t) {
+                add("sketch.constraint.coincident", json!({"a":id,"b":axis}));
+            } else if let Some(line) = t.strip_prefix("mid:") {
                 add(
                     "sketch.constraint.midpoint",
                     json!({"point":id,"line":line}),

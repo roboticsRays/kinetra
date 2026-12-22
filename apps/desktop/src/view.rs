@@ -384,7 +384,7 @@ pub fn scene_finished(
     )
 }
 
-fn scene_bounds(parts: &[(&Mesh, bool)]) -> ([f32; 3], [f32; 3]) {
+pub(crate) fn scene_bounds(parts: &[(&Mesh, bool)]) -> ([f32; 3], [f32; 3]) {
     let mut lo = [f32::INFINITY; 3];
     let mut hi = [f32::NEG_INFINITY; 3];
     for (m, _) in parts {

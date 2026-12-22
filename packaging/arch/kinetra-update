@@ -1,0 +1,65 @@
+#!/usr/bin/python3 -I
+"""Install one local Arch Linux update after normal pkexec authorization."""
+import hashlib
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+
+def pacman(*args):
+    return subprocess.check_output(["/usr/bin/pacman", *args],
+                                   stdin=subprocess.DEVNULL, text=True).strip()
+
+
+def main(args, source):
+    if os.geteuid() != 0 or len(args) != 3:
+        return 10
+    name, size, digest = args
+    match = re.fullmatch(r"kinetra-([0-9]+\.[0-9]+\.[0-9]+(?:preview[0-9]+)?-"
+                         r"[1-9][0-9]*)-x86_64\.pkg\.tar\.zst", name)
+    if not (match and re.fullmatch(r"[1-9][0-9]{0,9}", size) and int(size) <= 1024**3
+            and re.fullmatch(r"[0-9a-f]{64}", digest)):
+        return 10
+    version = match[1]
+    # libarchive must be able to read UTF-8 filenames in the bundled examples.
+    os.environ["LC_ALL"] = "C.UTF-8"
+    with tempfile.TemporaryDirectory(prefix="kinetra-", dir="/var/tmp") as tmp:
+        # Never pass a path controlled by the desktop user to pacman.
+        path = os.path.join(tmp, name)
+        remaining = int(size)
+        sha = hashlib.sha256()
+        with open(path, "xb") as output:
+            while remaining:
+                data = source.read(min(remaining, 256 * 1024))
+                if not data:
+                    return 10
+                output.write(data)
+                sha.update(data)
+                remaining -= len(data)
+        if source.read(1) or sha.hexdigest() != digest:
+            return 10
+
+        # Only accept a single Kinetra upgrade. Leave extra dependencies to a manual install.
+        installed = pacman("-Q", "kinetra").split()
+        if len(installed) != 2 or installed[0] != "kinetra":
+            return 12
+        order = subprocess.check_output(["/usr/bin/vercmp", version, installed[1]])
+        if int(order) <= 0:
+            return 12
+        plan = pacman("-Up", "--print-format", "%n %v %a", path)
+        if plan != f"kinetra {version} x86_64":
+            return 10
+        subprocess.run(["/usr/bin/pacman", "-U", "--noconfirm", "--needed", path],
+                       check=True, stdin=subprocess.DEVNULL)
+        return 0 if pacman("-Q", "kinetra") == f"kinetra {version}" else 12
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:], sys.stdin.buffer))
+    except OSError:
+        sys.exit(11)
+    except (ValueError, subprocess.CalledProcessError):
+        sys.exit(12)

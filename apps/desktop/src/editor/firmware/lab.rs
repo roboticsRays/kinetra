@@ -72,7 +72,7 @@ pub(super) struct Lab {
     center: Pos2,
     pub(super) sim: Option<Simulation>,
     monitor: monitor::Monitor,
-    running: bool,
+    pub(super) running: bool,
     last: f64,
     note: String,
     error: bool,

@@ -32,33 +32,10 @@ pub(super) fn screen(q: [f64; 3], proj: Projection, r: Rect) -> Pos2 {
     let [x, y, _] = proj.point(q.map(|v| v as f32));
     r.min + vec2(x, y)
 }
-fn edge_at(mesh: &Mesh, face: u32, pos: Pos2, r: Rect, proj: Projection) -> Option<usize> {
-    let mut best = None;
-    let mut distance = 8.;
-    for (id, pts) in mesh.edges.iter().enumerate() {
-        if !mesh
-            .edge_faces
-            .get(id)
-            .is_some_and(|faces| faces.contains(&face))
-            || detail::EdgeKey::from(mesh, id).is_err()
-        {
-            continue;
-        }
-        for pair in pts.windows(2) {
-            let [a, b] = [pair[0], pair[1]].map(|q| screen([q.x, q.y, q.z], proj, r));
-            let v = b - a;
-            let d =
-                pos.distance(a + v * ((pos - a).dot(v) / v.length_sq().max(1e-10)).clamp(0., 1.));
-            if d < distance {
-                distance = d;
-                best = Some(id);
-            }
-        }
-    }
-    best
-}
+use modify::edge_at;
 impl Panel {
     fn scene_body(&mut self, e: &mut Editor, r: Rect, pos: Pos2) -> Result<bool> {
+        if self.modify_click(e,r,pos)? { self.live.render=None; self.error.clear(); return Ok(false); }
         let hits = e.hits_at(r, pos)?;
         let key = self.op.key.clone();
         let other = key == "split_body" && !self.live.need_body && self.active.is_some();
@@ -291,8 +268,9 @@ impl Editor {
         {
             return false;
         }
-        let mut m = self.model_tool.take().unwrap();
-        let fit = !m.is_dragging() && self.navigate_scene(ui, res, r);
+        let fit = !self.model_tool.as_ref().is_some_and(Panel::is_dragging)
+            && self.navigate_scene(ui, res, r);
+        let Some(mut m) = self.model_tool.take() else { return false; };
         if self.nav.grid {
             self.scene_grid(p, r);
         }
@@ -302,7 +280,7 @@ impl Editor {
         let mut done = false;
         if placeable(m.key()) && !matches!(m.target, Target::Edit(..)) {
             m.place_scene(self, ui, res, r, p, proj);
-        } else if !m.transform_handles(self, ui, res, r, p, proj) {
+        } else if !m.modify_overlay(self,ui,res,r,p,proj) && !m.transform_handles(self, ui, res, r, p, proj) {
             let pos = res.hover_pos().or_else(|| res.interact_pointer_pos());
             let sketch = if m.key() == "press_pull" || sections::uses_sketch(m.key()) {
                 pos.and_then(|pos| {
@@ -341,6 +319,9 @@ impl Editor {
                         m.error = err.to_string();
                     }
                 } else {
+                    if matches!(m.key(),"split_face"|"replace_face") && ui.input(|s|s.modifiers.ctrl) {
+                        m.live.tools.add_face=true;
+                    }
                     match m.scene_body(self, r, pos) {
                         Ok(ended) => done = ended,
                         Err(err) => m.error = err.to_string(),

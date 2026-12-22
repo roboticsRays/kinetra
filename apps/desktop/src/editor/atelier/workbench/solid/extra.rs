@@ -31,8 +31,11 @@ impl ModelImage {
     }
 }
 mod pattern;
+mod modifiers;
 pub(super) struct Form {
     pattern: pattern::Pattern,
+    dimension: crate::editor::modify::Handle,
+    axis: usize,
     key: &'static str,
     text: String,
     v: [f64; 4],
@@ -126,6 +129,12 @@ impl Editor {
         }
     }
     pub(super) fn extra_action(&mut self, key: &'static str) {
+        if modifiers::accepts(key) {
+            self.cancel_model_tool();
+            self.controls = Default::default();
+            self.shell.hide_right=false;
+            self.texture=None;
+        }
         let (o, axes) = self.doc.local_frame();
         let v = match key {
             "ucs" => [o[0], o[1], o[2], 0.],
@@ -159,6 +168,8 @@ impl Editor {
             (3, 1)
         };
         self.sk_ui.solid.extra = Some(Form {
+            dimension: Default::default(),
+            axis: 0,
             pattern: pattern::Pattern::new(key=="radial"),
             key,
             text,
@@ -171,6 +182,7 @@ impl Editor {
         });
     }
     pub(super) fn extra_dialog(&mut self, ctx: &Context) {
+        if self.body_command(){return;}
         let Some(mut f) = self.sk_ui.solid.extra.take() else {
             return;
         };
@@ -195,13 +207,6 @@ impl Editor {
                         });
                     }
                     if ui.button("Мировая система").clicked(){f.v=[0.;4];f.count=0;f.count_y=1;}
-                }
-                "material"=>{
-                    ComboBox::from_id_salt("physical").selected_text(MATERIALS[f.material].0).show_ui(ui,|ui|{
-                        for (i,(t,rho,_)) in MATERIALS.iter().enumerate(){if ui.selectable_value(&mut f.material,i,*t).changed(){f.v[0]=*rho;}}
-                    });
-                    measure(ui,"Плотность, кг/м³",&mut f.v[0]);
-                    if let Some(i)=self.doc.selected{ui.label(format!("Масса {:.4} кг",self.doc.parts[i].volume*f.v[0]*1e-9));}
                 }
                 "eco"=>{
                     let mut mass=0.;let mut count=0;
@@ -236,8 +241,6 @@ impl Editor {
                 }
                 "fastener"=>{ui.label("Цилиндрическая головка и стержень. Точка вставки берётся с выбранной грани.");pair(ui,&mut f.v,&["Диаметр, мм","Длина, мм"]);}
                 "thicken"=>{ui.label("Утолщение вдоль нормали выбранной грани.");measure(ui,"Толщина, мм",&mut f.v[0]);}
-                "simplify"=>{ui.label("Скрыть компоненты с объёмом меньше порога.");measure(ui,"Объём, мм³",&mut f.v[0]);}
-                "arrange"=>{ui.label("Разместить выбранные компоненты вдоль X.");measure(ui,"Зазор, мм",&mut f.v[0]);}
                 "auto"=>{ui.label("Выберите два тела с Ctrl для построения цилиндрической перемычки между их центрами.");measure(ui,"Диаметр, мм",&mut f.v[0]);}
                 "form"|"new"|"base"=>{ui.text_edit_singleline(&mut f.text);pair(ui,&mut f.v,&["Длина, мм","Ширина, мм","Высота, мм"]);if f.key=="form"{measure(ui,"Смещение вершины, мм",&mut f.v[3]);}}
                 "contacts"=>{ui.label("Выберите тела с Ctrl для проверки их взаимных пересечений.");}
@@ -358,6 +361,17 @@ impl Form {
                 doc.selected = Some(doc.parts.len() - 1);
             }
             "copy" | "array" | "radial" => self.make_pattern(&mut doc, &ids)?,
+            "delete" => {
+                if ids.is_empty() {return Err("Выберите тела".into());}
+                return e.delete_selection();
+            }
+            "exclude" => {
+                selected()?;
+                for &i in &ids {
+                    if !doc.hidden.contains(&i) {doc.hidden.push(i);}
+                }
+                doc.selected=(0..doc.parts.len()).find(|i|!doc.hidden.contains(i));
+            }
             "arrange" => {
                 if ids.len() < 2 || a < 0. {
                     return Err("Выберите два или более компонента и неотрицательный зазор".into());
@@ -370,9 +384,9 @@ impl Form {
                         return Err("Размещать можно только свободные компоненты".into());
                     }
                     for j in 0..3 {
-                        s.component.pose.t[j] += [x, 0., 0.][j] - lo[j];
+                        s.component.pose.t[j] += (if j==self.axis {x} else {0.}) - lo[j];
                     }
-                    x += hi[0] - lo[0] + a;
+                    x += hi[self.axis] - lo[self.axis] + a;
                     doc.parts[i] = Rc::new(s.make()?);
                 }
             }
@@ -646,7 +660,9 @@ mod tests {
             ("insert", 8),
         ] {
             e.nav.picks = None;
-            e.solid_action(key);
+            // Exercise the legacy cardinal UCS inputs too. The ribbon now opens
+            // the interactive construction editor, covered by construction_tests.
+            if key=="ucs" {e.extra_action(key);} else {e.solid_action(key);}
             let mut action = e.sk_ui.solid.extra.take().unwrap();
             if key == "insert" {
                 action.text = crate::editor::home::sample_path("cylinder.sldrcad");

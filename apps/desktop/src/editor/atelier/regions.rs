@@ -74,6 +74,41 @@ impl RegionRef {
     }
 }
 impl Book {
+    /// A corner edit inserts an arc or a segment between surviving edges.
+    /// Match each original ring after removing only the newly created edges.
+    /// Never guess across splits, ambiguous matches or missing holes.
+    pub(super) fn corner_selection(&self, before: &Scene, after: &Scene) -> Option<Vec<usize>> {
+        if before.profiles.len() != after.profiles.len() {
+            return None;
+        }
+        let picked = self.resolve(&before.profiles).ok()?;
+        let old: std::collections::BTreeSet<_> =
+            before.lines.iter().map(|l| l.id.as_str()).collect();
+        let retained = |p: &sketch::Profile| {
+            let mut outer = boundary(p);
+            outer.retain(|id| old.contains(id.as_str()));
+            let mut holes = inner(p);
+            for h in &mut holes {
+                h.retain(|id| old.contains(id.as_str()));
+            }
+            holes.sort();
+            (outer, holes)
+        };
+        let keys: Vec<_> = after.profiles.iter().map(retained).collect();
+        let mut ids = Vec::new();
+        for id in picked {
+            let p = before.profiles.get(id)?;
+            let key = (boundary(p), inner(p));
+            let mut candidates = keys.iter().enumerate().filter(|(_, other)| **other == key);
+            let next = candidates.next()?.0;
+            if candidates.next().is_some() || ids.contains(&next) {
+                return None;
+            }
+            ids.push(next);
+        }
+        Some(ids)
+    }
+
     pub(super) fn selection_warning(&self, ps: &[sketch::Profile]) -> Option<String> {
         for key in &self.choices {
             if key.resolve(ps).is_some() {

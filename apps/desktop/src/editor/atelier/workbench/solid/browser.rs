@@ -265,6 +265,7 @@ pub(super) struct Dialog {
 }
 enum Action {
     Select(bool),
+    SketchOnPlane,
     Edit,
     Toggle(bool),
     Rename,
@@ -401,7 +402,12 @@ impl Editor {
                 }
                 Kind::Stl(_) => cmd(ui, "STL в твёрдое тело…", Action::Command("meshbody")),
                 Sketch(_) => cmd(ui, "Редактировать эскиз", Action::Edit),
-                Datum(_) => cmd(ui, "Редактировать построение", Action::Edit),
+                Datum(i) => {
+                    if self.doc.construction_geometry(i, 1.).is_some_and(|g| g.0 == b'p') {
+                        cmd(ui, "Эскиз на плоскости", Action::SketchOnPlane);
+                    }
+                    cmd(ui, "Редактировать построение", Action::Edit);
+                }
                 Params => cmd(ui, "Изменить параметры", Action::Edit),
                 Plane(..) => cmd(ui, "Вид по нормали", Action::Edit),
                 _ => {}
@@ -462,6 +468,13 @@ impl Editor {
                 }
             }
             Action::Toggle(show) => self.set_tree_visibility(row, show)?,
+            Action::SketchOnPlane => {
+                if let Datum(i) = row.kind {
+                    let name = self.doc.views.datum_names().nth(i)
+                        .ok_or("Плоскость недоступна")?.to_owned();
+                    self.start_plane_sketch(&name);
+                }
+            }
             Action::Rename | Action::Delete => {
                 self.sk_ui.solid.browser.dialog = Some(Dialog {
                     entry: row.clone(),
@@ -777,6 +790,21 @@ impl Editor {
         }
         self.sk_ui.solid.browser.dialog = Some(dlg);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn sketch_on_datum_from_context_menu() -> Result<()> {
+    let mut e = Editor::new(Studio::new(crate::build(crate::Plate::SAMPLE)?));
+    e.doc = e.datum_trial("plane.offset", json!({"base":"YZ","offset":12}), None)?;
+    let tree = e.outline();
+    let row = tree.children.iter().flat_map(|group| &group.children)
+        .find(|row| matches!(row.kind, Datum(0))).unwrap();
+    e.tree_action(row, Action::SketchOnPlane, false)?;
+    let d = e.draft.as_ref().unwrap();
+    assert_eq!(d.support_name.as_deref(), Some(row.title.as_str()));
+    assert_eq!(d.spec.mount, Some(e.doc.datum_planes().next().unwrap().1));
+    Ok(())
 }
 
 #[cfg(test)]

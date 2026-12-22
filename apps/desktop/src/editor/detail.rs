@@ -1,4 +1,5 @@
 use super::*;
+mod finish;
 type V = [f64; 3];
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct EdgeKey {
@@ -244,6 +245,8 @@ pub(super) struct Controls {
     angle: u32,
     add: bool,
     holes: bool,
+    pub dimension: modify::Handle,
+    finish: finish::Preview,
     pub pixels: Vec<(usize, usize)>,
 }
 impl Controls {
@@ -271,6 +274,13 @@ impl Editor {
         self.message.clear();
     }
     pub(super) fn begin_finish(&mut self, round: bool) {
+        if self.doc.selected.is_none_or(|i| !self.in_scene(i)) {
+            let Some(i) = (0..self.doc.parts.len()).find(|&i| self.in_scene(i)) else {
+                self.message = "Нет видимых тел для обработки".into();
+                return;
+            };
+            self.doc.selected = Some(i);
+        }
         if let Some(Kind::Finish { round: r, .. }) = &mut self.controls.current
             && self.controls.slot.is_none()
         {
@@ -412,7 +422,9 @@ impl Editor {
             self.restore_settings(i);
         }
         form.body(ui, ("detail", title), |ui| self.detail_settings(ui, i));
-        let enabled = !self.controls.picking() || !self.controls.picked.is_empty();
+        self.preview_finish(i, ui.ctx());
+        let enabled = (!self.controls.picking() || !self.controls.picked.is_empty())
+            && !self.controls.finish.invalid();
         form.finish(ui, enabled, &self.controls.error);
         if form.cancel {
             self.reset_detail();
@@ -466,6 +478,8 @@ impl Editor {
         match kind {
             Kind::Model(_) => return,
             Kind::Finish { round, size, edges } => {
+                let mut show = !ctl.finish.hidden;
+                if ui.checkbox(&mut show,"Предпросмотр на модели").changed() { ctl.finish.hidden = !show; }
                 if settings::section(ui, "Рёбра", &mut ctl.folded[0]) {
                     let n = if ctl.slot.is_none() {
                         ctl.picked.len()
@@ -514,7 +528,7 @@ impl Editor {
                                 ui.close_menu();
                             }
                         }
-                        ui.small("Для границы укажите грань до запуска операции. Для контура и параллельных рёбер щёлкните по ребру.");
+                        ui.small("Для контура и параллельных рёбер щёлкните по ребру.");
 
                         });
                         if n > 0
@@ -536,7 +550,7 @@ impl Editor {
                     if ctl.slot.is_none() {
                         ui.label(
                             RichText::new(
-                                "Щёлкните по ребру в 3D-виде. Повторный щелчок снимает выбор.",
+                                "Выберите рёбра или грань целиком. Повторный щелчок снимает выбор.",
                             )
                             .color(MUTED)
                             .size(13.),
@@ -667,7 +681,7 @@ impl Editor {
             }
         });
     }
-    pub(in crate::editor) fn apply_detail(&mut self, i: usize) -> Result<()> {
+    fn detail_spec(&self, i: usize) -> Result<Profile> {
         let mut spec = self.doc.parts[i].spec.clone();
         let mut kind = self.controls.current.clone().ok_or("Выберите операцию")?;
         if let Some(k) = self.controls.slot {
@@ -690,7 +704,10 @@ impl Editor {
                 kind,
             });
         }
-        self.replace_part(i, spec)
+        Ok(spec)
+    }
+    pub(in crate::editor) fn apply_detail(&mut self, i: usize) -> Result<()> {
+        self.replace_part(i, self.detail_spec(i)?)
     }
     pub(super) fn replace_part(&mut self, i: usize, spec: Profile) -> Result<()> {
         let part = spec.make()?;

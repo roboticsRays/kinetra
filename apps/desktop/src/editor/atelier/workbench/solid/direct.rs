@@ -1,3 +1,4 @@
+mod construction;
 use super::*;
 type Ref = (usize, [f64; 3]);
 const BORDER: Color32 = Color32::from_rgb(196, 214, 241);
@@ -7,6 +8,7 @@ pub(super) struct Edit {
     key: &'static str,
     rev: u64,
     refs: Vec<Ref>,
+    geo: construction::Construction,
     hit: Option<(usize, u32, [f64; 3])>,
     input: String,
     direction: usize,
@@ -26,6 +28,7 @@ impl Edit {
         match self.key {
             "offset_face" => ("face", "Смещение грани"),
             "shell" => ("shell", "Оболочка"),
+            "ucs" => ("axes", "Система координат"),
             _ => ("angled", "Вспомогательная геометрия"),
         }
     }
@@ -34,9 +37,10 @@ impl Edit {
             key,
             rev,
             refs: vec![],
+            geo: Default::default(),
             hit: None,
             input: match key {
-                "shell" => "0,00",
+                "shell" | "plane.offset" | "plane.perpendicular" | "plane.tangent" => "0,00",
                 "plane.at_angle" => "35,0",
                 k if k.ends_with("along_path") => "0,50",
                 _ => "20,00",
@@ -58,38 +62,12 @@ impl Edit {
     fn shape(&self) -> bool {
         matches!(self.key, "shell" | "offset_face")
     }
-    fn kinds(&self) -> &'static [u8] {
-        match self.key {
-            "plane.at_angle" | "axis.edge" | "point.center" | "plane.along_path"
-            | "point.along_path" => b"e",
-            "plane.two_edges" | "point.two_edges" => b"ee",
-            "point.edge_plane" | "plane.perpendicular" => b"ef",
-            "plane.midplane" | "axis.two_planes" => b"ff",
-            "point.three_planes" => b"fff",
-            "plane.three_points" => b"vvv",
-            "axis.two_points" => b"vv",
-            "point.vertex" => b"v",
-            _ => b"f",
-        }
-    }
-    fn kind(&self) -> u8 {
-        self.kinds()[self.refs.len().min(self.kinds().len() - 1)]
-    }
     fn full(&self) -> bool {
-        self.refs.len() == self.kinds().len()
+        if self.shape() { !self.refs.is_empty() } else { self.supports_ready() }
     }
     pub(super) fn prompt(&self) -> &'static str {
-        if !self.full() {
-            match self.kind() {
-                b'e' => "Выберите ребро на модели",
-                b'v' => "Выберите вершину на модели",
-                _ => "Выберите грань на модели",
-            }
-        } else if self.shape() {
-            "Потяните стрелку или введите размер"
-        } else {
-            "Измените параметры построения"
-        }
+        if !self.shape() { return self.construction_prompt(); }
+        if self.full() { "Потяните стрелку или введите размер" } else { "Выберите грань на модели" }
     }
     fn number(&self) -> Option<f64> {
         self.input
@@ -107,6 +85,7 @@ impl Edit {
         }
     }
     fn update(&mut self, e: &mut Editor, ctx: &Context) {
+        if !self.shape() { self.update_construction(e); return; }
         let hit = e.current_hit().map(|h| (h.body, h.id, h.point));
         if hit != self.hit {
             self.hit = hit;
@@ -114,25 +93,8 @@ impl Edit {
             if self.full() || hit.is_none() {
                 self.refs.clear();
             }
-            if let Some((i, id, p)) = hit {
-                let selected = match self.kind() {
-                    b'e' => e.snap_datum(
-                        i,
-                        p,
-                        id,
-                        match self.key {
-                            "point.center" => "construct.point.center",
-                            "plane.along_path" => "construct.plane.along_path",
-                            "point.along_path" => "construct.point.along_path",
-                            _ => "construct.axis.edge",
-                        },
-                    ),
-                    b'v' => e.snap_datum(i, p, id, "construct.point.vertex"),
-                    _ => Some(p),
-                };
-                if let Some(q) = selected {
-                    self.refs.push((i, q));
-                }
+            if let Some((i, _, p)) = hit {
+                self.refs.push((i, p));
             }
         }
         if !self.dirty {
@@ -164,11 +126,7 @@ impl Edit {
             self.error = "Укажите ненулевое расстояние".into();
             return;
         }
-        let result = if self.shape() {
-            e.direct_trial(self.key, v, self.direction, self.chain, self.round)
-        } else {
-            e.datum_trial(self.key, &self.refs, v)
-        };
+        let result = e.direct_trial(self.key, v, self.direction, self.chain, self.round);
         match result {
             Ok(d) => self.trial = Some(Box::new(d)),
             Err(err) => self.error = err.to_string(),
@@ -191,11 +149,14 @@ impl Editor {
             self.face = None;
             self.nav.hit = None;
         }
-        self.sk_ui.solid.direct = Some(Edit::new(key, self.doc.revision));
+        let mut d=Edit::new(key, self.doc.revision);
+        if !d.shape() { d.init_construction(self); }
+        self.sk_ui.solid.direct = Some(d);
         self.message.clear();
         self.texture = None;
     }
     pub(in crate::editor) fn trial_body(&self, i: usize) -> Option<&Rc<Part>> {
+        if let Some(part) = self.finish_trial(i) { return Some(part); }
         let edit = self.sk_ui.solid.direct.as_ref()?;
         if !edit.shape()
             || !edit.preview
@@ -281,7 +242,7 @@ impl Editor {
         )
         .clicked()
         {
-            d = Edit::new(d.key, d.rev);
+            d.reset_construction(self, d.key);
             self.face = None;
             self.nav.hit = None;
             self.texture = None;
@@ -334,8 +295,6 @@ impl Editor {
                     let tip=match d.key{
                         "shell"=>"Выбранная грань станет проёмом. Задайте толщину стенок корпуса.",
                         "offset_face"=>"Тяните стрелку вдоль нормали к грани. Для точной настройки удерживайте Shift.",
-                        _ if d.full()=>"Синей линией отмечена выбранная опора.",
-                        _ if d.kind()==b'e'=>"Выберите ребро на модели. Опорные плоскости пересекаются в начале координат.",
                         _=>d.prompt()
                     };
                     let galley=form.ui.painter().layout(tip.into(),font(form.ui,13.,false),MUTED,w-49.);
@@ -394,7 +353,13 @@ impl Editor {
         if close {
             self.texture = None;
         } else if commit && apply {
-            self.change(*d.trial.take().unwrap());
+            let mut result = *d.trial.take().unwrap();
+            if !d.shape() && let Err(err) = result.solve() {
+                d.error = err.to_string();
+                self.sk_ui.solid.direct = Some(d);
+                return;
+            }
+            self.change(result);
             self.texture = None;
             if self.doc.revision == d.rev {
                 d.error = self.message.clone();
@@ -507,11 +472,7 @@ impl Form<'_> {
         let t = match d.key {
             "shell" => "Грани / тело",
             "offset_face" => "Грани",
-            _ => match d.kind() {
-                b'e' => "Ребро",
-                b'v' => "Вершина",
-                _ => "Грань",
-            },
+            _ => "Грань",
         };
         let mut r = self.field(t);
         if !d.refs.is_empty() {
@@ -543,22 +504,11 @@ impl Form<'_> {
             r.left_center() + vec2(20., 0.),
             16.,
         );
-        let label = if d.refs.is_empty() {
-            "Выбрать".into()
-        } else if d.kinds().len() > 1 {
-            format!("{} из {}", d.refs.len(), d.kinds().len())
-        } else {
-            match d.kind() {
-                b'e' => "1 ребро",
-                b'v' => "1 вершина",
-                _ => "1 грань",
-            }
-            .into()
-        };
+        let label = if d.refs.is_empty() { "Выбрать" } else { "1 грань" };
         left(
             self.ui,
             r.left_center() + vec2(36., 0.),
-            &label,
+            label,
             13.5,
             false,
             BLUE,
@@ -703,6 +653,7 @@ impl Form<'_> {
         self.line();
     }
     fn datum(&mut self, d: &mut Edit, e: &mut Editor) {
+        if d.key=="ucs" { self.construction_fields(d,e); return; }
         let list = ["plane.", "axis.", "point."];
         let index = list.iter().position(|p| d.key.starts_with(p)).unwrap_or(0);
         let mut next = index;
@@ -746,23 +697,12 @@ impl Form<'_> {
             let mut method = options.iter().position(|r| r.0[1..] == *d.key).unwrap_or(0);
             let labels = options.iter().map(|r| short(&r.0[1..])).collect::<Vec<_>>();
             if self.choice("Метод", &labels, &mut method) || next != index {
-                *d = Edit::new(&options[method].0[1..], d.rev);
+                d.reset_construction(e, &options[method].0[1..]);
                 e.clear_model_selection();
             }
         }
         self.line();
-        if self.section("Опорная геометрия", &mut d.folded[1]) {
-            self.choose_ref(d, e);
-            if d.full() {
-                match d.key {
-                    "plane.at_angle" => self.dimension(d, "Угол", "°", true),
-                    "plane.offset" => self.dimension(d, "Расстояние", "мм", true),
-                    k if k.ends_with("along_path") => self.dimension(d, "Доля пути", "", false),
-                    _ => {}
-                }
-            }
-        }
-        self.line();
+        self.construction_fields(d,e);
     }
 }
 fn short(k: &str) -> &'static str {
@@ -811,6 +751,12 @@ fn number(ui: &mut Ui, d: &mut Edit, r: Rect, id: &str, unit: &str, spin: bool) 
 
 impl Editor {
     pub(super) fn direct_overlay(&mut self, ui: &mut Ui, r: Rect) {
+        if self.direct_datum() {
+            let mut d=self.sk_ui.solid.direct.take().unwrap();
+            d.construction_overlay(self,ui,r);
+            self.sk_ui.solid.direct=Some(d);
+            return;
+        }
         let Some(proj) = self.scene_projection(r) else {
             return;
         };
@@ -862,7 +808,7 @@ impl Editor {
                 p.galley(a.min, galley, BLUE);
             }
         }
-        let show = self.origin_visible() || self.direct_datum();
+        let show = self.origin_visible();
         let scale = proj.scale.max(0.001);
         let amber = Color32::from_rgb(248, 148, 20);
         let plane = |o: [f64; 3], a: [f64; 3], b: [f64; 3], w: f64, h: f64, thick: f32| {
@@ -906,56 +852,6 @@ impl Editor {
         let Some(d) = &mut self.sk_ui.solid.direct else {
             return;
         };
-        if !d.shape() {
-            if d.preview
-                && let Some(trial) = &d.trial
-            {
-                if d.key.starts_with("plane.") {
-                    if let Some([a,b,_,o]) = trial.last_plane_patch() {
-                        let w = (r.width() * 0.17).min(130.) as f64 / scale as f64;
-                        plane(o, a, b, w, w * 0.68, 2.);
-                    }
-                } else {
-                    trial.paint_datum_preview(&p, r, self.camera, false, None);
-                }
-            }
-            if let Some(h) = hit
-                && d.kind() == b'e'
-                && let Ok(body) = self.doc.parts[h.body].pick_geometry()
-            {
-                let mark = d.refs.last().map(|(_, q)| xy(*q));
-                for (faces, pts) in body.edge_faces_and_points() {
-                    if !faces.contains(&h.id) || pts.len() < 2 {
-                        continue;
-                    }
-                    let path = pts.iter().map(|q| xy([q.x, q.y, q.z])).collect::<Vec<_>>();
-                    let selected = mark.is_some_and(|m| {
-                        path.windows(2).any(|s| {
-                            Rect::from_two_pos(s[0], s[1]).expand(2.).contains(m)
-                                && ((s[1] - s[0]).normalized().rot90().dot(m - s[0])).abs() < 2.
-                        })
-                    });
-                    p.add(Shape::line(path.clone(), Stroke::new(4., WHITE)));
-                    p.add(Shape::line(
-                        path,
-                        Stroke::new(
-                            2.4,
-                            if selected {
-                                BLUE
-                            } else {
-                                Color32::from_rgb(117, 204, 255)
-                            },
-                        ),
-                    ));
-                }
-            }
-            for (i, q) in &d.refs {
-                if self.doc.parts.get(*i).is_some() {
-                    p.circle(xy(*q), 4., BLUE, Stroke::new(1., WHITE));
-                }
-            }
-            return;
-        }
         let Some(h) = hit else { return };
         let Some(n) = h.normal else { return };
         let shell = d.key == "shell";

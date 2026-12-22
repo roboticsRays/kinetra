@@ -138,6 +138,8 @@ fn registry_and_dimension_contracts() {
                 route = "Перетаскивание".into();
             } else if k == "draw.dimensioned" {
                 route = "Ввод при построении".into();
+            } else if legacy_modify(k) {
+                route = "Только воспроизведение истории".into();
             } else if allowed(k) {
                 route = "Расширенная команда".into();
             } else {

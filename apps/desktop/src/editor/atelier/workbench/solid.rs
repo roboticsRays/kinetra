@@ -162,6 +162,7 @@ fn rows() -> impl Iterator<Item = &'static Row> {
 }
 impl Editor {
     pub(in crate::editor) fn reset_solid_ui(&mut self) {
+        self.close_placement();
         self.sk_ui.close();
         self.sk_ui.solid = Solid::default();
         self.sk_ui.pan = false;
@@ -194,6 +195,7 @@ impl Editor {
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.sk_ui.close();
             self.sk_ui.solid.command = false;
+            if self.body_command() {self.sk_ui.solid.extra=None;}
         }
         self.step_window(ctx);
         self.view_window(ctx);
@@ -231,7 +233,7 @@ impl Editor {
             self.document_tabs(ctx);
         }
         let direct = self.sk_ui.solid.direct.is_some();
-        let tools = direct
+        let tools = direct || self.body_command()
             || self.pull.is_some()
             || self.model_tool.is_some()
             || self.controls.current.is_some()
@@ -251,9 +253,7 @@ impl Editor {
                 .resizable(false)
                 .frame(frame())
                 .show(ctx, |ui| {
-                    if !self.doc.views.modules.empty() {
-                        Frame::new().inner_margin(8).show(ui, |ui| self.module_controls(ui));
-                    }
+                    if self.electronics_panel(ui) {return;}
                     if self.history_ready() {
                         Frame::new().inner_margin(13).show(ui, |ui| {
                             crate::editor::workspace::title(ui, "Дерево модели");
@@ -276,6 +276,8 @@ impl Editor {
                 .show(ctx, |ui| {
                     if direct {
                         self.direct_panel(ui);
+                    } else if self.body_command() {
+                        self.body_command_panel(ui);
                     } else if self.nav.optics.is_some() {
                         self.optics_panel(ui);
                     } else if self.pull.is_some() {
@@ -301,6 +303,7 @@ impl Editor {
             .frame(frame().fill(Color32::from_rgb(248, 251, 255)))
             .show(ctx, |ui| {
                 let r = ui.available_rect_before_wrap();
+                if self.electronics_scene(ui,tools) {return;}
                 if self.play_history_frame(ui, r) {
                     return;
                 }

@@ -3,9 +3,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct Delta {
     pub added: Vec<Trace>,
+    pub moved_points: Vec<Pt>,
     pub removed: Vec<Vec<Pt>>,
     pub lost: Vec<String>,
     pub summary: String,
+    pub regions: Option<Vec<sketch::Profile>>,
 }
 impl Studio2 {
     pub(super) fn trial_change(&self, op: &Op) -> Result<Delta> {
@@ -39,12 +41,36 @@ impl Studio2 {
             after.dimension_ids.len(),
             after.rules.len().saturating_sub(after.dimension_ids.len())
         );
-        if let Some(msg) = self
+        let regions = self
             .cache
             .as_ref()
-            .and_then(|b| b.selection_warning(&after.profiles))
+            .and_then(|b| {
+                if op.0 == "move" && !self.copy {
+                    b.resolve(&after.profiles).ok()
+                } else if modify::corner(&op.0) {
+                    b.corner_selection(&self.scene, &after)
+                } else {
+                    None
+                }
+            })
+            .map(|ids| ids.into_iter().map(|i| after.profiles[i].clone()).collect());
+        if self.has_modify_dialog() {
+            summary = format!(
+                "После применения · кривых {} · областей {}",
+                after.lines.len(),
+                after.profiles.len()
+            );
+        }
+        if regions.is_none()
+            && let Some(msg) = self
+                .cache
+                .as_ref()
+                .and_then(|b| b.selection_warning(&after.profiles))
         {
-            summary.push_str(&format!(" · {msg}"));
+            if !summary.is_empty() {
+                summary.push_str(" · ");
+            }
+            summary.push_str(&msg);
         }
         after.lines.retain(|l| {
             current.get(&l.id).is_none_or(|old| {
@@ -52,11 +78,23 @@ impl Studio2 {
                     || (old.guide, old.infinite, old.axis) != (l.guide, l.infinite, l.axis)
             })
         });
+        let mut moved_points = Vec::new();
+        if op.0 == "move" && !after.view.hide_points {
+            let before: BTreeMap<_, _> =
+                self.scene.points.iter().map(|(id, p, _)| (id, p)).collect();
+            for (id, point, _) in &after.points {
+                if !after.hidden.contains(id) && before.get(id).copied() != Some(point) {
+                    moved_points.push(*point);
+                }
+            }
+        }
         Ok(Delta {
             added: after.lines,
+            moved_points,
             removed,
             lost,
             summary,
+            regions,
         })
     }
     pub(super) fn preview_changes(&mut self, hit: Option<(&str, Pt)>) {
@@ -66,9 +104,9 @@ impl Studio2 {
             "mirror"
             | "offset"
             | "fillet"
-            | "chamfer"
+            | "chamfer.equal_distance"
             | "chamfer.two_distance"
-            | "chamfer.angle"
+            | "chamfer.distance_angle"
             | "pattern.rectangular"
             | "pattern.circular"
             | "move"
@@ -76,7 +114,8 @@ impl Studio2 {
             | "construction"
             | "infinite"
             | "centerline"
-                if !self.picks.is_empty() || !self.pattern_edit.is_empty() =>
+                if (!self.picks.is_empty() || !self.pattern_edit.is_empty())
+                    && (!self.has_modify_dialog() || self.edit_ready()) =>
             {
                 self.args().ok()
             }
@@ -99,19 +138,66 @@ impl Studio2 {
             self.trial_change(&op).map_err(|e| e.to_string()),
         ));
     }
-    pub(super) fn change_overlay(&self, paint: &Painter, rect: Rect, screen: impl Fn(Pt) -> Pos2) {
+    pub(super) fn change_overlay(
+        &self,
+        paint: &Painter,
+        rect: Rect,
+        screen: impl Fn(Pt) -> Pos2,
+        used: &mut Vec<Rect>,
+    ) {
         let Some((_, preview)) = &self.change_preview else {
             return;
         };
-        let origin = rect.left_top() + vec2(16., 40.);
+        let mut origin = rect.left_top() + vec2(16., 78.);
+        let mut caption = |text: String, color| {
+            let galley = paint.layout(
+                text,
+                FontId::proportional(13.),
+                color,
+                (rect.width() - 145.).max(60.),
+            );
+            let area = display::place_dimension(
+                Rect::from_min_size(origin, galley.size()),
+                rect.shrink(5.),
+                used,
+            );
+            used.push(area.expand(2.));
+            paint.rect_filled(area.expand(2.), 3., Color32::from_white_alpha(230));
+            paint.galley(area.min, galley, color);
+            origin.y = area.bottom() + 5.;
+        };
         match preview {
             Ok(delta) => {
+                let preview_copy = self.is_pattern() || self.tool == "mirror";
+                let ink = if self.tool == "move" {
+                    Color32::from_rgb(0, 144, 154)
+                } else if preview_copy {
+                    Color32::from_rgb(116, 128, 145)
+                } else if self.tool == "offset" {
+                    Color32::from_rgb(193, 91, 94)
+                } else if self.is_profile_edit() {
+                    Color32::from_rgb(0, 157, 209)
+                } else {
+                    TEAL
+                };
                 for line in &delta.added {
                     let path = line.path.iter().copied().map(&screen).collect::<Vec<_>>();
                     if line.axis || line.guide || line.infinite {
-                        display::auxiliary(paint, &path, line.axis, line.infinite, TEAL);
+                        display::auxiliary(paint, &path, line.axis, line.infinite, ink);
                     } else {
-                        paint.add(Shape::line(path, Stroke::new(2.8, TEAL)));
+                        paint.add(Shape::line(
+                            path,
+                            Stroke::new(
+                                if preview_copy {
+                                    1.45
+                                } else if self.is_profile_edit() {
+                                    2.1
+                                } else {
+                                    2.8
+                                },
+                                ink,
+                            ),
+                        ));
                     }
                 }
                 for path in &delta.removed {
@@ -120,31 +206,21 @@ impl Studio2 {
                         Stroke::new(2.2, Color32::DARK_RED),
                     ));
                 }
-                paint.text(
-                    origin,
-                    Align2::LEFT_TOP,
-                    &delta.summary,
-                    FontId::proportional(13.),
-                    INK,
-                );
-                if !delta.lost.is_empty() {
-                    paint.text(
-                        origin + vec2(0., 19.),
-                        Align2::LEFT_TOP,
+                for &p in &delta.moved_points {
+                    paint.circle(screen(p), 3.5, ink, Stroke::new(1., Color32::WHITE));
+                }
+                if !self.has_modify_dialog() {
+                    caption(delta.summary.clone(), INK);
+                }
+                if !delta.lost.is_empty() && self.tool != "move" {
+                    caption(
                         format!("Будут удалены условия · {}", delta.lost.join(", ")),
-                        FontId::proportional(13.),
                         Color32::DARK_RED,
                     );
                 }
             }
             Err(msg) => {
-                paint.text(
-                    origin,
-                    Align2::LEFT_TOP,
-                    msg.chars().take(105).collect::<String>(),
-                    FontId::proportional(13.),
-                    Color32::DARK_RED,
-                );
+                caption(msg.chars().take(105).collect(), Color32::DARK_RED);
             }
         }
     }

@@ -401,6 +401,26 @@ impl Editor {
                 if self.sk_ui.hidden[0] && query.is_empty() {
                     return;
                 }
+                if self.picking_plane && !self.sk_ui.filter {
+                    let planes: Vec<_> = self.doc.datum_planes()
+                        .filter(|(name, _)| visible(name))
+                        .map(|(name, _)| name.to_owned())
+                        .collect();
+                    if !planes.is_empty() {
+                        if row(ui, 1, "FolderClosed", "Плоскости", "", false,
+                            Some(self.sk_ui.hidden[5]), None, h).0 {
+                            self.sk_ui.hidden[5] ^= true;
+                        }
+                        if !self.sk_ui.hidden[5] || !query.is_empty() {
+                            for name in planes {
+                                if row(ui, 2, "Plane", &name, "", false, None, None, h).0 {
+                                    self.start_plane_sketch(&name);
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                }
                 for (i, (g, t)) in [
                     ("File", "Параметры документа"),
                     ("Orbit", "Именованные виды"),
@@ -510,6 +530,8 @@ impl Editor {
                                 }
                                 let support = if on {
                                     self.draft.as_ref().unwrap().support_label()
+                                } else if self.doc.views.supports.contains_key(&self.doc.sketches[k].model_id) {
+                                    "Опора"
                                 } else if self.doc.sketches[k].mount.is_some() {
                                     "Грань"
                                 } else {

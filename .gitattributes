@@ -2,6 +2,8 @@
 *.sh text eol=lf
 *.desktop text eol=lf
 packaging/redos/*.xml text eol=lf
+packaging/redos/kinetra-update text eol=lf
+packaging/arch/kinetra-update text eol=lf
 *.cmd text eol=crlf
 *.png binary
 *.webp binary

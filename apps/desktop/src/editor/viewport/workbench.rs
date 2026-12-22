@@ -734,9 +734,30 @@ impl Document {
         let mut s = session(self)?;
         for n in &mut self.views.nodes {
             let mut args = n.args.clone();
+            // UI-only settings do not belong to the geometry command schema.
+            let ui = args.as_object_mut().and_then(|o|o.remove("_controls"));
+            let command=match n.key.as_str(){
+                "construct.axis.edge" if ui.is_some() && args.get("a").is_some() => "construct.axis.two_points",
+                "construct.plane.perpendicular" if ui.is_some() => "construct.plane.offset",
+                "construct.plane.along_path" if ui.is_some() && args.get("base").is_some() => "construct.plane.offset",
+                "construct.point.along_path" if ui.is_some() && args.get("point").is_some() => "construct.point.vertex",
+                _=>&n.key,
+            };
+            if ui.is_some() && matches!(command,"construct.plane.two_edges"|"construct.point.two_edges"|"construct.point.edge_plane"){
+                // A local straight line is not a world X/Y/Z reference. Give it
+                // a native axis in this transient solve, not a document node.
+                for field in ["a","b","edge"]{
+                    let v=&args[field];
+                    if let (Ok(o),Ok(d))=(serde_json::from_value::<[f64;3]>(v["origin"].clone()),serde_json::from_value::<[f64;3]>(v["dir"].clone())){
+                        let end:[f64;3]=std::array::from_fn(|i|o[i]+d[i]);
+                        let result=s.execute("construct.axis.two_points",&json!({"a":{"point":o},"b":{"point":end}}))?;
+                        args[field]=json!({"axis":result["feature"].to_string()});
+                    }
+                }
+            }
             args["name"] = json!(n.name);
             let result = s
-                .execute(&n.key, &args)
+                .execute(command, &args)
                 .map_err(|e| format!("{} · {e}", n.name))?;
             let id = result["feature"].as_u64().ok_or("Нет номера построения")?;
             n.geom = Some(
@@ -1321,13 +1342,7 @@ impl Work {
                                 .on_hover_text("Эскиз будет следовать изменениям плоскости")
                                 .clicked()
                             {
-                                e.face = None;
-                                e.nav.hit = None;
-                                e.create_sketch();
-                                if let Some(d) = &mut e.draft {
-                                    d.spec.mount = Some(datum_frame(p));
-                                    d.support_name = Some(n.name.clone());
-                                }
+                                e.start_plane_sketch(&n.name);
                                 self.open = false;
                             }
                         }
@@ -1389,18 +1404,22 @@ impl Editor {
         paint: &Painter,
         r: Rect,
         sketch: Option<Projection>,
-    ) {
+    ) -> Vec<PlanePatch> {
+        let mut patches = Vec::new();
         if !self.nav.work.hidden && !self.nav.work.hide_planes {
             self.paint_tree_planes(paint,r,sketch.as_ref());
         }
         if self.nav.work.hidden || self.doc.views.nodes.is_empty() {
-            return;
+            return patches;
         }
         let proj = sketch
             .or_else(|| self.scene_projection(r))
             .unwrap_or_else(|| Projection::new(self.camera, r.size().into(), [-40.; 3], [40.; 3]));
-        self.doc
-            .draw_datums(paint, r, &proj, self.nav.work.hide_planes);
+        self.doc.draw_datums(
+            paint, r, &proj, self.nav.work.hide_planes, self.replaced_construction(),
+            self.picking_plane.then_some(&mut patches),
+        );
+        patches
     }
 }
 impl Document {
@@ -1415,21 +1434,24 @@ impl Document {
         let proj = sketch
             .or_else(|| self.body_projection(r, camera, None))
             .unwrap_or_else(|| Projection::new(camera, r.size().into(), [-40.; 3], [40.; 3]));
-        self.draw_datums(paint, r, &proj, hide_planes);
+        self.draw_datums(paint, r, &proj, hide_planes, None, None);
     }
-    fn draw_datums(&self, paint: &Painter, r: Rect, proj: &Projection, hide_planes: bool) {
+    fn draw_datums(&self, paint: &Painter, r: Rect, proj: &Projection, hide_planes: bool,
+        replaced: Option<usize>, mut patches: Option<&mut Vec<PlanePatch>>) {
         let xy = |p: P| {
             let [x, y, _] = proj.point([p.x as f32, p.y as f32, p.z as f32]);
             r.min + vec2(x, y)
         };
         let c = Color32::from_rgb(203, 109, 15);
         let mut labels = Vec::new();
-        for n in &self.views.nodes {
+        for (index,n) in self.views.nodes.iter().enumerate() {
+            if replaced==Some(index){continue;}
             if !self.views.tree.visible(&format!("datum-{}",n.name),true){continue;}
             let Some(g) = &n.geom else { continue };
             if hide_planes && matches!(g, Geom::Plane(_)) {
                 continue;
             }
+            let mut patch = None;
             let at = match g {
                 Geom::Point(q) => *q,
                 Geom::Axis { origin, dir } => {
@@ -1444,6 +1466,10 @@ impl Document {
                     let center=n.display_center(*p);
                     let vertices = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
                         .map(|(x, y)| xy(center + p.x * x + p.y * y));
+                    if let Some(list) = patches.as_deref_mut() {
+                        patch = Some(list.len());
+                        list.push(PlanePatch { name: n.name.clone(), corners: vertices, label: None });
+                    }
                     paint.add(Shape::convex_polygon(
                         vertices.to_vec(),
                         Color32::from_rgba_unmultiplied(242, 164, 50, 24),
@@ -1452,11 +1478,11 @@ impl Document {
                     center
                 }
             };
-            labels.push((xy(at), &n.name));
+            labels.push((xy(at), &n.name, patch));
         }
         let mut used = Vec::new();
         let ink = Color32::from_rgb(125, 57, 3);
-        for (pt, name) in labels {
+        for (pt, name, patch) in labels {
             paint.circle_filled(pt, 3.5, c);
             let text = paint.layout_no_wrap(name.clone(), FontId::proportional(12.), ink);
             let Some(rect) = datum_label(
@@ -1467,6 +1493,9 @@ impl Document {
             ) else {
                 continue;
             };
+            if let (Some(list), Some(i)) = (patches.as_deref_mut(), patch) {
+                list[i].label = Some(rect);
+            }
             paint.line_segment([pt, rect.clamp(pt)], Stroke::new(1., c));
             paint.rect_filled(
                 rect,
@@ -2380,43 +2409,57 @@ mod fastener_tests {
 }
 
 impl Editor{
-    pub(in crate::editor) fn datum_trial(&self,kind:&str,refs:&[(usize,[f64;3])],value:f64)->Result<Document>{
+    pub(in crate::editor) fn datum_trial(&self,kind:&str,args:V,edit:Option<usize>)->Result<Document>{
         let mut d=self.doc.clone();
-        let body=|i:usize|format!("B{}",d.parts[refs[i].0].spec.model_id);
-        let edge=|i:usize|json!({"body":body(i),"edge":refs[i].1});
-        let face=|i:usize|json!({"body":body(i),"face":refs[i].1});
-        let pt=|i:usize|json!({"body":body(i),"vertex":refs[i].1});
-        let args=match kind{
-            "plane.at_angle"=>json!({"axis":edge(0),"angle":format!("{value} deg")}),
-            "plane.offset"=>json!({"base":face(0),"offset":value}),
-            "plane.tangent"|"axis.through_cylinder"=>json!({"face":face(0)}),
-            "plane.midplane"|"axis.two_planes"=>json!({"a":face(0),"b":face(1)}),
-            "plane.perpendicular"=>json!({"line":edge(0),"plane":face(1)}),
-            "plane.two_edges"|"point.two_edges"=>json!({"a":edge(0),"b":edge(1)}),
-            "plane.three_points"=>json!({"a":pt(0),"b":pt(1),"c":pt(2)}),
-            "point.three_planes"=>json!({"a":face(0),"b":face(1),"c":face(2)}),
-            "plane.along_path"|"point.along_path"=>json!({"path":edge(0),"t":value}),
-            "axis.normal_to_face"=>json!({"face":face(0),"point":{"point":refs[0].1}}),
-            "axis.two_points"=>json!({"a":pt(0),"b":pt(1)}),
-            "axis.edge"=>json!({"edge":edge(0)}),
-            "point.vertex"=>json!({"point":pt(0)}),
-            "point.center"=>json!({"of":edge(0)}),
-            "point.edge_plane"=>json!({"edge":edge(0),"plane":face(1)}),
-            _=>return Err("Неизвестный метод построения".into())
-        };
         let key=format!("construct.{kind}");
+        if let Some(i)=edit {
+            let n=d.views.nodes.get_mut(i).ok_or("Построение недоступно")?;
+            if n.key!=key { n.extent=None; }
+            n.key=key;
+            n.args=args;
+            d.rebuild_datums()?;
+            return Ok(d);
+        }
         let mut k=d.views.nodes.len()+1;
         let label=DATUM.iter().find(|r|r.0==key).map_or("Опора",|r|r.1);
         while d.views.datum_names().any(|n|n==format!("{label} {k}")){k+=1;}
         d.views.nodes.push(Node{key,args,extent:None,name:format!("{label} {k}"),geom:None});
-        d.solve()?;
+        d.rebuild_datums()?;
         Ok(d)
-    }
-    pub(in crate::editor) fn snap_datum(&self,i:usize,p:[f64;3],id:u32,key:&str)->Option<[f64;3]>{
-        snap_edge(&self.doc.parts[i],p,Some(id),key)
     }
 }
 
+impl Document {
+    // Use the same centre and extents for hit testing and for the rendered patch.
+    pub(in crate::editor) fn construction_geometry(&self,i:usize,scale:f32)->Option<(u8,extrusion::Frame,[f64;4],bool)> {
+        let n=self.views.nodes.get(i)?;
+        let visible=self.views.tree.visible(&format!("datum-{}",n.name),true);
+        let xyz=|v:P|[v.x,v.y,v.z];
+        let (kind,frame)=match n.geom.as_ref()?{
+            Geom::Point(q)=>(b'v',[[0.;3],[0.;3],[0.;3],xyz(*q)]),
+            Geom::Axis{origin,dir}=>(b'e',[xyz(*dir),[0.;3],[0.;3],xyz(*origin)]),
+            Geom::Plane(p)=>{
+                let mut f=datum_frame(*p);
+                f[3]=xyz(n.display_center(*p));
+                (b'p',f)
+            }
+        };
+        Some((kind,frame,n.bounds(scale),visible))
+    }
+    pub(in crate::editor) fn construction_path(&self,path:V,chain:bool)->Result<Vec<[f64;3]>>{
+        use solidcraft_engine::doc::{FeatureKind,construct::{PointDef,along_path_points}};
+        let mut s=session(self)?;
+        let result=s.execute("construct.point.along_path",&json!({"path":path,"chain":chain,"t":0.5}))?;
+        let feature=s.doc.feature(result["feature"].as_u64().ok_or("Не найдена траектория")?).ok_or("Нет опоры")?;
+        let FeatureKind::ConstructionPoint{def:PointDef::AlongPath{path,..}}=&feature.kind else{return Err("Не удалось прочитать траекторию".into())};
+        let samples=(0..=512).map(|i|i as f64/512.).collect::<Vec<_>>();
+        let points=along_path_points(&s.doc,&s.model.state(),path,chain,&samples)?;
+        if points.len()!=samples.len(){return Err("Не удалось измерить траекторию".into());}
+        Ok(points.into_iter().map(|(_,q)|[q.x,q.y,q.z]).collect())
+    }
+}
+
+#[cfg(test)]
 impl Document{
     pub(in crate::editor) fn last_plane_patch(&self)->Option<extrusion::Frame>{
         let node=self.views.nodes.last()?;
@@ -2452,6 +2495,7 @@ impl Editor{
 
 impl Editor {
     pub(in crate::editor) fn edit_tree_datum(&mut self, i:usize) {
+        if self.edit_construction(i){return;}
         self.viewport_action("datums");
         let Some(n)=self.doc.views.nodes.get(i) else{return};
         let w=&mut self.nav.work;

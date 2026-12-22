@@ -880,14 +880,15 @@ impl Editor {
         self.assembly.clear();
         self.shell.mode = WorkspaceMode::Model;
         self.shell.hide_right = false;
-        let empty = self.doc.parts.is_empty() && self.doc.no_extra_geometry();
+        let empty = self.doc.parts.is_empty() && self.doc.no_extra_geometry()
+            && self.doc.datum_planes().next().is_none();
         if empty {
             self.camera = Camera::default();
         }
         self.picking_plane = true;
         self.sk_ui.start_planes(empty);
         self.last_action = Some("create_sketch");
-        self.message = "Выберите плоскость эскиза или плоскую грань · Esc для отмены".into();
+        self.message = "Выберите основную или вспомогательную плоскость либо плоскую грань · Esc для отмены".into();
     }
     pub(super) fn plane_panel(&mut self, ui: &mut Ui) {
         title(ui, "Плоскость эскиза");
@@ -902,6 +903,17 @@ impl Editor {
                 self.plane = i;
                 self.create_sketch();
                 return;
+            }
+        }
+        let planes: Vec<_> = self.doc.datum_planes().map(|(name, _)| name.to_owned()).collect();
+        if !planes.is_empty() {
+            ui.separator();
+            ui.strong("Вспомогательные плоскости");
+            for name in planes {
+                if ui.add_sized([ui.available_width(), 31.], Button::new(&name)).clicked() {
+                    self.start_plane_sketch(&name);
+                    return;
+                }
             }
         }
         if ui.button("Отмена").clicked() {

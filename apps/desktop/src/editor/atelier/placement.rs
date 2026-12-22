@@ -151,6 +151,7 @@ impl Studio2 {
         self.xy.push([xyz[0], xyz[1]]);
         self.bypass_infer = bypass;
         let v = self.args();
+        let anchors = self.axis_anchors();
         self.bypass_infer = false;
         self.xy = xy;
         self.z_values = z;
@@ -165,6 +166,7 @@ impl Studio2 {
             execute(&mut s, "options", &json!({"sketch_3d":true}))?;
         }
         execute(&mut s, &key, &args)?;
+        self.attach_axes(&mut s,&anchors)?;
         let scene = Scene::read(&mut s)?;
         if let Some(msg) = scene.error {
             return Err(msg.into());

@@ -16,7 +16,15 @@ pub(in crate::editor) use selection::PickFilter;
 mod workbench;
 use super::*;
 use crate::view::{Ground, Lens, Projection, Style};
-use picking::Hit;
+pub(in crate::editor) use picking::Hit;
+
+// Screen-space patch and label from the current frame. The support itself
+// always uses the construction plane's geometric origin, not its display centre.
+pub(in crate::editor) struct PlanePatch {
+    pub name: String,
+    pub corners: [Pos2; 4],
+    pub label: Option<Rect>,
+}
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(super) struct Views {
@@ -59,6 +67,8 @@ pub(super) struct Views {
     axes: Option<[[i8; 3]; 3]>,
     #[serde(default,skip_serializing_if="Option::is_none")]
     frame_origin:Option<[f64;3]>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    frame_dirs:Option<[[f64;3];3]>,
     #[serde(default)]
     notes: Vec<review::Note>,
     #[serde(
@@ -92,7 +102,7 @@ impl Views {
             && self.sequence.is_empty()
             && self.paused_order.is_empty()
             && !self.needs_v13()
-            && self.axes.is_none() && self.frame_origin.is_none()
+            && self.axes.is_none() && self.frame_origin.is_none() && self.frame_dirs.is_none()
             && self.notes.is_empty()
             && self.home.is_none()
             && self.named.is_empty()
@@ -134,6 +144,7 @@ impl Views {
             || self.notes.len() > 200
             || self.notes.iter().any(|note| !note.valid())
             || self.frame_origin.is_some_and(|p|p.iter().any(|v|!v.is_finite()||v.abs()>1e6))
+            || self.frame_dirs.is_some_and(|b|!valid_basis(b))
             || self.axes.is_some_and(|axes| {
                 axes.iter()
                     .any(|v| v.iter().map(|x| x.unsigned_abs() as usize).sum::<usize>() != 1)
@@ -472,13 +483,15 @@ impl Editor {
             y = v.map(|x| -x);
         }
         let mut d = self.doc.clone();
+        d.views.frame_dirs=None;
         d.views.axes = Some([cross(y, z), y, z]);
         self.change(d);
     }
     pub(super) fn standard_view(&mut self, i: usize, yaw: f32, tilt: f32) {
         self.nav.spin = false;
         self.camera = self.camera.turned(yaw, tilt);
-        if let Some(b) = self.doc.views.axes {
+        if self.doc.views.axes.is_some() || self.doc.views.frame_dirs.is_some() {
+            let b=self.doc.local_frame().1;
             let dir = self.camera.project_axes().map(|v| v[2]);
             let n = std::array::from_fn(|j| (0..3).map(|k| dir[k] * b[k][j] as f32).sum());
             self.camera.look(n);
@@ -795,7 +808,8 @@ impl Editor {
         if local_double_click(res, PointerButton::Middle, None) {
             self.go_home();
         }
-        let fit = local_double_click(res, PointerButton::Primary, None);
+        let fit = !self.controls.picking() && !self.body_command() && self.model_tool.is_none()
+            && local_double_click(res, PointerButton::Primary, None);
         if fit {
             self.camera.fit();
         }
@@ -1796,7 +1810,7 @@ impl Editor {
             }
             if ui.button("Вернуть мировые оси").clicked() {
                 let mut d = self.doc.clone();
-                d.views.axes = None;d.views.frame_origin=None;
+                d.views.axes = None;d.views.frame_origin=None;d.views.frame_dirs=None;
                 self.change(d);
                 ui.close_menu();
             }
@@ -2338,14 +2352,38 @@ impl Document{
 
 impl Document{
     pub(in crate::editor) fn local_frame(&self)->([f64;3],[[f64;3];3]){
-        (self.views.frame_origin.unwrap_or_default(), self.views.axes.unwrap_or([[1,0,0],[0,1,0],[0,0,1]]).map(|a|a.map(f64::from)))
+        (self.views.frame_origin.unwrap_or_default(), self.views.frame_dirs.unwrap_or_else(||self.views.axes.unwrap_or([[1,0,0],[0,1,0],[0,0,1]]).map(|a|a.map(f64::from))))
     }
     pub(in crate::editor) fn set_local_frame(&mut self,origin:[f64;3],i:usize,j:usize)->Result<()>{
         if i>=6||j>=6||i%3==j%3{return Err("Направления X и Y должны быть перпендикулярны".into());}
         let axis=|k:usize|{let mut v=[0i8;3];v[k%3]=if k>=3{-1}else{1};v};
         let (x,y)=(axis(i),axis(j));
+        self.views.frame_dirs=None;
         self.views.axes=Some([x,y,cross(x,y)]);
         self.views.frame_origin=Some(origin);
         Ok(())
+    }
+}
+
+fn valid_basis([x,y,z]:[[f64;3];3])->bool{
+    let unit=|v:[f64;3]|(v.iter().map(|a|a*a).sum::<f64>()-1.).abs()<1e-8;
+    unit(x)&&unit(y)&&unit(z)&&(0..3).all(|i|{
+        let (j,k)=((i+1)%3,(i+2)%3);
+        (x[j]*y[k]-x[k]*y[j]-z[i]).abs()<1e-8
+    })
+}
+impl Document{
+    pub(in crate::editor) fn orient_frame(&mut self,origin:[f64;3],dirs:[[f64;3];3])->Result<()> {
+        if !valid_basis(dirs)||origin.iter().any(|a|!a.is_finite()||a.abs()>1e6){return Err("Проверьте начало и направления осей".into());}
+        self.views.axes=None;
+        self.views.frame_dirs=Some(dirs);
+        self.views.frame_origin=Some(origin);
+        Ok(())
+    }
+}
+
+impl Editor {
+    pub(in crate::editor) fn construction_visible(&self,planes:bool)->bool{
+        !self.nav.work.hidden && !(planes && self.nav.work.hide_planes)
     }
 }

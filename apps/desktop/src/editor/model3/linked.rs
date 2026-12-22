@@ -522,7 +522,7 @@ impl Op {
                 .ok_or_else(|| "Укажите целое число сечений от 1 до 99".into()),
         }
     }
-    fn cutting_normal(&self) -> Result<Point> {
+    pub(super) fn cutting_normal(&self) -> Result<Point> {
         let v = match self.args["plane"].as_str() {
             Some("XY") => [0., 0., 1.],
             Some("YZ") => [1., 0., 0.],

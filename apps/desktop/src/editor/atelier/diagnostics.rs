@@ -90,7 +90,7 @@ fn constraint_messages_retain_the_conflicting_ids() {
 #[derive(Default)]
 pub(super) struct Feedback {
     pub changed: bool,
-    pub dimension_preview: Option<(V, Option<Box<Session>>)>,
+    pub dimension_preview: Option<(V, Option<[bool; 2]>, Option<Box<Session>>)>,
     pub partial: Vec<(String, Vec<Op>)>,
     pub duplicate: bool,
     pub created: Vec<String>,

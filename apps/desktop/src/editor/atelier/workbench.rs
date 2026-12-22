@@ -8,6 +8,15 @@ pub(super) use palette::line_types;
 mod panes;
 mod ribbon;
 mod toolbar;
+
+pub(super) fn sketch_shortcut(key: Key) -> Option<&'static str> {
+    Some(match key {
+        Key::M => "move", Key::I => "@measure", Key::L => "line",
+        Key::R => "rectangle.two_point", Key::C => "circle.center",
+        Key::D => "dimension", Key::F => "fillet", Key::O => "offset",
+        Key::T => "trim", Key::P => "@project", _ => return None,
+    })
+}
 mod scene;
 mod symbols;
 mod sketch_icons;
@@ -202,7 +211,7 @@ impl Editor {
                 sketch
             }
             "$params" | "$navigator" | "$fit" | "$save" | "$normal" | "$left" | "$about" | "$updates"
-            | "$grid" | "$home" | "$drawing" | "$code" | "$model" => true,
+            | "$grid" | "$home" | "$drawing" | "$code" | "$simulate" | "$model" => true,
             k if k.starts_with("$step") || k.starts_with("$zoom") => sketch,
             k if k.starts_with('>') => sketch,
             "@measure" => sketch,
@@ -228,6 +237,24 @@ impl Editor {
         self.face = None;
         self.sk_ui.hide_plane[i] = false;
         self.create_sketch();
+        self.sk_ui.projects = false;
+        self.sk_ui.close();
+    }
+    pub(in crate::editor) fn start_plane_sketch(&mut self, name: &str) {
+        if self.draft.is_some() {
+            return;
+        }
+        let Some((_, frame)) = self.doc.datum_planes().find(|(n, _)| *n == name) else {
+            self.message = format!("Плоскость «{name}» недоступна на этом шаге построения");
+            return;
+        };
+        self.face = None;
+        self.nav.hit = None;
+        self.create_sketch();
+        if let Some(d) = &mut self.draft {
+            d.spec.mount = Some(frame);
+            d.support_name = Some(name.into());
+        }
         self.sk_ui.projects = false;
         self.sk_ui.close();
     }
@@ -264,6 +291,7 @@ impl Editor {
             "$right" => self.shell.hide_right ^= true,
             "$home" => self.navigate(Home),
             "$code" => self.navigate(Code),
+            "$simulate" => self.navigate(Sim),
             "$model" => self.navigate(Model),
             "$drawing" => self.navigate(Drawing),
             "$undo" | "$redo" => self.rewind_ui(key == "$redo"),
@@ -294,6 +322,8 @@ impl Editor {
             "$clear" => {
                 if let Some(a) = self.pen_mut() {
                     a.picks.clear();
+                    a.clear_selection_state();
+                    a.change_preview = None;
                 }
             }
             "$filters" | "$history" => self.reveal(key),
@@ -426,6 +456,16 @@ impl Editor {
         }
         let m = Metrics::new(ctx, self.sk_ui.ribbon_folded);
         self.sketch_dialogs(ctx);
+        // P and the ribbon use the same preview, including with a collapsed palette.
+        if let Some(d) = &mut self.draft
+            && let Some(a) = &mut d.studio
+            && matches!(a.tool.as_str(),"@project"|"@intersect")
+            && !(a.tool=="@intersect" && d.on_face.is_some())
+            && a.projections.is_empty() && a.report.is_empty()
+            && let Err(e)=a.project(&self.doc,d.spec.plane,d.on_face.as_ref())
+        {
+            a.report=e.to_string();
+        }
         let frame = || Frame::new().fill(WHITE);
         TopBottomPanel::top("sk-head")
             .frame(frame())

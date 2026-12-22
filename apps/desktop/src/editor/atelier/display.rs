@@ -404,21 +404,28 @@ impl Studio2 {
             })
     }
     pub(super) fn dimension_preview(&mut self, paint: &Painter, p: Pt, z: f32, o: Pos2) {
-        let Ok(v) = self.args() else { return };
+        let Ok(mut v) = self.args() else { return };
+        let sector = self.axis_angle_sector(p);
+        self.entry.axis_label_at = sector.map(|_| p);
+        let key = (&v, sector);
         if !self
             .feedback
             .dimension_preview
             .as_ref()
-            .is_some_and(|(key, _)| key == &v)
+            .is_some_and(|(args, previous, _)| (args, *previous) == key)
         {
             let Some(s) = self.session.as_ref() else {
                 return;
             };
             let mut next = Box::new(s.scratch());
+            let args = v.clone();
+            if sector.is_some() {
+                v["text_at"] = json!(p);
+            }
             let trial = execute(&mut next, "dimension", &v).ok().map(|_| next);
-            self.feedback.dimension_preview = Some((v, trial));
+            self.feedback.dimension_preview = Some((args, sector, trial));
         }
-        let Some((_, Some(s))) = &self.feedback.dimension_preview else {
+        let Some((_, _, Some(s))) = &self.feedback.dimension_preview else {
             return;
         };
         let state = s.model.state();
@@ -440,6 +447,9 @@ impl Studio2 {
         let Some(text) = dim_label(c, self.dim_precision, self.dim_stack) else {
             return;
         };
+        self.entry.dimension_value = c.kind.value().map(|value| {
+            if c.kind.is_angle() { (value.to_degrees(), true) } else { (value, false) }
+        });
         let px = 1. / z as f64;
         let size = paint
             .layout_no_wrap(text.clone(), FontId::monospace(12.), TEAL)
@@ -464,6 +474,7 @@ impl Studio2 {
         }
         for (pt, dir) in layout.arrows {
             let tip = screen(pt);
+            self.entry.dimension_tips.push(tip);
             let d = vec2(dir.x as f32, -dir.y as f32);
             let n = vec2(-d.y, d.x);
             paint.add(Shape::convex_polygon(

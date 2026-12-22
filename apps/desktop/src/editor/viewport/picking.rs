@@ -146,7 +146,7 @@ impl Editor {
             Support::pick(self.doc.parts[hit.body].local(), hit.id).ok()
         };
     }
-    pub(super) fn preview_hit(&self, res: &Response, h: Hit) {
+    pub(in crate::editor) fn preview_hit(&self, res: &Response, h: Hit) {
         let Some(proj) = self.scene_projection(res.rect) else {
             return;
         };

@@ -1,10 +1,97 @@
 use super::*;
 use solidarcad_firmware::{FIELD, Kind, Robot, Simulation, World};
+
+impl Program {
+    pub(in crate::editor) fn simulation_transition(&mut self, entering: bool) {
+        if entering
+            && self.files[self.active].lab.is_none()
+            && let Some(i) = self.files.iter().position(|f| f.lab.is_some())
+        {
+            self.select(i);
+        }
+        if !entering && let Some(lab) = &mut self.files[self.active].lab {
+            lab.running = false;
+        }
+        self.request_model = entering;
+    }
+
+    pub(super) fn circuit_picker(&mut self, ui: &mut Ui) -> bool {
+        let mut selected = self.active;
+        ComboBox::from_id_salt("assembly-sketch")
+            .width(155.)
+            .selected_text(self.files[selected].name())
+            .show_ui(ui, |ui| {
+                for (i, f) in self
+                    .files
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, f)| f.lab.is_some())
+                {
+                    ui.selectable_value(&mut selected, i, f.name());
+                }
+            });
+        if selected != self.active {
+            self.select(selected);
+            return true;
+        }
+        false
+    }
+}
+
+impl Editor {
+    pub(in crate::editor) fn simulation_workspace(&mut self, ctx: &Context) {
+        let mut place = false;
+        let mut code = false;
+        TopBottomPanel::top("simulation-actions")
+            .frame(white(9))
+            .show(ctx, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if self.code.circuit_picker(ui) {
+                        self.code.request_model = true;
+                    }
+                    place = ui
+                        .button("Расставить в CAD")
+                        .on_hover_text(
+                            "Обновить состав по схеме и открыть расстановку в текущей сборке",
+                        )
+                        .clicked();
+                    code = ui.button("К схеме").clicked();
+                    ui.separator();
+                    let f = &mut self.code.files[self.code.active];
+                    if let Some(lab) = &mut f.lab {
+                        lab.tick(ctx);
+                        lab.controls(ui, &f.text);
+                    }
+                });
+            });
+        if std::mem::take(&mut self.code.request_model) {
+            self.refresh_stage();
+        }
+        self.code.output(ctx);
+        if let Some(lab) = &mut self.code.files[self.code.active].lab {
+            lab.simulation_ui(ctx, &mut self.code.request_model);
+        } else {
+            CentralPanel::default().show(ctx, |ui| {
+                ui.centered_and_justified(|ui| ui.label("Откройте скетч .ino в программировании"));
+            });
+        }
+        if code {
+            self.code.gallery.open = false;
+            self.code.view = LayoutMode::Split;
+            self.navigate(WorkspaceMode::Code);
+        } else if place && let Err(e) = self.place_circuit() {
+            self.code.log = e.to_string();
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Stage {
     model: Option<Document>,
     pub notice: String,
-    arena: bool,
+    pub(super) arena: bool,
+    pub(super) preview: Option<Scene>,
+    frame: Option<Bounds>,
     camera: Camera,
     texture: Option<(Camera, [usize; 2], Vec<u32>, TextureHandle)>,
     top: Option<TextureHandle>,
@@ -15,6 +102,8 @@ pub(super) struct Stage {
 impl Stage {
     pub fn set_model(&mut self, doc: Document) {
         self.model = Some(doc);
+        self.preview = None;
+        self.frame = None;
         self.arena = false;
         self.texture = None;
         self.top = None;
@@ -22,6 +111,13 @@ impl Stage {
     }
     fn assembly(&mut self, ui: &mut Ui, s: &Scene, sim: Option<&Simulation>) {
         let Some(doc) = &self.model else { return };
+        let s = self.preview.as_ref().unwrap_or(s);
+        if doc.parts.is_empty() && doc.no_extra_geometry() {
+            ui.centered_and_justified(|ui| {
+                ui.label("Сборка пуста. Добавьте детали в 3D-виде или откройте схему Arduino.")
+            });
+            return;
+        }
         let (r, res) = ui.allocate_exact_size(ui.available_size(), Sense::drag());
         let delta = res.drag_delta();
         if res.dragged_by(PointerButton::Secondary) {
@@ -34,12 +130,14 @@ impl Stage {
             self.camera
                 .scale((ui.input(|i| i.smooth_scroll_delta.y) * 0.002).exp());
         }
-        let (size, mut cam) = motion_frame(r, res.dragged(), self.camera);
-        cam.zoom *= 1.24;
+        let (size, cam) = assembly_frame(r, res.dragged(), self.camera);
         let mut state = vec![];
         if let Some(sim) = sim {
             state.push(sim.board.pwm[13] as u32);
             for (i, p) in s.parts.iter().enumerate() {
+                if p.kind == Kind::Pot {
+                    state.push(p.value as u32);
+                }
                 if p.kind == Kind::Led {
                     state.push(sim.signals.led[i] as u32);
                 }
@@ -65,7 +163,8 @@ impl Stage {
             .as_ref()
             .is_none_or(|(c, sz, key, _)| *c != cam || *sz != size || *key != state)
         {
-            let image = render(doc, cam, size, sim.map(|m| (s, m)));
+            let (image, _, _, bounds) = draw(doc, cam, size, sim.map(|m| (s, m)), None, self.frame);
+            self.frame = Some(bounds);
             self.texture = Some((
                 cam,
                 size,
@@ -120,6 +219,49 @@ pub(super) fn render(
     size: [usize; 2],
     live: Option<(&Scene, &Simulation)>,
 ) -> ColorImage {
+    draw(doc, cam, size, live, None, None).0
+}
+
+pub(super) type Bounds = ([f32; 3], [f32; 3]);
+
+pub(super) fn assembly_frame(r: Rect, moving: bool, camera: Camera) -> ([usize; 2], Camera) {
+    if moving {
+        return motion_frame(r, true, camera);
+    }
+    let scale = (1550. / r.width().max(r.height()).max(1.)).min(1.5);
+    (
+        [r.width(), r.height()].map(|d| (d * scale).round().max(2.) as usize),
+        Camera {
+            occlusion: false,
+            ..camera
+        },
+    )
+}
+
+// Fit the projected box to the viewport, including wide and very flat
+// assemblies. The same transform is used for picking and dragging.
+pub(super) fn fitted(mut cam: Camera, [w, h]: [f32; 2], (lo, hi): Bounds) -> Camera {
+    let axes = cam.project_axes();
+    let d: [f32; 3] = std::array::from_fn(|i| hi[i] - lo[i]);
+    let extent = |k: usize| {
+        (0..3)
+            .map(|i| axes[i][k].abs() * d[i])
+            .sum::<f32>()
+            .max(0.001)
+    };
+    let diameter = d[0].hypot(d[1]).hypot(d[2]);
+    let zoom = 0.82 * diameter / (0.78 * w.min(h).max(1.)) * (w / extent(0)).min(h / extent(1));
+    cam.zoom *= zoom.clamp(1., 2.2);
+    cam
+}
+pub(super) fn draw(
+    doc: &Document,
+    cam: Camera,
+    size: [usize; 2],
+    live: Option<(&Scene, &Simulation)>,
+    selection: Option<usize>,
+    frame: Option<Bounds>,
+) -> (ColorImage, Vec<(u32, u32)>, usize, Bounds) {
     let electronics = doc.views.modules.meshes(live);
     let mut meshes: Vec<_> = doc
         .parts
@@ -128,13 +270,46 @@ pub(super) fn render(
         .filter(|(i, p)| !doc.hidden.contains(i) && !doc.join_hidden.contains(&p.spec.model_id))
         .map(|(_, p)| (&p.mesh, false))
         .collect();
-    let mut finishes = vec![view::Finish::default(); meshes.len()];
-    let offset = meshes.len();
-    for (mesh, f, _) in &electronics {
+    let mut finishes: Vec<_> = doc
+        .parts
+        .iter()
+        .enumerate()
+        .filter(|(i, p)| !doc.hidden.contains(i) && !doc.join_hidden.contains(&p.spec.model_id))
+        .map(|(_, p)| {
+            doc.views
+                .finishes
+                .get(&p.spec.model_id)
+                .map_or_else(Default::default, |c| c.assembly_finish(p))
+        })
+        .collect();
+    for mesh in doc.visible_stls().flat_map(|src| src.display()) {
         meshes.push((mesh, false));
+        finishes.push(view::Finish {
+            base: Some([115, 163, 201, 255]),
+            triangles: true,
+            ..Default::default()
+        });
+    }
+    let offset = meshes.len();
+    let owners = if selection.is_some() {
+        doc.views.modules.piece_owners()
+    } else {
+        vec![]
+    };
+    for (j, (mesh, f, _)) in electronics.iter().enumerate() {
+        meshes.push((mesh, owners.get(j).is_some_and(|i| Some(*i) == selection)));
         finishes.push(f.clone());
     }
-    let (mut img, hits) = view::scene_finished(&meshes, cam, size, None, None, None, &finishes);
+    let bounds = frame.unwrap_or_else(|| {
+        if meshes.is_empty() {
+            ([-50.; 3], [50.; 3])
+        } else {
+            view::scene_bounds(&meshes)
+        }
+    });
+    let cam = fitted(cam, size.map(|d| d as f32), bounds);
+    let (mut img, hits) =
+        view::scene_finished(&meshes, cam, size, None, None, Some(bounds), &finishes);
     if electronics.iter().any(|e| e.2.is_some()) {
         let [w, h] = size;
         let mut centers = vec![[0usize; 3]; electronics.len()];
@@ -155,12 +330,19 @@ pub(super) fn render(
                 continue;
             }
             let (cx, cy) = (x / n, y / n);
-            for y in cy.saturating_sub(12)..(cy + 13).min(h) {
-                for x in cx.saturating_sub(12)..(cx + 13).min(w) {
+            let radius = (2.1 * (n as f32).sqrt()).clamp(15., 60.) as usize;
+            for y in cy.saturating_sub(radius)..(cy + radius + 1).min(h) {
+                for x in cx.saturating_sub(radius)..(cx + radius + 1).min(w) {
                     let d = (x.abs_diff(cx) as f32).hypot(y.abs_diff(cy) as f32);
-                    let a = (1. - d / 12.).max(0.).powi(2);
+                    let a = (1. - d / radius as f32).max(0.).powi(2);
                     let p = &mut img.pixels[y * w + x];
-                    let [r, g, b] = rgb.map(|c| (c as f32 * a) as u8);
+                    let hot =
+                        if hits[y * w + x].0 as usize >= offset && hits[y * w + x].0 != u32::MAX {
+                            (a.powi(3) * f32::from(*rgb.iter().max().unwrap()) * 0.8) as u8
+                        } else {
+                            0
+                        };
+                    let [r, g, b] = rgb.map(|c| ((c as f32 * a) as u8).saturating_add(hot));
                     *p = Color32::from_rgba_premultiplied(
                         p.r().saturating_add(r),
                         p.g().saturating_add(g),
@@ -171,7 +353,7 @@ pub(super) fn render(
             }
         }
     }
-    img
+    (img, hits, offset, bounds)
 }
 fn devices(ui: &mut Ui, stage: &Stage, scene: &mut Scene, sim: Option<&Simulation>, ready: bool) {
     let labels: Vec<_> = (1..=scene.parts.len())
@@ -181,13 +363,28 @@ fn devices(ui: &mut Ui, stage: &Stage, scene: &mut Scene, sim: Option<&Simulatio
         let k = p.kind;
         let mount = stage.model.as_ref().and_then(|d| {
             let rack = &d.views.modules;
-            let id = scene.assembly.as_ref()?.id;
+            let id = stage
+                .preview
+                .as_ref()
+                .and_then(|s| s.assembly.as_ref())
+                .or(scene.assembly.as_ref())?
+                .id;
+            let device = stage
+                .preview
+                .as_ref()
+                .map_or(p.device, |s| s.parts[i].device);
             let m = rack.mounts.iter().find(|m| {
-                m.circuit == id && p.device == Some(m.device) && m.kind == bridge::key(k)
+                m.circuit == id && device == Some(m.device) && m.kind == bridge::key(k)
             })?;
             rack.models.get(&m.model).map(|model| (m, model))
         });
-        if !k.dc() && !k.servo() && !matches!(k, Kind::Nema17 | Kind::Led | Kind::Ws2812b) {
+        if !k.dc()
+            && !k.servo()
+            && !matches!(
+                k,
+                Kind::Nema17 | Kind::Led | Kind::Ws2812b | Kind::Ammeter | Kind::Voltmeter
+            )
+        {
             continue;
         }
         ui.push_id(i, |ui| {
@@ -195,7 +392,14 @@ fn devices(ui: &mut Ui, stage: &Stage, scene: &mut Scene, sim: Option<&Simulatio
                 let (reference, caption) = &labels[i];
                 ui.strong(format!("{reference} · {caption}"));
                 if mount.is_none() {
-                    ui.small("без STEP");
+                    ui.small("нет модели");
+                }
+                if matches!(k, Kind::Ammeter | Kind::Voltmeter) {
+                    let unit = if k == Kind::Voltmeter { "В" } else { "А" };
+                    ui.monospace(
+                        sim.and_then(|s| s.signals.meter[i])
+                            .map_or_else(|| "—".into(), |v| format!("{v:.3} {unit}")),
+                    );
                 }
                 if k == Kind::Led {
                     let power = sim.map_or(0, |s| s.signals.led[i]);
@@ -249,6 +453,7 @@ fn devices(ui: &mut Ui, stage: &Stage, scene: &mut Scene, sim: Option<&Simulatio
                 && ready
                 && (k.dc() || k.servo() || k == Kind::Nema17)
                 && let Some((m, model)) = mount
+                && !modules::standard(&m.model)
                 && let Ok(g) = model.geometry()
             {
                 if k == Kind::TtMotor
@@ -292,6 +497,7 @@ fn devices(ui: &mut Ui, stage: &Stage, scene: &mut Scene, sim: Option<&Simulatio
 impl Lab {
     pub(super) fn simulation_ui(&mut self, ctx: &Context, refresh: &mut bool) {
         let before = self.scene.clone();
+        let mut pot = None;
         let stage = &mut self.stage;
         let ready = stage
             .model
@@ -300,48 +506,67 @@ impl Lab {
         if stage.model.is_none() {
             stage.arena = true;
         }
-        SidePanel::right("live-devices").default_width(282.).width_range(235.0..=390.).frame(white(12)).show(ctx, |ui| {
-            ScrollArea::vertical().show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add_enabled_ui(stage.model.is_some(), |ui| {
-                        ui.selectable_value(&mut stage.arena, false, "Сборка 3D");
-                    });
-                    ui.selectable_value(&mut stage.arena, true, "Полигон");
-                });
-                if !ready {
+        SidePanel::right("live-devices")
+            .default_width(282.)
+            .width_range(235.0..=390.)
+            .frame(white(12))
+            .show(ctx, |ui| {
+                ScrollArea::vertical().show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label("Подготовка STEP…");
+                        ui.add_enabled_ui(stage.model.is_some(), |ui| {
+                            ui.selectable_value(&mut stage.arena, false, "Сборка 3D");
+                        });
+                        ui.selectable_value(&mut stage.arena, true, "Полигон");
                     });
-                }
-                if !stage.notice.is_empty() {
-                    ui.label(&stage.notice);
-                }
-                if let Some(link) = &self.scene.assembly {
-                    if ui.button("Обновить вид сборки").on_hover_text(&link.path).clicked() {
+                    if !ready {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label("Подготовка STEP…");
+                        });
+                    }
+                    if !stage.notice.is_empty() {
+                        ui.label(&stage.notice);
+                    }
+                    if ui.button("Обновить вид сборки").clicked() {
                         *refresh = true;
                     }
-                }
-                ui.separator();
-                if stage.arena {
-                    setup(ui, &mut self.scene, &mut stage.tool);
-                } else {
-                    ui.horizontal(|ui| {
-                        if ui.button("Вписать").clicked() {
-                            stage.camera = Camera::default();
+                    ui.separator();
+                    if stage.arena {
+                        setup(ui, &mut self.scene, &mut stage.tool);
+                    } else {
+                        ui.horizontal(|ui| {
+                            if ui.button("Вписать").clicked() {
+                                stage.camera = Camera::default();
+                            }
+                            if ui.button("Сверху").clicked() {
+                                stage.camera.look([0., 0., 1.]);
+                            }
+                        });
+                        ui.small("Тяните мышью для вращения, колесо меняет масштаб. Правая кнопка сдвигает вид.");
+                    }
+                    ui.separator();
+                    ui.strong("Устройства");
+                    for (i, p) in self.scene.parts.iter().enumerate().filter(|(_, p)| p.kind == Kind::Pot) {
+                        let reference = Lab::device_label(&self.scene, i + 1).0;
+                        ui.label(format!("{reference} · Потенциометр"));
+                        let mut percent = p.value as f64 * 100. / 1023.;
+                        let slider = ui.add(Slider::new(&mut percent, 0.0..=100.0).max_decimals(1).suffix(" %"));
+                        if slider.changed() {
+                            pot = Some((i, (percent * 10.23).round() as u64, slider.dragged()));
                         }
-                        if ui.button("Сверху").clicked() {
-                            stage.camera.look([0., 0., 1.]);
-                        }
-                    });
-                    ui.small("Тяните мышью для вращения, колесо меняет масштаб. Правая кнопка сдвигает вид.");
-                }
-                ui.separator();
-                ui.strong("Устройства");
-                devices(ui, stage, &mut self.scene, self.sim.as_ref(), ready);
-                ui.small("Изменения настроек останавливают симуляцию. Сохраните их вместе со схемой.");
+                        ui.separator();
+                    }
+                    devices(ui, stage, &mut self.scene, self.sim.as_ref(), ready);
+                    if stage.arena
+                        || stage
+                            .model
+                            .as_ref()
+                            .is_some_and(|d| d.views.modules.mounts.iter().any(|m| !modules::standard(&m.model)))
+                    {
+                        ui.small("Изменение настроек привода или полигона остановит симуляцию.");
+                    }
+                });
             });
-        });
         CentralPanel::default()
             .frame(Frame::new().fill(PAPER).inner_margin(12))
             .show(ctx, |ui| {
@@ -362,7 +587,25 @@ impl Lab {
                 self.stage.notice = "Проверьте границы поля и свободное место на старте".into();
             } else {
                 self.stage.texture = None;
+                if let Some(preview) = &mut self.stage.preview {
+                    for ((old, current), rendered) in before
+                        .parts
+                        .iter()
+                        .zip(&self.scene.parts)
+                        .zip(&mut preview.parts)
+                    {
+                        if old.shaft != current.shaft {
+                            rendered.shaft = current.shaft;
+                        }
+                    }
+                }
                 self.remember(before);
+            }
+        }
+        if let Some((i, value, dragging)) = pot {
+            self.adjust(i + 1, value, None, dragging);
+            if let Some(preview) = &mut self.stage.preview {
+                preview.parts[i].value = value;
             }
         }
     }

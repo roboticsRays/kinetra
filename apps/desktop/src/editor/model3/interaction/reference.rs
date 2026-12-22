@@ -54,7 +54,7 @@ impl Panel {
         let Some((source, destination)) = names(self.key()) else {
             return;
         };
-        if matches!(self.target, Target::Edit(..)) {
+        if self.guided() || matches!(self.target, Target::Edit(..)) {
             return;
         }
         ui.horizontal_wrapped(|ui| {
@@ -106,7 +106,7 @@ impl Panel {
             });
         }
     }
-    fn set_reference_plane(&mut self, e: &Editor, world: Frame) {
+    pub(super) fn set_reference_plane(&mut self, e: &Editor, world: Frame) {
         let Some(i) = self.active else { return };
         let frame = Pose::from_frame(world)
             .relative(e.doc.parts[i].spec.component.pose)

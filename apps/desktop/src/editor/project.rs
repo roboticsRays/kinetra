@@ -759,6 +759,7 @@ impl Editor {
         self.shell.mode = WorkspaceMode::Model;
         let mut d = Draft::new(self.doc.sketches[k].clone(), None);
         d.saved = Some(k);
+        d.support_name = self.doc.views.supports.get(&d.spec.model_id).cloned();
         d.studio_start();
         if let Some(a)=&mut d.studio{a.begin_selection();}
         self.plane = d.spec.plane;

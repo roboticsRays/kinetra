@@ -1,17 +1,20 @@
 # <img src="../assets/ui/kinetra-icon.png" width="40" alt="" align="absmiddle"> Кинетра
 
-Настольная САПР для Windows и РЕД ОС. В «Кинетре» можно построить деталь по эскизу, проверить движение сборки, оформить чертёж по ЕСКД и запустить схему Arduino в симуляторе.
+Настольная САПР для Windows, РЕД ОС и Arch Linux. В «Кинетре» можно построить деталь по эскизу, проверить движение сборки, оформить чертёж по ЕСКД и запустить схему Arduino в симуляторе.
 
-[Сайт Кинетры](https://kinetra3d.ru/) · [Что нового в 0.8.0-preview.9](https://github.com/roboticsRays/kinetra/releases/tag/v0.8.0-preview.9) · [Все выпуски](https://github.com/roboticsRays/kinetra/releases)
+[Сайт Кинетры](https://kinetra3d.ru/) · [Что нового в 0.8.0-preview.10](https://github.com/roboticsRays/kinetra/releases/tag/v0.8.0-preview.10) · [Все выпуски](https://github.com/roboticsRays/kinetra/releases)
 
-## Скачать Кинетру 0.8.0-preview.9
+## Скачать Кинетру 0.8.0-preview.10
 
 | Система | Установщик | Контрольная сумма |
 | --- | --- | --- |
-| Windows x64 | [Скачать EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.9/Kinetra-Setup-0.8.0-preview.9-win64.exe) | [SHA-256 для EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.9/Kinetra-Setup-0.8.0-preview.9-win64.exe.sha256) |
-| РЕД ОС 7.3 «Муром» x86-64 | [Скачать RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.9/kinetra-0.8.0-0.preview.9.1.redos7_3.x86_64.rpm) | [SHA-256 для RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.9/kinetra-0.8.0-0.preview.9.1.redos7_3.x86_64.rpm.sha256) |
+| Windows x64 | [Скачать EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.10/Kinetra-Setup-0.8.0-preview.10-win64.exe) | [SHA-256 для EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.10/Kinetra-Setup-0.8.0-preview.10-win64.exe.sha256) |
+| РЕД ОС 7.3 «Муром» x86-64 | [Скачать RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.10/kinetra-0.8.0-0.preview.10.1.redos7_3.x86_64.rpm) | [SHA-256 для RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.10/kinetra-0.8.0-0.preview.10.1.redos7_3.x86_64.rpm.sha256) |
+| Arch Linux x86_64 | [Скачать пакет](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.10/kinetra-0.8.0preview10-1-x86_64.pkg.tar.zst) | [SHA-256 для pacman](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.10/kinetra-0.8.0preview10-1-x86_64.pkg.tar.zst.sha256) |
 
-Обе сборки предварительные, без цифровой подписи. Перед обновлением сохраните копии важных проектов.
+Сборки предварительные, без цифровой подписи. Перед обновлением сохраните копии важных проектов.
+
+Если у вас установлена предварительная версия для Windows или RPM preview.9 редакции 2, откройте **Справка → Проверить обновления → Скачать обновление**. Для более ранних RPM [обновите пакет через DNF](../docs/redos.md).
 
 ### Windows x64
 
@@ -34,12 +37,18 @@ kinetra
 
 Для графического интерфейса нужен сеанс X11 или Wayland. [Установка без сети, примеры и удаление](../docs/redos.md).
 
+### Arch Linux x86_64
+
+Сохраните пакет и его файл SHA-256 в одну папку. [Проверьте контрольную сумму и установите пакет через pacman](../docs/arch.md).
+
 ![Манипулятор в редакторе 3D-сборок](../output/Kinetra-desktop/00-3D-100.png)
 
 ## Что попробовать
 
 | Задача | Пример | Руководство |
 | --- | --- | --- |
+| Разместить электронику и запустить сервопривод | [Стенд ServoBench](../examples/ServoBench) | [Симуляция](../docs/robot-simulation.md) |
+| Изменить геометрию детали | [Фланец](../examples/flange.sldrcad) | [Построения](../docs/construction-3d.md) и [изменения в 3D](../docs/modify-3d.md) |
 | Преобразовать STL в твёрдое тело | [Г-образная деталь](../examples/step-stl-block.stl) | [Импорт STEP и STL](../docs/step-stl.md) |
 | Построить эскиз с размерами | [Эскиз фланца](../examples/flange-sketch.sldrcad) | [Редактор эскизов](../docs/sketcher-ui-r55.md) |
 | Проверить движение сборки | [Манипулятор](../examples/Манипулятор.sldrcad) | [Работа с проектами](../docs/project-workflow.md) |

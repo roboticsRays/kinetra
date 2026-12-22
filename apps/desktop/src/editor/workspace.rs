@@ -15,14 +15,16 @@ pub(super) enum WorkspaceMode {
     #[default]
     Model,
     Code,
+    Sim,
     Drawing,
 }
 use WorkspaceMode::*;
-pub(super) const MODES: [(WorkspaceMode, &str, &str); 5] = [
+pub(super) const MODES: [(WorkspaceMode, &str, &str); 6] = [
     (Home, "House", "Главное меню"),
     (Sketch, "PenTool", "Скетчер"),
     (Model, "Box", "3D-вид"),
     (Code, "CodeXml", "Программирование"),
+    (Sim, "Orbit", "Симуляция"),
     (Drawing, "DraftingCompass", "ЕСКД"),
 ];
 
@@ -357,6 +359,10 @@ impl Editor {
             self.shell.target = Some(mode);
             return;
         }
+        if self.mode() == Model { self.close_placement(); }
+        if self.mode() == Sim || mode == Sim {
+            self.code.simulation_transition(mode == Sim);
+        }
         self.legacy = false;
         self.cancel_model_tool();
         self.shell.mode = if mode == Sketch { Model } else { mode };
@@ -505,7 +511,7 @@ impl Editor {
                     if self.sk_ui.classic && mode == Model && !self.legacy && ui.button("Новая лента").clicked() {
                         self.sk_ui.classic = false;
                     }
-                    let cad = mode != Code && !self.legacy;
+                    let cad = !matches!(mode, Code | Sim) && !self.legacy;
                     if cad {
                         ui.menu_button("Файл", |ui| {
                             if mode == Sketch
@@ -667,6 +673,8 @@ impl Editor {
                         "Пластина"
                     } else if mode == Code {
                         "Arduino"
+                    } else if mode == Sim {
+                        "Симуляция"
                     } else {
                         stem(&self.path)
                     };
@@ -689,6 +697,8 @@ impl Editor {
                             "Пример"
                         } else if mode == Code {
                             if self.code.dirty(){"Есть изменения"}else{"Схема и скетч"}
+                        } else if mode == Sim {
+                            self.code.controller_title()
                         } else if self.draft.is_some() {
                             "Эскиз в работе"
                         } else if self.project.dirty {
@@ -718,7 +728,7 @@ impl Editor {
                             if small_icon(ui, "PanelLeft", "Файлы программы").clicked() {
                                 self.code.toggle_files()
                             }
-                        } else if !self.legacy {
+                        } else if !self.legacy && mode != Sim {
                             if small_icon(ui, "PanelRight", "Свойства").clicked() {
                                 self.shell.hide_right ^= true
                             }
@@ -817,8 +827,12 @@ impl Editor {
                         }
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if mode == Code {
-                            ui.label(format!("C++     •     UTF-8     •     {}", self.code.controller_title()));
+                        if matches!(mode, Code | Sim) {
+                            if ui.available_width() > 265. && mode == Code {
+                                ui.label(format!("C++     •     UTF-8     •     {}", self.code.controller_title()));
+                            } else if ui.available_width() > 132. {
+                                ui.label(self.code.controller_title());
+                            }
                             return;
                         }
                         ui.add_space(6.);
@@ -1513,7 +1527,7 @@ mod tests {
             assert_eq!(e.mode(), Model);
             let count = e.doc.parts.len();
             assert_eq!(count, 7);
-            for mode in [Model, Drawing, Code, Home, Sketch] {
+            for mode in [Model, Drawing, Code, Sim, Home, Sketch] {
                 e.navigate(mode);
                 render(&mut e);
                 assert_eq!(e.mode(), mode);

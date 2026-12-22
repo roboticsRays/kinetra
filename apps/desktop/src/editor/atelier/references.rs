@@ -229,7 +229,18 @@ pub(super) enum LinkAction {
 }
 impl Studio2 {
     pub(super) fn step_back(&mut self) {
-        self.reset_fields();
+        if self.xy.len() > 1 {
+            // Return to the earlier edge with its accepted dimensions intact.
+            let current = self.fields();
+            for (key, value) in roles(&self.tool).iter().zip(&mut self.dims) {
+                if current.contains(key) {
+                    value.clear();
+                }
+            }
+            self.entry = Default::default();
+        } else {
+            self.reset_fields();
+        }
         self.xy.pop();
         self.palette.refs.truncate(self.xy.len());
         self.z_values.truncate(self.xy.len());

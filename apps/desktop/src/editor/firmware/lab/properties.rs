@@ -69,7 +69,7 @@ pub(super) fn reading(kind: Component, value: Option<f64>) -> (String, &'static 
 }
 
 impl Lab {
-    fn adjust(&mut self, id: usize, value: u64, mv: Option<u32>, dragging: bool) {
+    pub(in crate::editor::firmware) fn adjust(&mut self, id: usize, value: u64, mv: Option<u32>, dragging: bool) {
         let part = &self.scene.parts[id - 1];
         let value = value.clamp(*part.value_range().start(), *part.value_range().end());
         if part.value == value && part.millivolts == mv {

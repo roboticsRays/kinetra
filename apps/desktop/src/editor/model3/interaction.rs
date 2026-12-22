@@ -4,6 +4,7 @@ use assembly::Pose;
 use extrusion::Frame;
 mod placement;
 mod reference;
+mod modify_tools;
 mod scene;
 use reference::Reference;
 mod transform;
@@ -20,6 +21,7 @@ fn uses_face(key: &str) -> bool {
 #[derive(Clone, Default, PartialEq)]
 struct Options {
     copy: bool,
+    divide: bool,
     extras: Vec<Operand>,
 }
 #[derive(Clone, PartialEq)]
@@ -41,6 +43,7 @@ pub(super) struct Live {
     need_face: bool,
     transform: transform::Transform,
     reference: Reference,
+    tools: modify_tools::Tools,
 
     bounds: Option<scene::SceneBounds>,
     cached: Option<Revision>,
@@ -112,6 +115,7 @@ impl Panel {
         if !edit {
             self.begin_reference(e);
         }
+        self.start_modify(e, edit);
         self.initial = (self.op.clone(), self.target);
     }
     fn hint(&self) -> Option<&'static str> {
@@ -119,6 +123,7 @@ impl Panel {
         if k == "press_pull" {
             return Some("Выберите грань, ребро или замкнутый контур эскиза");
         }
+        if let Some(hint)=self.modify_hint(){return Some(hint);}
         if let Some(hint) = self.reference_hint() {
             return Some(hint);
         }
@@ -236,12 +241,13 @@ impl Panel {
                     }
                 });
             } else if !self.live.need_body {
-                ui.small("Щёлкните грань другого тела или задайте секущую плоскость ниже.");
+                ui.small("Укажите грань, рабочую плоскость или перетащите стрелку сечения.");
             }
         }
         if !edit && self.key() == "move" {
             ui.checkbox(&mut self.live.options.copy, "Создать копию");
         }
+        self.modify_fields(ui,e);
         self.reference_fields(ui, e);
         self.transform_fields(ui, e);
         if self.key() == "loft" && self.op.sections.len() >= 2 {
@@ -292,6 +298,7 @@ impl Panel {
         }
         let dragging = self.is_dragging();
         if self.live.delay.defer(ctx, dragging) {
+            if self.live.tools.handle.dragging() && self.key() != "move" { return; }
             if placeable(self.key()) {
                 if self.live.trial.take().is_some() {
                     self.live.render = None;
@@ -349,6 +356,7 @@ impl Panel {
         if let Some(h) = self.hint() {
             return Err(h.into());
         }
+        if self.is_silhouette() && self.live.options.divide { self.split_solid()?; }
         if self.key() == "move"
             && self.live.options.copy
             && let Target::Append(i) = self.target

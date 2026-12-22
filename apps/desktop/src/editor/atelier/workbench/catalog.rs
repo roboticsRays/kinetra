@@ -6,6 +6,7 @@ pub(super) type Row = (&'static str, &'static str, &'static str);
 pub(super) const DESIGN: Row = ("$model", "Box", "Проектирование");
 pub(super) const DRAWING: Row = ("$drawing", "DraftingCompass", "Чертёж");
 pub(super) const PROGRAMMING: Row = ("$code", "CodeXml", "Программирование");
+pub(super) const SIMULATION: Row = ("$simulate", "Orbit", "Симуляция");
 pub(super) const NAMES: [&str; 8] = [
     "СОЗДАНИЕ",
     "ИЗМЕНЕНИЕ",
@@ -105,9 +106,6 @@ pub(super) fn rows(menu: &str) -> &'static [Row] {
             ("offset", "Offset", "Смещение"),
             SEP,
             ("trim", "Chop", "Обрезать"),
-            ("extend", "Extend", "Продлить"),
-            ("break", "Break", "Разорвать"),
-            ("scale", "Scale", "Масштабировать эскиз"),
             ("move", "Move", "Переместить / копировать"),
             SEP,
             ("$params", "FunctionSquare", "Изменить параметры"),
@@ -190,6 +188,7 @@ pub(super) fn rows(menu: &str) -> &'static [Row] {
         "projection" => &[
             ("@project", "Proj", "Проецировать"),
             ("@intersect", "Slice", "Пересечение"),
+            ("spun_profile", "Rotate3d", "Профиль вращения"),
             ("include_3d", "Box", "Включить 3D-геометрию"),
             ("project_to_surface", "Layers", "Проекция на поверхность"),
             ("intersection_curve", "Spline", "Линия пересечения"),
@@ -230,7 +229,7 @@ pub(super) fn rows(menu: &str) -> &'static [Row] {
             ("$left", "PanelLeft", "Дерево модели"),
             ("$right", "PanelRight", "Палитра эскиза"),
         ],
-        "workspace" => &[DESIGN, DRAWING, PROGRAMMING],
+        "workspace" => &[DESIGN, DRAWING, PROGRAMMING, SIMULATION],
         "file" => &[
             ("$save", "Save", "Сохранить черновик…    Ctrl+S"),
             ("$new", "FilePlus2", "Создать проект…"),
@@ -277,6 +276,10 @@ pub(super) fn rows(menu: &str) -> &'static [Row] {
 pub(super) fn shortcut(key: &str) -> &'static str {
     match key {
         "line" => "L",
+        "rectangle.two_point" => "R",
+        "circle.center" => "C",
+        "@project" => "P",
+        "fillet" => "F",
         "dimension" => "D",
         "offset" => "O",
         "trim" => "T",
@@ -302,7 +305,16 @@ pub(super) fn entries(menu: &str) -> Vec<Row> {
         }
     }
     if menu.ends_with('.') && let Some(methods) = sketch_icons::methods(menu) {
-        return methods.iter().map(|m| (m.id, "PenTool", m.label)).collect();
+        // The palette and saved toolbars use stable asset indices. Only reorder the menu.
+        let mut rows: Vec<Row> = methods.iter().map(|m| (m.id, "PenTool", m.label)).collect();
+        rows.sort_by_key(|r| match r.0 {
+            "rectangle.two_point" | "arc.three_point" | "polygon.circumscribed" => 0,
+            "rectangle.three_point" | "arc.center_point" | "polygon.inscribed" => 1,
+            "rectangle.center" => 2,
+            "slot.arc_center" => 4,
+            _ => 3,
+        });
+        return rows;
     }
     rows(menu).to_vec()
 }

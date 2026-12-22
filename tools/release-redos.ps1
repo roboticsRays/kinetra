@@ -1,5 +1,5 @@
 # PowerShell 7 x64. Start with the project's Windows toolchain from p0-setup.ps1.
-param([string]$Python = 'python')
+param([string]$Python = 'python', [ValidateSet('redos','arch')][string]$Distribution = 'redos')
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path $PSScriptRoot)
 try {
@@ -39,8 +39,8 @@ try {
     $env:AR_x86_64_unknown_linux_gnu = "$root/tmp/murom/ar.exe"
     $env:CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = $env:CC_x86_64_unknown_linux_gnu
     $env:CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS = "--remap-path-prefix=$root=/src/kinetra"
-    & $Python packaging/redos/build.py
-    if ($LASTEXITCODE) {throw 'RPM build failed'}
+    & $Python "packaging/$Distribution/build.py"
+    if ($LASTEXITCODE) {throw "Linux package build failed for $Distribution"}
 } finally {
     Pop-Location
 }

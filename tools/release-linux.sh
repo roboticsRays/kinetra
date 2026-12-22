@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Run with bash from an Ubuntu or RED OS checkout with Rust 1.95 and native build tools.
+# Run with bash from a Linux checkout with Rust 1.95 and native build tools.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if (( $# > 1 )) || [[ $# -eq 1 && $1 != --rpm ]]; then
-    echo "Usage: bash tools/release-linux.sh [--rpm]" >&2
+if (( $# > 1 )) || [[ $# -eq 1 && $1 != --rpm && $1 != --arch ]]; then
+    echo "Usage: bash tools/release-linux.sh [--rpm|--arch]" >&2
     exit 2
 fi
 archive=tmp/sc.tar.gz
@@ -17,6 +17,8 @@ if [[ ! -d tmp/sc/solidcore || ! -d tmp/sc/crates/engine ]]; then
 fi
 if [[ ${1:-} == --rpm ]]; then
     exec python3 packaging/redos/build.py
+elif [[ ${1:-} == --arch ]]; then
+    exec python3 packaging/arch/build.py
 fi
 manifest=crates/cad-solidcraft/Cargo.toml
 cargo test --locked --workspace
