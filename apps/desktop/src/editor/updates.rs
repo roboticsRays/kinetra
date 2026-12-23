@@ -1,4 +1,4 @@
-//! User-initiated updates. Only accept a matching installer from our release repository.
+//! User-initiated checks against the Kinetra mirror, with GitHub Releases as fallback.
 use eframe::egui;
 use semver::Version;
 use serde::Deserialize;
@@ -8,12 +8,21 @@ use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
 };
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+const SITE: &str = "https://kinetra3d.ru/";
+const SITE_FEED: &str = "https://kinetra3d.ru/updates.json";
 const FEED: &str = "https://api.github.com/repos/roboticsRays/kinetra/releases?per_page=30";
 const RELEASES: &str = "https://github.com/roboticsRays/kinetra/releases";
 const MIB: u64 = 1 << 20;
 type Outcome = Result<State, String>;
+
+#[derive(Deserialize)]
+struct SiteFeed {
+    schema: u32,
+    checked_at: u64,
+    release: Release,
+}
 
 #[derive(Deserialize)]
 struct Release {
@@ -36,6 +45,7 @@ struct Package {
     // Zero denotes the Windows installer. Linux package revisions start at one.
     revision: u32,
     url: String,
+    site_url: Option<String>,
     size: u64,
     sha256: String,
 }
@@ -117,6 +127,23 @@ fn revision_for(name: &str, version: &Version, installer: Installer) -> Option<u
     (revision > 0 && number == revision.to_string()).then_some(revision)
 }
 
+fn validate_asset<'a>(asset: &'a Asset, version: &Version) -> Result<&'a str, String> {
+    let url = format!("{RELEASES}/download/v{version}/{}", asset.name);
+    let digest = asset
+        .digest
+        .as_deref()
+        .and_then(|d| d.strip_prefix("sha256:"))
+        .unwrap_or("");
+    if asset.browser_download_url != url
+        || !(1..=1024 * MIB).contains(&asset.size)
+        || digest.len() != 64
+        || !digest.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err("Не удалось подтвердить адрес, размер или SHA-256 установщика.".into());
+    }
+    Ok(digest)
+}
+
 fn select(
     entries: Vec<Release>,
     current: &Version,
@@ -150,26 +177,15 @@ fn select(
     let Some((version, revision, asset)) = candidate else {
         return Ok(None);
     };
-    let url = format!("{RELEASES}/download/v{version}/{}", asset.name);
-    let digest = asset
-        .digest
-        .as_deref()
-        .and_then(|d| d.strip_prefix("sha256:"))
-        .unwrap_or("");
-    if asset.browser_download_url != url
-        || !(1..=1024 * MIB).contains(&asset.size)
-        || digest.len() != 64
-        || !digest.bytes().all(|b| b.is_ascii_hexdigit())
-    {
-        return Err("Не удалось подтвердить адрес, размер или SHA-256 установщика.".into());
-    }
+    let sha256 = validate_asset(&asset, &version)?.to_ascii_lowercase();
     Ok(Some(Package {
         version,
         installer,
         revision,
-        url,
+        url: asset.browser_download_url,
+        site_url: None,
         size: asset.size,
-        sha256: digest.to_ascii_lowercase(),
+        sha256,
     }))
 }
 
@@ -249,6 +265,7 @@ fn update_proxy() -> Result<Option<ureq::Proxy>, String> {
 }
 
 fn get(url: &str, seconds: u64) -> Result<ureq::Body, String> {
+    let site = url.starts_with(SITE);
     let tls = ureq::tls::TlsConfig::builder()
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
         .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
@@ -259,31 +276,146 @@ fn get(url: &str, seconds: u64) -> Result<ureq::Body, String> {
     let client: ureq::Agent = builder
         .tls_config(tls)
         .https_only(true)
-        .max_redirects(5)
+        .max_redirects(if site { 0 } else { 5 })
+        .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_global(Some(Duration::from_secs(seconds)))
         .user_agent(concat!("Kinetra/", env!("CARGO_PKG_VERSION")))
         .build()
         .into();
-    client
+    let source = if site { "kinetra3d.ru" } else { "GitHub" };
+    let response = client
         .get(url)
+        .header("Cache-Control", "no-cache")
         .call()
-        .map(|r| r.into_body())
-        .map_err(|e| match e {
-            ureq::Error::StatusCode(403 | 429) => {
-                "GitHub временно ограничил запросы. Повторите позже.".into()
-            }
-            _ => "Нет ответа от GitHub. Проверьте подключение и повторите попытку.".into(),
-        })
+        .map_err(|_| format!("Нет ответа от {source}. Проверьте подключение."))?;
+    let status = response.status().as_u16();
+    if status == 200 {
+        return Ok(response.into_body());
+    }
+    let header = |name| response.headers().get(name).and_then(|v| v.to_str().ok());
+    if !site
+        && (status == 429
+            || (status == 403
+                && (header("x-ratelimit-remaining") == Some("0")
+                    || header("retry-after").is_some())))
+    {
+        let delay = header("retry-after")
+            .and_then(|s| s.parse::<u64>().ok())
+            .or_else(|| {
+                header("x-ratelimit-reset")?
+                    .parse::<u64>()
+                    .ok()?
+                    .checked_sub(now_secs())
+            });
+        let hint = match delay {
+            Some(sec @ 1..=86400) => format!("Повторите через {} мин.", sec.div_ceil(60)),
+            _ => "Повторите позже.".to_owned(),
+        };
+        return Err(format!("GitHub ограничил запросы. {hint}"));
+    }
+    Err(format!("{source} вернул ошибку HTTP {status}."))
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+fn site_package(
+    data: &[u8],
+    current: &Version,
+    installed: (Installer, u32),
+    now: u64,
+) -> Result<Option<Package>, String> {
+    let feed: SiteFeed =
+        serde_json::from_slice(data).map_err(|_| "Неверный формат updates.json.")?;
+    if feed.schema != 1
+        || now.saturating_sub(feed.checked_at) > 86400
+        || feed.checked_at.saturating_sub(now) > 900
+    {
+        return Err("Данные сайта устарели или имеют неизвестный формат.".into());
+    }
+    let r = feed.release;
+    let v = r
+        .tag_name
+        .strip_prefix('v')
+        .and_then(|s| Version::parse(s).ok())
+        .ok_or("Неверная версия на сайте.")?;
+    if r.draft
+        || !v.build.is_empty()
+        || r.prerelease == v.pre.is_empty()
+        || r.assets.len() != 3
+        || (current.pre.is_empty() && r.prerelease)
+    {
+        return Err("На сайте нет полного выпуска для этого канала.".into());
+    }
+    // Only canonical names matching the tag may become paths on our HTTPS origin.
+    for kind in [Installer::Windows, Installer::RedOs, Installer::Arch] {
+        let asset = r
+            .assets
+            .iter()
+            .find(|a| revision_for(&a.name, &v, kind).is_some())
+            .ok_or("На сайте отсутствует пакет.")?;
+        validate_asset(asset, &v)?;
+    }
+    let mut selected = select(vec![r], current, installed)?;
+    if let Some(p) = &mut selected {
+        let name = p.url.rsplit('/').next().unwrap();
+        p.site_url = Some(format!("{SITE}{name}"));
+    }
+    Ok(selected)
+}
+
+fn read_feed(url: &str, seconds: u64, limit: u64) -> Result<Vec<u8>, String> {
+    let mut data = Vec::new();
+    get(url, seconds)?
+        .into_reader()
+        .take(limit + 1)
+        .read_to_end(&mut data)
+        .map_err(|_| "Не удалось загрузить список выпусков.")?;
+    if data.len() as u64 > limit {
+        return Err("Слишком большой список выпусков.".into());
+    }
+    Ok(data)
+}
+
+fn check_sources(
+    current: &Version,
+    installed: (Installer, u32),
+    now: u64,
+    fetch: impl Fn(&str, u64, u64) -> Result<Vec<u8>, String>,
+) -> Result<Option<Package>, String> {
+    let site = fetch(SITE_FEED, 12, 64 * 1024)
+        .and_then(|body| site_package(&body, current, installed, now));
+    match site {
+        Ok(result) => Ok(result),
+        Err(reason) => {
+            let github = fetch(FEED, 30, 4 * MIB)
+                .and_then(|body| {
+                    serde_json::from_slice(&body)
+                        .map_err(|_| "Не удалось прочитать список выпусков GitHub.".to_owned())
+                })
+                .and_then(|entries| select(entries, current, installed));
+            github.map_err(|error| format!("{reason} {error}"))
+        }
+    }
 }
 
 fn check_feed() -> Outcome {
-    let input = get(FEED, 30)?.into_reader().take(4 * MIB);
-    let releases =
-        serde_json::from_reader(input).map_err(|_| "Не удалось прочитать список выпусков.")?;
     let current = Version::parse(env!("CARGO_PKG_VERSION")).expect("Cargo version");
     let installed = Installer::current().ok_or("Недоступно для этой сборки.")?;
-    Ok(select(releases, &current, installed)?.map_or(State::Current, State::Available))
+    Ok(check_sources(&current, installed, now_secs(), read_feed)?
+        .map_or(State::Current, State::Available))
+}
+
+fn installer_body<T>(p: &Package, fetch: impl Fn(&str) -> Result<T, String>) -> Result<T, String> {
+    if let Some(url) = &p.site_url {
+        return fetch(url).or_else(|site| fetch(&p.url).map_err(|gh| format!("{site} {gh}")));
+    }
+    fetch(&p.url)
 }
 
 // Hash the bytes being written and reject both truncated and oversized responses.
@@ -324,7 +456,8 @@ fn download(p: Package, progress: Arc<AtomicU64>) -> Outcome {
         .suffix(p.installer.extension())
         .tempfile()
         .map_err(|_| "Не удалось создать временный файл.")?;
-    copy_verified(get(&p.url, 1800)?.into_reader(), &mut file, &p, &progress)?;
+    let body = installer_body(&p, |url| get(url, 1800))?;
+    copy_verified(body.into_reader(), &mut file, &p, &progress)?;
     file.as_file()
         .sync_all()
         .map_err(|_| "Не удалось записать установщик.")?;
@@ -420,7 +553,7 @@ impl Updates {
             && self.job.is_none()
             && !matches!(self.state, State::Ready(..) | State::Started)
         {
-            self.message = "Проверяем выпуски на GitHub…";
+            self.message = "Проверяем обновления…";
             self.job = Some(std::thread::spawn(check_feed));
         }
     }
@@ -472,6 +605,7 @@ impl Updates {
             }
             State::Failed(reason) => {
                 ui.colored_label(ui.visuals().error_fg_color, reason);
+                ui.hyperlink_to("Скачать вручную с kinetra3d.ru", SITE);
             }
             State::Started => {
                 if cfg!(windows) {
@@ -542,6 +676,138 @@ impl Updates {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn mirror_feed() -> serde_json::Value {
+        let v = "0.8.0-preview.11";
+        let names = [
+            "Kinetra-Setup-0.8.0-preview.11-win64.exe",
+            "kinetra-0.8.0-0.preview.11.3.redos7_3.x86_64.rpm",
+            "kinetra-0.8.0preview11-4-x86_64.pkg.tar.zst",
+        ];
+        let assets: Vec<_> = names
+            .into_iter()
+            .map(|name| {
+                serde_json::json!({
+                    "name": name, "size": 3,
+                    "browser_download_url": format!("{RELEASES}/download/v{v}/{name}"),
+                    "digest": format!("sha256:{:x}", Sha256::digest(b"abc"))
+                })
+            })
+            .collect();
+        serde_json::json!({"schema": 1, "checked_at": 100000,
+            "release": {"tag_name":format!("v{v}"), "draft":false, "prerelease":true, "assets":assets}
+        })
+    }
+
+    #[test]
+    fn site_only_on_healthy_feed_including_current_install() {
+        let current = Version::parse("0.8.0-preview.9").unwrap();
+        for (kind, revision) in [
+            (Installer::Windows, 0),
+            (Installer::Arch, 4),
+            (Installer::RedOs, 3),
+        ] {
+            let fetch = |url: &str, _, _| {
+                assert_eq!(url, SITE_FEED);
+                Ok(mirror_feed().to_string().into_bytes())
+            };
+            let p = check_sources(&current, (kind, 0), 100100, fetch)
+                .unwrap()
+                .unwrap();
+            assert_eq!(p.revision, revision);
+            let name = p.url.rsplit('/').next().unwrap();
+            assert_eq!(p.site_url, Some(format!("{SITE}{name}")));
+            assert!(
+                check_sources(&p.version, (kind, revision), 100100, fetch)
+                    .unwrap()
+                    .is_none()
+            );
+            if revision != 0 {
+                assert!(
+                    check_sources(&p.version, (kind, revision - 1), 100100, fetch)
+                        .unwrap()
+                        .is_some()
+                );
+            }
+            installer_body(&p, |url| {
+                assert_eq!(url, format!("{SITE}{name}"));
+                Ok(())
+            })
+            .unwrap();
+            let backup = installer_body(&p, |url| {
+                if url.starts_with(SITE) {
+                    Err("offline".to_owned())
+                } else {
+                    Ok(url.to_string())
+                }
+            })
+            .unwrap();
+            assert_eq!(backup, p.url);
+        }
+    }
+
+    #[test]
+    fn bad_or_stale_feed_uses_verified_github_release() {
+        let current = Version::parse("0.8.0-preview.9").unwrap();
+        let fallback = |data: Result<Vec<u8>, String>| {
+            let github = serde_json::json!([mirror_feed()["release"]])
+                .to_string()
+                .into_bytes();
+            let p = check_sources(
+                &current,
+                (Installer::Windows, 0),
+                100100,
+                |url, _, _| match url {
+                    SITE_FEED => data.clone(),
+                    FEED => Ok(github.clone()),
+                    _ => panic!("unexpected URL {url}"),
+                },
+            )
+            .unwrap()
+            .unwrap();
+            assert!(p.site_url.is_none());
+            assert!(p.url.starts_with(RELEASES));
+        };
+        fallback(Err("offline".into()));
+        fallback(Ok(b"<html>".to_vec()));
+        for (pointer, value) in [
+            ("/schema", serde_json::json!(2)),
+            ("/checked_at", serde_json::json!(1)),
+            ("/checked_at", serde_json::json!(200000)),
+            ("/release/draft", serde_json::json!(true)),
+            ("/release/assets/0/name", serde_json::json!("../setup.exe")),
+            (
+                "/release/assets/0/browser_download_url",
+                serde_json::json!("https://example.org/x"),
+            ),
+            ("/release/assets/0/size", serde_json::json!(0)),
+            ("/release/assets/1/digest", serde_json::json!("sha256:bad")),
+            ("/release/assets/2", serde_json::Value::Null),
+        ] {
+            let mut data = mirror_feed();
+            *data.pointer_mut(pointer).unwrap() = value;
+            fallback(Ok(data.to_string().into_bytes()));
+        }
+        let reason = check_sources(&current, (Installer::Windows, 0), 100100, |url, _, _| {
+            Err(url.into())
+        })
+        .unwrap_err();
+        assert!(reason.contains(SITE_FEED) && reason.contains(FEED));
+    }
+
+    #[test]
+    #[ignore = "online: read the actual public site manifest, without downloading or installing"]
+    fn public_site_feed() {
+        let body = read_feed(SITE_FEED, 12, 64 * 1024).unwrap();
+        let current = Version::parse("0.8.0-preview.9").unwrap();
+        for installer in [Installer::Windows, Installer::RedOs, Installer::Arch] {
+            let p = site_package(&body, &current, (installer, 1), now_secs())
+                .unwrap()
+                .unwrap();
+            assert!(p.site_url.as_deref().unwrap().starts_with(SITE));
+            println!("{} {} {}", p.version, p.installer.label(), p.size);
+        }
+    }
+
     fn select(entries: Vec<Release>, current: &Version) -> Result<Option<Package>, String> {
         super::select(entries, current, (Installer::Windows, 0))
     }

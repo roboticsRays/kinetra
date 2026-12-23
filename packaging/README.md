@@ -20,12 +20,12 @@ bash tools/release-linux.sh --arch
 pwsh -File ./tools/release-redos.ps1 -Distribution arch
 ```
 
-Пакет `kinetra-0.8.0preview11-1-x86_64.pkg.tar.zst` и файл `.sha256` появятся
+Пакет `kinetra-0.8.0preview12-1-x86_64.pkg.tar.zst` и файл `.sha256` появятся
 в `output/`. Для повторного выпуска одной версии увеличьте `PKGREL` в
 `packaging/arch/build.py`. При переходе на новую версию начните с 1.
 Сборка передаёт редакцию приложению через `KINETRA_ARCH_PKGREL`.
 Для обновления из интерфейса приложите пакет и SHA-256 к релизу GitHub
-с тегом вида `v0.8.0-preview.11`. При выборе пакета Кинетра проверяет
+с тегом вида `v0.8.0-preview.12`. При выборе пакета Кинетра проверяет
 его имя, адрес и поле `digest` в ответе GitHub.
 
 После установки запустите `bash tools/verify-arch.sh` от обычного пользователя.
@@ -64,8 +64,8 @@ bash tools/release-linux.sh --rpm
 Оба сценария используют тот же снимок SolidCraft, что и сборка Linux в tar.gz.
 При первой сборке нужен доступ к исходникам зависимостей. При заполненном
 кеше Cargo и подготовленном `tmp/sc` можно задать `CARGO_NET_OFFLINE=true`.
-Версия берётся из Cargo. Например, `0.8.0-preview.11` соответствует версии RPM
-`0.8.0` с выпуском `0.preview.11.1.redos7_3` для первой редакции RPM.
+Версия берётся из Cargo. Например, `0.8.0-preview.12` соответствует версии RPM
+`0.8.0` с выпуском `0.preview.12.1.redos7_3` для первой редакции RPM.
 Пакет и SHA-256 сохраняются в `output/`.
 
 Номер редакции задаётся в `packaging/redos/build.py` константой `RPM_REVISION`.

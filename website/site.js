@@ -36,22 +36,22 @@ const features = {
   model: {
     text: document.querySelector('#feature-text').textContent,
     alt: document.querySelector('#shot').alt,
-    file: '3D.cmd'
+    file: 'Манипулятор'
   },
   sketch: {
     text: 'Постройте контур из дуг и отрезков. Задайте размеры и связи, чтобы при изменении радиуса отверстия оставались на общей оси.',
     alt: 'Эскиз с двумя монтажными отверстиями, осями и размерными линиями',
-    file: 'Sketch.cmd'
+    file: 'Эскиз фланца'
   },
   drawing: {
     text: 'Разместите на листе три связанных вида, добавьте размеры и заполните основную надпись. Экспортируйте чертёж в PDF или SVG.',
     alt: 'Лист А3 с тремя видами детали и параметрами оформления по ЕСКД',
-    file: 'ESKD.cmd'
+    file: 'Фланец'
   },
   arduino: {
     text: 'Подключите сервопривод SG90 к Arduino Nano. В примере «SG90 через Serial» отправьте угол через монитор порта и проследите за поворотом рычага.',
     alt: 'Симулятор Arduino Nano с подключённым сервоприводом SG90',
-    file: 'Uno.cmd'
+    file: 'SG90 через Serial'
   }
 };
 const tabs = Array.from(document.querySelectorAll('[role=tab]'));

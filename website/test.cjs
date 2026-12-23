@@ -6,10 +6,11 @@ const http = require('node:http');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
-const root = path.join(__dirname, '../output/Kinetra-site');
-const preview = path.join(__dirname, '../tmp/website-review');
+const version = fs.readFileSync(path.join(__dirname, '../apps/desktop/Cargo.toml'), 'utf8').match(/^version\s*=\s*"([^"]+)"/m)[1];
+const root = path.join(__dirname, '../output/Kinetra-site-' + version);
+const preview = path.join(__dirname, '../tmp/website-review-' + version);
 fs.mkdirSync(preview, {recursive:true});
-const types = {'.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.zip':'application/zip','.pdf':'application/pdf'};
+const types = {'.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.txt':'text/plain; charset=utf-8','.pdf':'application/pdf'};
 const server = http.createServer((req,res)=>{
   const name = req.url === '/cad/' ? 'index.html' : req.url.slice(5);
   if (!req.url.startsWith('/cad/') || !fs.readdirSync(root).includes(name)) {
@@ -42,10 +43,12 @@ async function run(){
     await shot('joined');
     await page.getByText('Разнесённый',{exact:true}).click();
     await page.goto(base);
-    for(const width of [320,360,375,390,425,600,760,768,820,960,1024,1180,1366,1920]){
+    for(const width of [320,360,375,390,425,600,760,761,768,820,940,960,1024,1050,1051,1151,1180,1201,1366,1401,1440,1920]){
       await page.setViewportSize({width,height:width<600?850:900});
-      const wide=await page.evaluate(()=>Array.from(document.querySelectorAll('body,header,section,.actions,.meta,.header-inner,.download-row,.tabs,.viewer figcaption')).filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>[el.className,el.scrollWidth,el.clientWidth]));
+      const wide=await page.evaluate(()=>Array.from(document.querySelectorAll('body,header,section,.actions,.meta,.header-inner,.download-row,.tabs,.viewer figcaption,.quick-list,.quick,.distros,.distro,.command,.command code,.distro .btn')).filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>[el.className,el.scrollWidth,el.clientWidth]));
       assert.deepEqual(wide,[],'Horizontal overflow at '+width+' '+JSON.stringify(wide));
+      const heights=await page.locator('.quick').evaluateAll(nodes=>nodes.map(el=>el.offsetHeight));
+      assert.equal(new Set(heights).size,1,'Uneven download buttons at '+width);
       const titleLines = await page.locator('h1').evaluate(el=>Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)));
       assert.equal(titleLines,2,'Unexpected heading wrap at '+width);
       if([320,390,768,1024,1366].includes(width))await shot('width-'+width);
@@ -70,22 +73,55 @@ async function run(){
       }
       await page.locator('#arduino').press('ArrowRight');
       assert.equal(await page.locator('[aria-selected=true]').getAttribute('id'),'model');
-      await page.locator('summary').click();
+      await page.locator('.quick-list a[href="#arch"]').click();
+      assert.equal(new URL(page.url()).hash, '#arch');
+      await page.locator('#arch details').first().locator('summary').click();
+      await page.locator('#arch details').first().locator('summary').click();
+      await page.locator('#start').scrollIntoViewIfNeeded();
+      await page.locator('#start').screenshot({path:path.join(preview,'install-'+width+'.png')});
+      await page.goto(base);
     }
     const links=await page.locator('a').evaluateAll(nodes=>[...new Set(nodes.map(n=>n.getAttribute('href')))]);
     for(const link of links){
       if(link.startsWith('#'))assert.equal(await page.locator(link).count(),1,link);
+      else if(link.startsWith('https://'))assert.ok(link.startsWith('https://github.com/roboticsRays/kinetra'));
       else assert.ok(fs.statSync(path.join(root,link)).size>0);
     }
-    const [sha,file]=fs.readFileSync(path.join(root,'SHA256SUMS.txt'),'utf8').trim().split('  ');
-    const [download]=await Promise.all([page.waitForEvent('download'),page.locator('header a[download]').click()]);
-    assert.equal(download.suggestedFilename(),file);
-    const hash=crypto.createHash('sha256');
-    for await(const buf of await download.createReadStream())hash.update(buf);
-    assert.equal(hash.digest('hex'),sha);
-    await download.delete();
-    assert.deepEqual(errors.filter(x=>!String(x).endsWith('.zip')),[]);
-    console.log("Passed file, HTTP, layout, controls, links and download checks",sha);
+    assert.equal(await page.locator('.release span').innerText(),version);
+    assert.equal(await page.locator('.distro').count(),3);
+    const lines=fs.readFileSync(path.join(root,'SHA256SUMS.txt'),'utf8').trim().split(/\r?\n/);
+    assert.equal(lines.length,3);
+    const downloads=new Set();
+    for(const [i,id] of ['win64','redos','arch'].entries()){
+      const [sha,file]=lines[i].split('  ');
+      assert.match(sha,/^[a-f0-9]{64}$/);
+      const section=page.locator('#'+id);
+      assert.equal(await section.locator('.btn').getAttribute('href'),file);
+      assert.equal(await page.locator('.quick.'+id).getAttribute('href'),file);
+      assert.equal(await section.locator('.hash').textContent(),sha);
+      assert.equal(fs.readFileSync(path.join(root,file+'.sha256'),'ascii').trim(),lines[i]);
+      assert.equal(await section.locator('a[href$=".sha256"]').first().getAttribute('href'),file+'.sha256');
+      const commands=await section.locator('ol .command code').allTextContents();
+      if(id==='win64'){
+        assert.deepEqual(commands,['Get-FileHash .\\'+file]);
+      }else{
+        assert.deepEqual(commands,['sha256sum -c '+file+'.sha256',
+          (id==='arch'?'sudo pacman -U ./':'sudo dnf install ./')+file,'kinetra']);
+      }
+      const [download]=await Promise.all([page.waitForEvent('download'),page.locator('.quick.'+id).click()]);
+      assert.equal(download.suggestedFilename(),file);
+      const hash=crypto.createHash('sha256');
+      for await(const buf of await download.createReadStream())hash.update(buf);
+      assert.equal(hash.digest('hex'),sha);
+      downloads.add(base+file);
+      await download.delete();
+    }
+    await page.evaluate(()=>{window.copied=[];Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window.copied.push(text)}})});
+    const commands=await page.locator('#arch ol .command code').allTextContents();
+    for (const button of await page.locator('#arch ol .command button').all())await button.click();
+    assert.deepEqual(await page.evaluate(()=>window.copied),commands);
+    assert.deepEqual(errors.filter(x=>!downloads.has(x)),[]);
+    console.log("Passed local HTTP, responsive layout, controls, copy, links and three verified downloads",version);
   } finally {await browser.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());

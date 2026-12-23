@@ -4,14 +4,96 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f6f9fd">
-  <meta name="description" content="Кинетра для Windows x64. Параметрические эскизы, 3D-сборки, чертежи по ЕСКД и симуляция Arduino. Скачайте предварительную версию и попробуйте готовые проекты.">
+  <meta name="description" content="Кинетра для Windows x64, РЕД ОС 7.3 «Муром» и Arch Linux x86-64. Параметрические эскизы, 3D-сборки, чертежи по ЕСКД и симуляция Arduino. Скачайте предварительную версию и попробуйте готовые проекты.">
   <title>Кинетра — 3D-моделирование, чертежи и Arduino</title>
-  <link rel="icon" href="../assets/ui/kinetra-icon.png" type="image/png">
+  <link rel="icon" href="kinetra-icon.png" type="image/png">
   <link rel="stylesheet" href="style.css">
   <script defer src="site.js"></script>
+<style>
+.repo-link,.how,.release-notes a,.distro h3{display:inline-flex;align-items:center;gap:6px}
+.repo-link svg,.how svg,.release-notes svg{max-width:15px;max-height:15px}
+.quick-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;margin:32px 12px 0 0;max-width:570px}
+.quick-list>div{text-align:center}
+.quick{display:flex;align-items:center;gap:7px;padding:14px 10px;font-size:16px;font-weight:650;line-height:1.35;text-align:left;background:white;color:#0a52ce;border-radius:12px;border:1px solid #accbff;box-shadow:0 4px 12px #0045ba0a}
+.quick span{white-space:nowrap}
+.quick small{display:block;font:normal 13px/1.35 "Segoe UI",Arial,sans-serif;margin-top:3px;color:#4b658d;white-space:nowrap}
+.quick svg:last-child{margin-left:auto;max-width:16px}
+.quick:hover{border-color:var(--blue);background:#eff6ff}
+.quick.win64{background:var(--blue);color:white;border-color:var(--blue)}
+.quick.win64 small{color:#e5efff}
+.quick.win64:hover{background:#004dd1}
+.how{color:var(--copy);padding-block:11px;font-size:14px;font-weight:550}
+.how:hover{color:var(--blue)}.how svg{transform:rotate(90deg)}
+.distros{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:34px;align-items:start}
+.distro{border:1px solid var(--line);border-radius:16px;padding:clamp(20px,1.9vw,28px);background:linear-gradient(#f4f8ff,#fff 185px);scroll-margin-top:10px;min-width:0}
+.distro:target{border-color:#76aaff;box-shadow:0 0 0 3px #e6f0ff}
+.distro h3{display:flex;gap:12px;font-size:clamp(20px,1.75vw,25px);letter-spacing:-.03em}
+.distro h3 svg{color:var(--blue);min-width:23px;min-height:23px}
+.distro .btn{width:fit-content;margin-top:18px;min-height:46px}
+.distro a:not(.btn),.release-notes a{color:#0757cc;font-weight:550;text-underline-offset:3px}
+.distro a:not(.btn):hover,.release-notes a:hover{text-decoration:underline}
+.distro ol{display:block;margin:26px 0 0;counter-reset:step}
+.distro li{position:relative;padding:19px 0 21px 30px;min-width:0}
+.distro li:before{position:absolute;left:0;top:21px;font-size:15px}
+.distro li strong{font-size:17px;font-weight:650}
+.distro p{font-size:15px;line-height:1.55;margin-top:7px}
+.distro details{border-top:1px solid var(--line);padding-top:15px;margin-top:0}
+.distro details+details{margin-top:15px}
+.distro .hash{max-width:100%;font-size:13px;overflow-wrap:anywhere;user-select:all}
+.command{display:flex;align-items:center;gap:6px;background:#10203c;color:white;border-radius:8px;margin-top:12px;padding:9px 10px 9px 13px}
+.command code{font-size:13px;min-width:0;padding:0;color:white;background:none;user-select:all;overflow-wrap:anywhere}
+.command button{margin-left:auto;display:grid;place-items:center;min-width:32px;min-height:32px;border-radius:5px;color:#c3dafa}
+.command button:hover{background:#304768;color:white}.command button svg{max-width:17px}
+.release-notes{display:flex;align-items:baseline;gap:14px 28px;flex-wrap:wrap;font-size:14px;margin-top:22px}
+.release-notes p{font-size:14px;margin:0 auto 0 0}
+@media(min-width:761px) and (max-width:980px){.header-inner{gap:12px}nav{gap:14px;margin-right:0;font-size:14px}.repo-link svg{display:none}.header-inner .brand img{width:132px}.header-inner .btn.small{padding-inline:13px}}
+@media(min-width:1051px) and (max-width:1400px){
+  .quick{padding:13px 10px;gap:8px;justify-content:center}
+  .quick svg:last-child{display:none}
+  .quick small{font-size:12px}
+}
+@media(min-width:1051px) and (max-width:1200px){
+  .quick{font-size:15px;gap:6px;padding-inline:5px}
+  .quick-list{gap:8px}
+  .distro h3{gap:8px}
+  .distro .btn.small{padding-inline:12px}
+  .distro .command{margin-left:-30px}
+  .distro details .command{margin-left:0}
+}
+@media(max-width:1050px){
+  .distros{grid-template-columns:minmax(0,1fr);margin-top:24px;gap:20px}
+  .distro h3{font-size:23px}
+  .distro{padding:22px}
+  .quick-list{grid-template-columns:minmax(0,1fr);gap:10px;margin:24px 0 0;max-width:440px}
+  .quick-list>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px}
+  .quick{padding:10px 14px;gap:11px}
+  .how{font-size:13px}
+}
+@media(min-width:761px) and (max-width:1050px){
+  .quick-list{margin-right:10px}
+  .distro ol{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
+  .distro .command{margin-left:-30px}
+  .distro details .command{margin-left:0}
+}
+@media(max-width:380px){
+  .quick-list>div{gap:9px}
+  .quick{font-size:15px;padding-inline:10px;gap:7px}
+  .quick svg:last-child{display:none}
+  .quick small{font-size:12px}
+  .how{font-size:12px;gap:2px}
+  .distro h3{font-size:20px;gap:7px}
+  .distro{padding:17px}
+  .distro li{padding-left:26px}
+  .command{margin-left:-26px}
+  .distro details .command{margin-left:0}
+  .distro .btn.small{width:100%;padding-inline:6px}
+}
+</style>
 </head>
 <body id="top">
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="arch-os" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M12 1C10.8 4 9.7 6.4 8.5 8.6c.8.9 1.8 1.6 3.2 2.4-1.6-.4-2.8-1-3.7-1.6L1.3 22.8c2.6-1.5 5.2-2.5 7.9-3.1-.6-2.9.9-5.7 2.8-5.7s3.4 2.8 2.8 5.7c2.7.6 5.3 1.6 7.9 3.1l-2.8-5.4c-1.1-.8-2.4-1.7-3.8-2.2l3 1C16.2 10.8 13.9 6.4 12 1Z"/></symbol>
+    <symbol id="console-os" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/></symbol>
     <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
     <symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
     <symbol id="right" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
@@ -23,13 +105,14 @@
   <a class="skip" href="#main">К содержанию</a>
   <header>
     <div class="wrap header-inner">
-      <a class="brand" href="#top"><img src="../assets/ui/kinetra-logo.png" width="164" height="34" alt="Кинетра"></a>
+      <a class="brand" href="#top"><img src="kinetra-logo.png" width="164" height="34" alt="Кинетра"></a>
       <nav id="navigation" aria-label="Основное меню">
         <a href="#features">Возможности</a>
         <a href="#example">Пример проекта</a>
-        <a href="#start">Первый запуск</a>
+        <a href="#start">Установка</a>
+        <a class="repo-link" href="https://github.com/roboticsRays/kinetra" target="_blank" rel="noopener noreferrer">GitHub <svg aria-hidden="true"><use href="#external"/></svg></a>
       </nav>
-      <a class="btn small" href="{{archive}}" download><svg aria-hidden="true"><use href="#download"/></svg>Скачать</a>
+      <a class="btn small" href="#start"><svg aria-hidden="true"><use href="#download"/></svg>Скачать</a>
       <button class="menu" type="button" aria-controls="navigation" aria-expanded="false" aria-label="Меню">
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
       </button>
@@ -42,11 +125,20 @@
           <div class="release"><i></i>Кинетра <span>{{version}}</span></div>
           <h1 id="headline">От эскиза<br>до механизма<span>.</span></h1>
           <p>Создавайте 3D-модели, проверяйте движение сборок и&nbsp;оформляйте чертежи по&nbsp;ЕСКД. Собирайте схемы и&nbsp;запускайте код в&nbsp;симуляторе Arduino.</p>
-          <div class="actions">
-            <a class="btn" href="{{archive}}" download><svg aria-hidden="true"><use href="#windows"/></svg>Скачать для Windows</a>
-            <a class="link" href="#features">Обзор <svg aria-hidden="true" class="down"><use href="#right"/></svg></a>
+          <div class="quick-list">
+            <div>
+              <a class="quick win64" href="{{win_file}}" download aria-label="Скачать для Windows x64, EXE, {{win_size}} МБ"><svg aria-hidden="true"><use href="#windows"/></svg><span>Windows x64<small>EXE · {{win_size}} МБ</small></span><svg aria-hidden="true"><use href="#download"/></svg></a>
+              <a class="how" href="#win64" aria-label="Как установить на Windows x64">Как установить <svg aria-hidden="true"><use href="#right"/></svg></a>
+            </div>
+            <div>
+              <a class="quick redos" href="{{rpm_file}}" download aria-label="Скачать для РЕД ОС 7.3, RPM, {{rpm_size}} МБ"><svg aria-hidden="true"><use href="#console-os"/></svg><span>РЕД ОС 7.3<small>RPM · {{rpm_size}} МБ</small></span><svg aria-hidden="true"><use href="#download"/></svg></a>
+              <a class="how" href="#redos" aria-label="Как установить на РЕД ОС 7.3">Как установить <svg aria-hidden="true"><use href="#right"/></svg></a>
+            </div>
+            <div>
+              <a class="quick arch" href="{{arch_file}}" download aria-label="Скачать для Arch Linux, ZST, {{arch_size}} МБ"><svg aria-hidden="true"><use href="#arch-os"/></svg><span>Arch Linux<small>ZST · {{arch_size}} МБ</small></span><svg aria-hidden="true"><use href="#download"/></svg></a>
+              <a class="how" href="#arch" aria-label="Как установить на Arch Linux">Как установить <svg aria-hidden="true"><use href="#right"/></svg></a>
+            </div>
           </div>
-          <div class="meta">Windows x64 <b>·</b> ZIP, {{size}} МБ <b>·</b> Без установки</div>
         </div>
         <figure class="viewer">
           <svg class="assembly" viewBox="0 0 620 496" role="img" aria-labelledby="part-title part-info">
@@ -107,7 +199,7 @@
       <div id="showcase" role="tabpanel" aria-labelledby="model" tabindex="0">
         <div class="description" aria-live="polite">
           <p id="feature-text">Задайте оси вращения и пределы хода. Проверьте, как звенья манипулятора движутся относительно друг друга.</p>
-          <span id="feature-file">В архиве <code>3D.cmd</code></span>
+          <span id="feature-file">Пример <code>Манипулятор</code></span>
         </div>
         <button type="button" class="screen" aria-label="Увеличить снимок интерфейса">
           <img id="shot" width="1800" height="1080" src="model.png" alt="Манипулятор и дерево компонентов в 3D-виде «Кинетры»">
@@ -132,28 +224,96 @@
       </div>
     </section>
     <section id="start" class="wrap start" aria-labelledby="start-title">
-      <h2 id="start-title">Первый запуск</h2>
-      <ol>
-        <li><h3>Распакуйте архив</h3><p>Скачайте ZIP для Windows x64 и&nbsp;извлеките всё содержимое в&nbsp;отдельную папку.</p></li>
-        <li><h3>Запустите «Кинетру»</h3><p>Откройте <code>Kinetra.exe</code> из&nbsp;распакованной папки. Установка не&nbsp;требуется.</p></li>
-        <li><h3>Попробуйте пример</h3><p>Нажмите «Открыть» и выберите <code>flange.sldrcad</code>. Для работы с&nbsp;чертежом запустите <code>ESKD.cmd</code>.</p></li>
-      </ol>
-      <div class="download-row">
-        <div><h3>Кинетра <span>{{version}}</span></h3><p>Предварительная версия на Rust. Сохраняйте копии важных проектов.</p></div>
-        <a class="btn" href="{{archive}}" download><svg aria-hidden="true"><use href="#download"/></svg>Скачать ZIP · {{size}} МБ</a>
+      <h2 id="start-title">Установка и запуск</h2>
+      <div class="distros">
+        <article class="distro" id="win64">
+          <h3><svg aria-hidden="true"><use href="#windows"/></svg>Windows x64</h3>
+          <a class="btn small" href="{{win_file}}" download><svg aria-hidden="true"><use href="#download"/></svg>Скачать EXE · {{win_size}} МБ</a>
+          <ol>
+            <li><strong>Проверьте установщик</strong><p>Скачайте EXE и откройте PowerShell в папке загрузки. Сравните результат команды с суммой SHA-256 ниже.</p>
+              <div class="command"><code>Get-FileHash .\{{win_file}}</code></div>
+            </li>
+            <li><strong>Установите «Кинетру»</strong><p>Сохраните проекты и закройте программу. Запустите EXE и выберите папку установки. При обновлении укажите прежнюю папку.</p></li>
+            <li><strong>Откройте пример</strong><p>Запустите «Кинетру» через меню «Пуск». <a href="flange.sldrcad" download>Скачайте модель фланца</a> и выберите её в меню «Открыть».</p></li>
+          </ol>
+          <details><summary>Контрольная сумма SHA-256</summary>
+            <code class="hash">{{win_sha256}}</code>
+            <a href="{{win_file}}.sha256" download>Скачать файл .sha256</a>
+          </details>
+          <details><summary>Как обновить Кинетру</summary>
+            <p>Откройте «Справка → Проверить обновления» и нажмите «Скачать обновление». Сохраните проекты, нажмите «Запустить установщик» и закройте программу. Укажите прежнюю папку установки.</p>
+          </details>
+        </article>
+        <article class="distro" id="redos">
+          <h3><svg aria-hidden="true"><use href="#console-os"/></svg>РЕД ОС 7.3 «Муром»</h3>
+          <a class="btn small" href="{{rpm_file}}" download><svg aria-hidden="true"><use href="#download"/></svg>Скачать RPM · {{rpm_size}} МБ</a>
+          <ol>
+            <li><strong>Проверьте пакет x86-64</strong><p>Сохраните RPM и <a href="{{rpm_file}}.sha256" download>файл .sha256</a> в одну папку. Откройте в ней терминал и проверьте контрольную сумму.</p>
+              <div class="command"><code>sha256sum -c {{rpm_file}}.sha256</code></div>
+            </li>
+            <li><strong>Установите через DNF</strong><p>Если сумма совпала, выполните команду и подтвердите установку зависимостей.</p>
+              <div class="command"><code>sudo dnf install ./{{rpm_file}}</code></div>
+            </li>
+            <li><strong>Запустите «Кинетру»</strong><p>В сеансе X11 или Wayland откройте программу из меню приложений или выполните команду без sudo.</p>
+              <div class="command"><code>kinetra</code></div>
+            </li>
+          </ol>
+          <details><summary>Контрольная сумма SHA-256</summary>
+            <code class="hash">{{rpm_sha256}}</code>
+            <a href="{{rpm_file}}.sha256" download>Скачать файл .sha256</a>
+          </details>
+          <details><summary>Как обновить Кинетру</summary>
+            <p>Начиная с preview.9 редакции 2 откройте «Справка → Проверить обновления». Для ручного обновления проверьте RPM, сохраните проекты и закройте программу. Затем выполните команду.</p>
+            <div class="command"><code>sudo dnf upgrade ./{{rpm_file}}</code></div>
+          </details>
+          <details><summary>Установка без сети и примеры</summary>
+            <p>Заранее установите зависимости из репозитория РЕД ОС 7.3. После проверки RPM выполните в той же папке команду.</p>
+            <div class="command"><code>sudo dnf --disablerepo='*' install ./{{rpm_file}}</code></div>
+            <p>Скопируйте нужный проект из <code>/usr/share/kinetra/examples</code> в домашнюю папку. Версию можно проверить командой <code>kinetra --version</code>.</p>
+          </details>
+        </article>
+        <article class="distro" id="arch">
+          <h3><svg aria-hidden="true"><use href="#arch-os"/></svg>Arch Linux</h3>
+          <a class="btn small" href="{{arch_file}}" download><svg aria-hidden="true"><use href="#download"/></svg>Скачать ZST · {{arch_size}} МБ</a>
+          <ol>
+            <li><strong>Проверьте пакет x86_64</strong><p>Сохраните <code>.pkg.tar.zst</code> и <a href="{{arch_file}}.sha256" download>файл .sha256</a> в одну папку. Откройте в ней терминал и проверьте сумму.</p>
+              <div class="command"><code>sha256sum -c {{arch_file}}.sha256</code></div>
+            </li>
+            <li><strong>Установите через pacman</strong><p>Если сумма совпала, установите пакет без распаковки. Для загрузки зависимостей нужен интернет.</p>
+              <div class="command"><code>sudo pacman -U ./{{arch_file}}</code></div>
+            </li>
+            <li><strong>Запустите «Кинетру»</strong><p>В сеансе X11 или Wayland откройте программу из меню приложений или выполните команду без sudo.</p>
+              <div class="command"><code>kinetra</code></div>
+            </li>
+          </ol>
+          <details><summary>Контрольная сумма SHA-256</summary>
+            <code class="hash">{{arch_sha256}}</code>
+            <a href="{{arch_file}}.sha256" download>Скачать файл .sha256</a>
+          </details>
+          <details><summary>Как обновить Кинетру</summary>
+            <p>Откройте «Справка → Проверить обновления». Скачайте обновление, сохраните проекты и нажмите «Установить обновление». Подтвердите установку в системном окне polkit и перезапустите программу.</p>
+            <p>Если окно не появилось, закройте «Кинетру» и повторите шаги 1 и 2 с новым пакетом. Удалять прежнюю версию не нужно.</p>
+          </details>
+          <details><summary>Версия и примеры</summary>
+            <p>Проверьте версию установленного пакета.</p>
+            <div class="command"><code>pacman -Q kinetra</code></div>
+            <p>Для редактирования скопируйте папку проекта из <code>/usr/share/kinetra/examples</code> в домашний каталог.</p>
+            <p><a href="https://github.com/roboticsRays/kinetra/blob/v{{version}}/docs/arch.md" target="_blank" rel="noopener noreferrer">Инструкция для Arch Linux на GitHub</a></p>
+          </details>
+        </article>
       </div>
-      <details>
-        <summary>Проверить контрольную сумму SHA-256</summary>
-        <p>В PowerShell откройте папку загрузки и выполните <code>Get-FileHash .\{{archive}}</code>. Сравните поле Hash с&nbsp;этим значением.</p>
-        <code class="hash">{{sha256}}</code>
-        <a class="link" href="SHA256SUMS.txt" download>Скачать SHA256SUMS.txt <svg aria-hidden="true"><use href="#download"/></svg></a>
-      </details>
+      <div class="release-notes">
+        <p>Кинетра {{version}} · Предварительные сборки без цифровой подписи.</p>
+        <a href="SHA256SUMS.txt" download>SHA-256 всех трёх пакетов</a>
+        <a href="https://github.com/roboticsRays/kinetra/releases/tag/v{{version}}" target="_blank" rel="noopener noreferrer">Выпуск на GitHub <svg aria-hidden="true"><use href="#external"/></svg></a>
+      </div>
     </section>
   </main>
   <footer>
     <div class="wrap foot">
-      <a class="brand" href="#top"><img src="../assets/ui/kinetra-logo.png" width="164" height="34" alt="Кинетра"></a>
+      <a class="brand" href="#top"><img src="kinetra-logo.png" width="164" height="34" alt="Кинетра"></a>
       <a href="OpenGost-LICENSE.txt">Лицензия шрифта OpenGost</a>
+      <a href="https://github.com/roboticsRays/kinetra" target="_blank" rel="noopener noreferrer">Проект на GitHub</a>
       <a class="link" href="#top">Наверх <svg class="up" aria-hidden="true"><use href="#right"/></svg></a>
     </div>
   </footer>
@@ -161,5 +321,34 @@
     <button type="button" class="close" aria-label="Закрыть"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></svg></button>
     <img alt="">
   </dialog>
+<script>
+if (navigator.clipboard && navigator.clipboard.writeText) {
+  document.querySelectorAll('.command').forEach(row => {
+    const code = row.querySelector('code');
+    const button = document.createElement('button');
+    button.type = 'button';
+    const label = 'Скопировать команду ' + code.textContent;
+    button.title = 'Скопировать команду';
+    button.setAttribute('aria-label', label);
+    const icon = '<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h1"/></svg>';
+    button.innerHTML = icon;
+    let timer;
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(code.textContent);
+        button.textContent = '✓';
+        button.setAttribute('aria-label','Скопировано');
+      } catch {
+        const range = document.createRange(); range.selectNodeContents(code);
+        const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
+        button.textContent = 'Ctrl+C';
+      }
+      clearTimeout(timer);
+      timer = setTimeout(() => {button.innerHTML = icon; button.setAttribute('aria-label',label)}, 2000);
+    });
+    row.append(button);
+  });
+}
+</script>
 </body>
 </html>

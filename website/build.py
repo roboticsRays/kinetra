@@ -1,15 +1,16 @@
-"""Build a self-contained download site from the distribution selected by the launcher."""
+"""Build the Kinetra download site from a verified Windows ZIP and three native packages."""
 import argparse
 import hashlib
 import json
 from pathlib import Path
 import re
 import shutil
+import tomllib
 import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-OUT = ROOT / "output" / "Kinetra-site"
+OUTPUT = ROOT / "output"
 SCREENS = {
     "model.png": "Kinetra-desktop/00-3D-100.png",
     "sketch.png": "Kinetra-desktop/flange-100.png",
@@ -53,17 +54,39 @@ def verify(z, name):
     print(f"Verified {len(listed)} entries, including the x64 executable")
 
 
+def native_packages(version):
+    """Use only the current release. Select the highest numeric Linux revision."""
+    release = re.fullmatch(r"(\d+\.\d+\.\d+)-preview\.(\d+)", version)
+    check(release, "Expected a preview version")
+    base, number = release.groups()
+
+    def latest(prefix, suffix):
+        matches = []
+        for path in OUTPUT.glob(prefix + "*" + suffix):
+            revision = path.name[len(prefix):-len(suffix)]
+            if re.fullmatch("[1-9][0-9]*", revision):
+                matches.append((int(revision), path))
+        check(matches, "Missing package for " + prefix)
+        return max(matches)[1]
+
+    return {
+        "win": OUTPUT / f"Kinetra-Setup-{version}-win64.exe",
+        "rpm": latest(f"kinetra-{base}-0.preview.{number}.", ".redos7_3.x86_64.rpm"),
+        "arch": latest(f"kinetra-{base}preview{number}-", "-x86_64.pkg.tar.zst"),
+    }
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def build(pack):
-    launcher = (ROOT / "Кинетра.cmd").read_text(encoding="utf-8-sig")
-    name = re.search(r'output\\(Kinetra-[\w.-]+)\\Kinetra\.exe', launcher)[1]
-    version = re.fullmatch(r'Kinetra-([\w.-]+)-win64(?:-.*)?', name)[1]
-    source = ROOT / "output" / (name + ".zip")
-    check(source.name in (ROOT / "README.md").read_text(encoding="utf-8").splitlines()[2],
-          "Launcher and README point to different distributions")
-    filename = f"Kinetra-{version}-win64.zip"
-    with source.open("rb") as f:
-        digest = hashlib.file_digest(f, "sha256").hexdigest()
-    print(source.name, digest)
+    version = tomllib.loads((ROOT / "apps/desktop/Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+    packages = native_packages(version)
+    name = f"Kinetra-{version}-win64-desktop"
+    source = OUTPUT / (name + ".zip")
+    out = OUTPUT / ("Kinetra-site-" + version)
     files = {}
     with zipfile.ZipFile(source) as z:
         verify(z, name)
@@ -79,35 +102,52 @@ def build(pack):
         files[path] = (HERE / path).read_bytes()
     for leaf in ["kinetra-logo.png", "kinetra-icon.png"]:
         files[leaf] = (ROOT / "assets" / "ui" / leaf).read_bytes()
-    files["SHA256SUMS.txt"] = f"{digest}  {filename}\n".encode()
-    html = (HERE / "index.html").read_text(encoding="utf-8").replace("../assets/ui/", "")
-    fields = {"version": version, "size": f"{source.stat().st_size/1e6:.1f}".replace(".", ","),
-              "sha256": digest, "archive": filename}
+    fields = {"version": version}
+    checksums = []
+    for key, path in packages.items():
+        check(path.is_file() and not path.is_symlink() and path.stat().st_size > 0, path.name)
+        sha = digest(path)
+        sidecar = path.with_name(path.name + ".sha256")
+        data = sidecar.read_bytes()
+        check(data.decode("ascii").split() == [sha, path.name], "Wrong checksum for " + path.name)
+        files[sidecar.name] = data
+        checksums.append(f"{sha}  {path.name}\n")
+        fields[key + "_file"] = path.name
+        fields[key + "_size"] = f"{path.stat().st_size/1e6:.1f}".replace(".", ",")
+        fields[key + "_sha256"] = sha
+    files["SHA256SUMS.txt"] = "".join(checksums).encode("ascii")
+    html = (HERE / "index.html").read_text(encoding="utf-8")
     for key, value in fields.items():
-        html = html.replace("{{" + key + "}}", value)
+        token = "{{" + key + "}}"
+        check(token in html, "Missing field " + token)
+        html = html.replace(token, value)
     check("{{" not in html, "Unresolved template field")
     files["index.html"] = html.encode("utf-8")
-    OUT.mkdir(exist_ok=True)
-    check(not OUT.is_symlink() and OUT.resolve().parent == (ROOT / "output").resolve(), "Unexpected output path")
-    unexpected = {p.name for p in OUT.iterdir()} - set(files) - {filename}
+    out.mkdir(exist_ok=True)
+    check(not out.is_symlink() and out.resolve().parent == OUTPUT.resolve(), "Unexpected output path")
+    leaves = set(files) | {path.name for path in packages.values()}
+    unexpected = {p.name for p in out.iterdir()} - leaves
     check(not unexpected, "Unexpected files in output: " + repr(unexpected))
-    for leaf in [*files, filename]:
-        target = OUT / leaf
+    for leaf in leaves:
+        target = out / leaf
         check(not target.is_symlink() and not (target.exists() and target.stat().st_nlink > 1),
               "Refusing to overwrite links")
-    shutil.copyfile(source, OUT / filename)
-    with (OUT / filename).open("rb") as f:
-        check(hashlib.file_digest(f, "sha256").hexdigest() == digest, "ZIP copy failed")
+    for key, path in packages.items():
+        shutil.copyfile(path, out / path.name)
+        check(digest(out / path.name) == fields[key + "_sha256"], "Package copy failed")
     for leaf, data in files.items():
-        (OUT / leaf).write_bytes(data)
+        (out / leaf).write_bytes(data)
     if pack:
-        with zipfile.ZipFile(OUT.with_suffix(".zip"), "w") as bundle:
-            for leaf in sorted([*files, filename]):
+        archive = out.parent / (out.name + ".zip")
+        check(not archive.is_symlink() and not (archive.exists() and archive.stat().st_nlink > 1),
+              "Refusing to overwrite links")
+        with zipfile.ZipFile(archive, "w") as bundle:
+            for leaf in sorted(leaves):
                 compression = zipfile.ZIP_DEFLATED if leaf.endswith((".html", ".js", ".css", ".svg", ".txt", ".sldrcad")) else zipfile.ZIP_STORED
-                bundle.write(OUT / leaf, leaf, compress_type=compression)
-        with zipfile.ZipFile(OUT.with_suffix(".zip")) as bundle:
+                bundle.write(out / leaf, leaf, compress_type=compression)
+        with zipfile.ZipFile(archive) as bundle:
             check(bundle.testzip() is None, "Damaged website bundle")
-    print(OUT / "index.html")
+    print(out / "index.html")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Кинетра · Синхронизация выпусков</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f8fe;color:#101d35;font:16px/1.55 "Segoe UI",Arial,sans-serif}
+main{width:min(720px,92%);margin:7vh auto;padding-bottom:48px}
+
+h1{font-size:clamp(28px,5vw,39px);line-height:1.15;letter-spacing:-.03em}
+p,li{color:#485974}a{color:#0757cc}strong{color:#101d35}
+small{font:15px Consolas,monospace;color:#065ff3}
+ol{padding-left:26px}li{padding:5px 0 7px 4px}
+button{color:white;background:#065ff3;font:600 16px "Segoe UI",Arial,sans-serif;border:0;border-radius:10px;padding:14px 20px;cursor:pointer}
+button:hover{background:#004dd1}code{overflow-wrap:anywhere;font-family:Consolas,monospace}
+summary{cursor:pointer;color:#0757cc;font-weight:600}textarea{display:block;width:100%;margin-top:14px;padding:14px;border:1px solid #aac2e4;border-radius:8px;resize:vertical;font:13px/1.45 Consolas,monospace}
+#info{min-height:1.5em;margin:8px 0;color:#125b46}
+</style>
+<main><small>kinetra3d.ru · GitHub Releases</small>
+<h1>Автообновление сайта Кинетры</h1>
+<p>Команда создаст пользователя <code>kinetra-sync</code>, сохранит копию страницы и включит таймер systemd. Каждые 10 минут служба будет проверять GitHub и обновлять установщики, инструкции и <code>updates.json</code> после проверки всех трёх пакетов. Она сохраняет текущий и предыдущий выпуск в своём кеше. Файлы, загруженные вручную, останутся на месте.</p>
+<ol><li>Войдите под <code>root</code> в Linux в <a target="_blank" rel="noopener noreferrer" href="https://timeweb.cloud/my/servers">консоли Timeweb</a>.</li>
+<li>Скопируйте блок кнопкой ниже. Вставьте его целиком в командную строку сервера и нажмите <strong>Enter</strong>.</li>
+<li>Дождитесь <strong>KINETRA SYNC OK</strong> и откройте <a target="_blank" rel="noopener noreferrer" href="https://kinetra3d.ru/updates.json">список пакетов</a>. Если появилась ошибка, передайте её текст без паролей и токенов.</li></ol>
+<button id="copy" type="button">Скопировать команду для Timeweb</button>
+<p role="status" id="info"></p>
+<details id="details"><summary>Показать команду</summary>
+<p>В блок встроены проверенные метаданные текущей версии и код синхронизации. <a href="Kinetra-Sync-Timeweb.txt">Текст команды</a></p>
+<textarea spellcheck="false" id="script" readonly rows="18">{{command}}</textarea></details>
+</main><script>
+document.getElementById('copy').onclick=async()=>{
+  const text=document.getElementById('script'),info=document.getElementById('info');
+  try{await navigator.clipboard.writeText(text.value);info.textContent='Скопировано. Вставьте блок в консоль Timeweb.'}
+  catch{document.getElementById('details').open=true;text.focus();text.select();info.textContent='Текст выделен. Нажмите Ctrl+C, чтобы скопировать его.'}
+}
+</script></html>

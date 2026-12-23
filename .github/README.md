@@ -2,19 +2,19 @@
 
 Настольная САПР для Windows, РЕД ОС и Arch Linux. В «Кинетре» можно построить деталь по эскизу, проверить движение сборки, оформить чертёж по ЕСКД и запустить схему Arduino в симуляторе.
 
-[Сайт Кинетры](https://kinetra3d.ru/) · [Что нового в 0.8.0-preview.11](https://github.com/roboticsRays/kinetra/releases/tag/v0.8.0-preview.11) · [Все выпуски](https://github.com/roboticsRays/kinetra/releases)
+[Сайт Кинетры](https://kinetra3d.ru/) · [Что нового в 0.8.0-preview.12](https://github.com/roboticsRays/kinetra/releases/tag/v0.8.0-preview.12) · [Все выпуски](https://github.com/roboticsRays/kinetra/releases)
 
-## Скачать Кинетру 0.8.0-preview.11
+## Скачать Кинетру 0.8.0-preview.12
 
 | Система | Установщик | Контрольная сумма |
 | --- | --- | --- |
-| Windows x64 | [Скачать EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.11/Kinetra-Setup-0.8.0-preview.11-win64.exe) | [SHA-256 для EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.11/Kinetra-Setup-0.8.0-preview.11-win64.exe.sha256) |
-| РЕД ОС 7.3 «Муром» x86-64 | [Скачать RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.11/kinetra-0.8.0-0.preview.11.1.redos7_3.x86_64.rpm) | [SHA-256 для RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.11/kinetra-0.8.0-0.preview.11.1.redos7_3.x86_64.rpm.sha256) |
-| Arch Linux x86_64 | [Скачать пакет](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.11/kinetra-0.8.0preview11-1-x86_64.pkg.tar.zst) | [SHA-256 для pacman](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.11/kinetra-0.8.0preview11-1-x86_64.pkg.tar.zst.sha256) |
+| Windows x64 | [Скачать EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.12/Kinetra-Setup-0.8.0-preview.12-win64.exe) | [SHA-256 для EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.12/Kinetra-Setup-0.8.0-preview.12-win64.exe.sha256) |
+| РЕД ОС 7.3 «Муром» x86-64 | [Скачать RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.12/kinetra-0.8.0-0.preview.12.1.redos7_3.x86_64.rpm) | [SHA-256 для RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.12/kinetra-0.8.0-0.preview.12.1.redos7_3.x86_64.rpm.sha256) |
+| Arch Linux x86_64 | [Скачать пакет](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.12/kinetra-0.8.0preview12-1-x86_64.pkg.tar.zst) | [SHA-256 для pacman](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.12/kinetra-0.8.0preview12-1-x86_64.pkg.tar.zst.sha256) |
 
 Сборки предварительные, без цифровой подписи. Перед обновлением сохраните копии важных проектов.
 
-Если у вас установлена preview.10, откройте **Справка → Проверить обновления → Скачать обновление**. Для RPM до preview.9 редакции 2 [обновите пакет через DNF](../docs/redos.md).
+В preview.12 Кинетра проверяет обновления на [kinetra3d.ru](https://kinetra3d.ru/updates.json) и использует GitHub как резервный источник. Если в прежней версии GitHub ограничил запросы, один раз установите новый пакет вручную. Для обычного обновления откройте **Справка → Проверить обновления → Скачать обновление**. Для RPM до preview.9 редакции 2 [обновите пакет через DNF](../docs/redos.md).
 
 ### Windows x64
 
@@ -89,6 +89,6 @@ Set-Location kinetra
 - [Примеры](../examples), [тесты](../tests) и [документация](../docs)
 - [Опубликованный сайт](https://kinetra3d.ru/) и [шаблон страницы](../website)
 
-Для сборки сайта после первого выпуска запустите `python website/build.py --pack` из корня репозитория с Python 3.11 или новее. Скрипт проверит контрольные суммы дистрибутива из `Кинетра.cmd` и создаст `output/Kinetra-site/index.html` и `output/Kinetra-site.zip`.
+Для сборки сайта поместите в `output` ZIP для Windows, установщики EXE, RPM и Arch Linux с их файлами `.sha256` для версии из `apps/desktop/Cargo.toml`. Запустите `python website/build.py --pack` из корня репозитория с Python 3.11 или новее. Скрипт проверит содержимое ZIP и контрольные суммы установщиков, затем создаст `output/Kinetra-site-<версия>/index.html` и `output/Kinetra-site-<версия>.zip`.
 
 В [рабочем справочнике](../README.md) есть ссылки на результаты локальных сборок. Готовые программы, архивы предыдущих версий и личные проекты в Git не входят.
