@@ -21,6 +21,17 @@ pub(super) fn match_edge(
         let mut path = p.clone();
         let guide = old.1["construction"] == true;
         let mut op = Studio2::project_op(p, guide);
+        // Keep the vertex IDs of older sampled projections. Converting
+        // them in place would invalidate dimensions on their endpoints.
+        if old.0 == "line" && p.len() > 2
+            && let Some(v) = pts(&old.1["points"])
+            && v.len() == p.len()
+            && (v.iter().zip(p).all(|(&x, &y)| dist(x, y) <= EPS)
+                || v.iter().zip(p.iter().rev()).all(|(&x, &y)| dist(x, y) <= EPS))
+        {
+            candidates.push((0., i, old.clone()));
+            continue;
+        }
         if op.0 != old.0 {
             continue;
         }
@@ -79,6 +90,18 @@ pub(super) fn match_edge(
                 }
                 dist(a, c) + dist(b, d)
             }
+            "ellipse" => {
+                let mut error: f64 = 0.;
+                for key in ["center", "major", "minor"] {
+                    let a = point(&old.1[key]).ok_or("Нет точки эллипса")?;
+                    let b = point(&op.1[key]).ok_or("Нет точки эллипса")?;
+                    error = error.max(dist(a, b));
+                }
+                if error > EPS {
+                    continue;
+                }
+                error
+            }
             _ => continue,
         };
         // Once the topology changes, a short neighbouring edge may be a fragment
@@ -106,6 +129,17 @@ impl Matches {
     pub(super) fn rebind(&mut self, l: &mut Link, op: &mut Op, paths: &[Vec<Pt>]) -> Result<bool> {
         if l.edge >= l.count {
             return Err("Повреждён исходный номер ребра".into());
+        }
+        // Model contours have already had coincident opposite edges merged.
+        // Rechecking an unchanged edge does not require scanning the whole part.
+        if l.model_edge && l.count == paths.len()
+            && Studio2::project_op(&paths[l.edge], op.1["construction"] == true) == *op
+            && self.old_for_new.get(&l.edge).is_none_or(|&old| old == l.edge)
+            && self.new_for_old.get(&l.edge).is_none_or(|&new| new == l.edge)
+        {
+            self.old_for_new.insert(l.edge, l.edge);
+            self.new_for_old.insert(l.edge, l.edge);
+            return Ok(false);
         }
         let (i, next) = match_edge(op, paths, l.count).map_err(|e| {
             format!(
@@ -277,6 +311,8 @@ impl Studio2 {
                         .projected_from
                         .ok_or("Выберите тело для проецирования")?;
                     l.source_id = self.source_id;
+                    l.sketch_curve = None;
+                    l.model_edge = false;
                     l.level = (self.tool == "@intersect").then_some(self.level);
                     l.frozen = false;
                 }
@@ -328,7 +364,9 @@ impl Studio2 {
         });
         for (i, l) in b.links.iter().enumerate() {
             ui.push_id(i, |ui| {
-                let state = if l.source == usize::MAX {
+                let state = if let Some(curve) = &l.sketch_curve {
+                    format!("Эскиз #{} · {curve}", l.source_id)
+                } else if l.source == usize::MAX {
                     "Источник удалён".to_owned()
                 } else {
                     format!("Тело {} · ребро {}", l.source + 1, l.edge.saturating_add(1))
@@ -389,6 +427,8 @@ impl Studio2 {
         l.count = self.projections.len();
         l.source = self.projected_from.ok_or("Нет источника")?;
         l.source_id = self.source_id;
+        l.sketch_curve = None;
+        l.model_edge = false;
         l.level = (self.tool == "@intersect").then_some(self.level);
         l.frozen = false;
         self.accept_revision(b, next)?;

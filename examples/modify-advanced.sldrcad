@@ -1,0 +1,396 @@
+{
+  "format": "solidarcad.sketch/46",
+  "selected": 0,
+  "profiles": [
+    {
+      "model_id": 1,
+      "component": {
+        "name": "Переменный радиус"
+      },
+      "tool": "Poly",
+      "points": [],
+      "plane": 0,
+      "depth": 10,
+      "offset": 0,
+      "base": {
+        "key": "box",
+        "args": {
+          "length": 40,
+          "width": 20,
+          "height": 10,
+          "corner": [
+            -46,
+            -40,
+            0
+          ]
+        }
+      },
+      "details": [
+        {
+          "id": 1,
+          "after": 0,
+          "kind": {
+            "Finish": {
+              "round": true,
+              "edges": [
+                {
+                  "ends": [
+                    [
+                      -46,
+                      -40,
+                      10
+                    ],
+                    [
+                      -6,
+                      -40,
+                      10
+                    ]
+                  ],
+                  "mid": [
+                    -26.0,
+                    -40.0,
+                    10.0
+                  ]
+                }
+              ],
+              "size": 1.2,
+              "options": {
+                "mode": "Variable",
+                "second": 1.8,
+                "stations": [
+                  [
+                    0.35,
+                    3.8
+                  ],
+                  [
+                    0.65,
+                    2.4
+                  ],
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    0
+                  ]
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "model_id": 2,
+      "component": {
+        "name": "Полукруглый торец"
+      },
+      "tool": "Poly",
+      "points": [],
+      "plane": 0,
+      "depth": 10,
+      "offset": 0,
+      "base": {
+        "key": "box",
+        "args": {
+          "length": 40,
+          "width": 20,
+          "height": 10,
+          "corner": [
+            6,
+            -40,
+            0
+          ]
+        }
+      },
+      "details": [
+        {
+          "id": 2,
+          "after": 0,
+          "kind": {
+            "Finish": {
+              "round": true,
+              "edges": [
+                {
+                  "ends": [
+                    [
+                      6,
+                      -40,
+                      10
+                    ],
+                    [
+                      46,
+                      -40,
+                      10
+                    ]
+                  ],
+                  "mid": [
+                    26.0,
+                    -40.0,
+                    10.0
+                  ]
+                },
+                {
+                  "ends": [
+                    [
+                      6,
+                      -40,
+                      0
+                    ],
+                    [
+                      46,
+                      -40,
+                      0
+                    ]
+                  ],
+                  "mid": [
+                    26.0,
+                    -40.0,
+                    0.0
+                  ]
+                }
+              ],
+              "size": 5.0,
+              "options": {
+                "full": true
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "model_id": 3,
+      "component": {
+        "name": "Сопряжение G2"
+      },
+      "tool": "Poly",
+      "points": [],
+      "plane": 0,
+      "depth": 10,
+      "offset": 0,
+      "base": {
+        "key": "box",
+        "args": {
+          "length": 40,
+          "width": 20,
+          "height": 10,
+          "corner": [
+            -46,
+            -10,
+            0
+          ]
+        }
+      },
+      "details": [
+        {
+          "id": 3,
+          "after": 0,
+          "kind": {
+            "Finish": {
+              "round": true,
+              "edges": [
+                {
+                  "ends": [
+                    [
+                      -46,
+                      -10,
+                      10
+                    ],
+                    [
+                      -6,
+                      -10,
+                      10
+                    ]
+                  ],
+                  "mid": [
+                    -26.0,
+                    -10.0,
+                    10.0
+                  ]
+                }
+              ],
+              "size": 3.0,
+              "options": {
+                "profile": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "model_id": 4,
+      "component": {
+        "name": "Два радиуса"
+      },
+      "tool": "Poly",
+      "points": [],
+      "plane": 0,
+      "depth": 10,
+      "offset": 0,
+      "base": {
+        "key": "box",
+        "args": {
+          "length": 40,
+          "width": 20,
+          "height": 10,
+          "corner": [
+            6,
+            -10,
+            0
+          ]
+        }
+      },
+      "details": [
+        {
+          "id": 4,
+          "after": 0,
+          "kind": {
+            "Finish": {
+              "round": true,
+              "edges": [
+                {
+                  "ends": [
+                    [
+                      6,
+                      -10,
+                      10
+                    ],
+                    [
+                      46,
+                      -10,
+                      10
+                    ]
+                  ],
+                  "mid": [
+                    26.0,
+                    -10.0,
+                    10.0
+                  ]
+                },
+                {
+                  "ends": [
+                    [
+                      6,
+                      10,
+                      10
+                    ],
+                    [
+                      46,
+                      10,
+                      10
+                    ]
+                  ],
+                  "mid": [
+                    26.0,
+                    10.0,
+                    10.0
+                  ]
+                }
+              ],
+              "size": 2.0,
+              "options": {
+                "radii": [
+                  4.0,
+                  4.0,
+                  4.0,
+                  4.0,
+                  4.0,
+                  4.0,
+                  4.0
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "model_id": 5,
+      "component": {
+        "name": "Уклон 5° и 8°"
+      },
+      "tool": "Poly",
+      "points": [],
+      "plane": 0,
+      "depth": 10,
+      "offset": 0,
+      "base": {
+        "key": "box",
+        "args": {
+          "length": 40,
+          "width": 20,
+          "height": 10,
+          "corner": [
+            -46,
+            20,
+            0
+          ]
+        }
+      },
+      "details": [
+        {
+          "id": 5,
+          "after": 0,
+          "kind": {
+            "Model": {
+              "key": "draft",
+              "args": {
+                "faces": [
+                  [
+                    -26,
+                    20,
+                    8
+                  ],
+                  [
+                    -26,
+                    40,
+                    8
+                  ]
+                ],
+                "neutral": "XY",
+                "_level": 5.0,
+                "angle": 5.0,
+                "_sides": 3,
+                "_angle2": 8.0
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "model_id": 6,
+      "component": {
+        "name": "Для объёмной решётки"
+      },
+      "tool": "Poly",
+      "points": [],
+      "plane": 0,
+      "depth": 20,
+      "offset": 0,
+      "base": {
+        "key": "cylinder",
+        "args": {
+          "radius": 11,
+          "height": 14,
+          "base": [
+            26,
+            30,
+            0
+          ]
+        }
+      }
+    }
+  ],
+  "views": {
+    "home": null,
+    "named": {}
+  }
+}

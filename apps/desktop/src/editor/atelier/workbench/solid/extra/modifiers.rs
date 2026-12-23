@@ -7,10 +7,33 @@ use crate::editor::{
 pub(super) fn accepts(k: &str) -> bool {
     matches!(
         k,
-        "delete" | "exclude" | "material" | "simplify" | "arrange"
+        "array" | "radial" | "pattern.path" | "volumetric" | "delete" | "exclude" | "library" | "material" | "simplify" | "arrange"
     )
 }
 impl Editor {
+    pub(in crate::editor) fn lattice_source(&self, i: usize) -> bool {
+        self.sk_ui
+            .solid
+            .extra
+            .as_ref()
+            .is_some_and(|f| f.key == "volumetric" && f.lattice.source(i))
+    }
+    pub(in crate::editor) fn lattice_preview(&self, i: usize) -> Option<Rc<Mesh>> {
+        let form = self
+            .sk_ui
+            .solid
+            .extra
+            .as_ref()
+            .filter(|f| f.key == "volumetric")?;
+        form.lattice.visible(i)
+    }
+    pub(in crate::editor) fn lattice_replacing(&self, id: u64) -> bool {
+        self.sk_ui
+            .solid
+            .extra
+            .as_ref()
+            .is_some_and(|f| f.key == "volumetric" && f.lattice.replacing(id))
+    }
     pub(in crate::editor) fn body_command(&self) -> bool {
         self.sk_ui
             .solid
@@ -18,31 +41,64 @@ impl Editor {
             .as_ref()
             .is_some_and(|f| accepts(f.key))
     }
+    pub(in crate::editor) fn cancel_body_command(&mut self){
+        if let Some(f)=self.sk_ui.solid.extra.take(){
+            f.pattern.restore_view(self);
+        }
+    }
     pub(in crate::editor) fn arranging(&self) -> bool {
         self.sk_ui
             .solid
             .extra
             .as_ref()
-            .is_some_and(|f| f.dimension.dragging())
+            .is_some_and(|f| f.dimension.dragging() || f.pattern.dragging())
     }
     pub(in crate::editor) fn body_command_panel(&mut self, ui: &mut Ui) {
         let Some(mut f) = self.sk_ui.solid.extra.take() else {
             return;
         };
         let key = f.key;
+        if key == "volumetric" {
+            if f.lattice.panel(self, ui) {
+                self.sk_ui.solid.extra = Some(f);
+            } else {
+                self.texture = None;
+            }
+            return;
+        }
         let (_, glyph, title) = rows()
             .find(|row| row.0.strip_prefix('%') == Some(key))
             .unwrap_or(&("", "Boxes", "Тела"));
-        let mut panel = settings::Form::begin(ui, glyph, title, !f.error.is_empty());
+        let glyph = match key {
+            "library" => "Boxes",
+            "material" => "Box",
+            "delete" => "Trash2",
+            "exclude" => "EyeOff",
+            "arrange" => "Move",
+            _ => glyph,
+        };
+        let alert = !f.error.is_empty() || f.pattern_invalid(self);
+        let mut panel = settings::Form::begin(ui, glyph, title, alert);
         if panel.reset {
+            f.pattern.restore_view(self);
+            if let Some(id) = f.pattern.edit {
+                if let Err(err) = self.edit_pattern(id) { self.message=err.to_string(); }
+                return;
+            }
             self.clear_model_selection();
             self.extra_action(key);
+            return;
+        }
+        if f.is_pattern() {
+            if f.pattern_panel(self, ui, panel) {
+                self.sk_ui.solid.extra = Some(f);
+            }
             return;
         }
         let mut ids = self.selected_bodies();
         let mut enabled = true;
         panel.body(ui, ("modify-bodies", key), |ui| {
-            if key != "simplify" {
+            if !matches!(key,"simplify"|"library") {
                 ui.horizontal(|ui| {
                     ui.strong(format!("Выбрано тел · {}", ids.len()));
                     if ui.small_button("Все").clicked() {
@@ -100,23 +156,8 @@ impl Editor {
                         ui.colored_label(BLUE, "Выберите минимум два компонента");
                     }
                 }
-                "material" => {
-                    settings::field(ui, "Материал", |ui| {
-                        ComboBox::from_id_salt("physical")
-                            .width(ui.available_width())
-                            .selected_text(MATERIALS[f.material].0)
-                            .show_ui(ui, |ui| {
-                                for (i, (t, rho, _)) in MATERIALS.iter().enumerate() {
-                                    if ui.selectable_value(&mut f.material, i, *t).changed() {
-                                        f.v[0] = *rho;
-                                    }
-                                }
-                            });
-                    });
-                    measure(ui, "Плотность, кг/м³", &mut f.v[0]);
-                    let v = ids.iter().map(|&i| self.doc.parts[i].volume).sum::<f64>();
-                    ui.label(format!("Масса выбранных тел · {:.4} кг", v * f.v[0] * 1e-9));
-                }
+                "library" => f.library_fields(ui,&self.doc),
+                "material" => f.material_fields(ui,&self.doc,&ids),
                 "simplify" => {
                     ui.label("Скрыть тела, объём которых меньше порога.");
                     measure(ui, "Объём, мм³", &mut f.v[0]);
@@ -145,7 +186,7 @@ impl Editor {
                     );
                 }
                 _ => {
-                    ui.label("Тела будут скрыты. Вернуть их можно в дереве модели.");
+                    ui.label("Тела будут исключены из состава модели. Для возврата нажмите правой кнопкой на шаге исключения в истории.");
                 }
             }
         });
@@ -171,11 +212,30 @@ impl Editor {
         if !self.body_command() {
             return false;
         }
+        if self
+            .sk_ui
+            .solid
+            .extra
+            .as_ref()
+            .is_some_and(|f| f.key == "library")
+        {
+            return true;
+        }
         let r = res.rect;
         let Some(proj) = self.scene_projection(r) else {
             return true;
         };
         let mut f = self.sk_ui.solid.extra.take().unwrap();
+        if f.key == "volumetric" {
+            f.lattice.overlay(self, ui, res, p, fit, &mut f.dimension);
+            self.sk_ui.solid.extra = Some(f);
+            return true;
+        }
+        if f.is_pattern() {
+            f.pattern_overlay(self, ui, res, p, fit, proj);
+            self.sk_ui.solid.extra = Some(f);
+            return true;
+        }
         let mut ids = self.selected_bodies();
         let xy = |q| screen(q, proj, r);
         let mut captured = false;

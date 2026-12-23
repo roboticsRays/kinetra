@@ -141,7 +141,24 @@ pub(in crate::editor) struct Coat {
     triangles: bool,
     opacity: Option<u8>,
 }
+// A Part is immutable. Resolving a face witness against an exact B-rep on every
+// camera tick costs far more than cloning the small map of resolved colors.
+#[derive(Clone)]
+pub(in crate::editor) struct ResolvedFinish(Coat, Mode, Finish);
 impl Coat {
+    fn cached(&self, part: &Part, mode: Mode) -> Finish {
+        if self.faces.is_empty() && mode != Mode::Surfaces {
+            return self.finish(part, mode);
+        }
+        let mut slot = part.finish_cache.borrow_mut();
+        if let Some(ResolvedFinish(coat, previous, finish)) = slot.as_ref()
+            && coat == self && *previous == mode {
+            return finish.clone();
+        }
+        let finish = self.finish(part, mode);
+        *slot = Some(ResolvedFinish(self.clone(), mode, finish.clone()));
+        finish
+    }
     fn resolve_look(&self, part: &Part, face: Option<u32>) -> Option<&Look> {
         face.and_then(|id| {
             self.faces
@@ -291,7 +308,7 @@ impl Editor {
                     .finishes
                     .get(&b.spec.model_id)
                     .unwrap_or(&Coat::default())
-                    .finish(b, mode);
+                    .cached(b, mode);
                 if analyzed {
                     finish.analysis = self.nav.analysis.layer(self, b.spec.model_id);
                 }
@@ -1042,6 +1059,20 @@ impl Editor {
 }
 
 impl Document{
+    pub(in crate::editor) fn body_look(&self, id: u64) -> Option<(String, [u8; 4])> {
+        let look = self.views.finishes.get(&id)?.body.as_ref()?;
+        Some((look.name.clone(), look.rgba))
+    }
+    pub(in crate::editor) fn set_body_look(&mut self, id: u64, value: Option<(String, [u8; 4])>) {
+        if let Some((name, rgba)) = value {
+            self.views.finishes.entry(id).or_default().body = Some(Look { name, rgba });
+        } else if let Some(coat) = self.views.finishes.get_mut(&id) {
+            coat.body = None;
+            if *coat == Coat::default() {
+                self.views.finishes.remove(&id);
+            }
+        }
+    }
     pub(in crate::editor) fn solid_finish(&mut self,id:u64,color:[u8;3]){
         self.views.finishes.entry(id).or_default().body=Some(Look{name:"Окраска".into(),rgba:[color[0],color[1],color[2],255]});
     }

@@ -60,6 +60,11 @@ impl Mate {
         self.ranges().iter().any(|l| !l.empty())
     }
     pub(super) fn check_limits(&mut self) -> Result<()> {
+        if let Some(v)=self.info.slot && (!self.is_cylindrical()
+            || !v.iter().all(|x|x.is_finite()) || (length(v)-1.).abs()>1e-6
+            || self.info.mount.as_ref().is_none_or(|m|dot(m.normal,v).abs()>1e-6)){
+            return Err("Направление паза должно быть перпендикулярно оси пальца".into());
+        }
         if self.is_planar() {
             return self.check_plane();
         }

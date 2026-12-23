@@ -9,6 +9,9 @@ use solidcraft_engine::doc::{
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
+mod aspects;
+pub(in crate::editor) use aspects::Aspects;
+use aspects::{Aspect, Cell, Field};
 
 fn configured(vars: &[Variable], table: &ConfigTable) -> Result<Box<Design>> {
     let mut design = Box::new(Design::new("Исполнения"));
@@ -124,6 +127,9 @@ impl Document {
     pub(in crate::editor) fn check_configurations(&self) -> Result<()> {
         if let Some(t) = &self.views.configs {
             validate(&self.variables, t)?;
+            self.views.aspects.validate(t)?;
+        } else if !self.views.aspects.empty() {
+            return Err("Отсутствует таблица конфигураций".into());
         }
         Ok(())
     }
@@ -148,18 +154,41 @@ impl Document {
             }
         }
         if !changes.is_empty() {
+            let a = &mut self.views.aspects;
+            for row in a.rows.values_mut() {
+                for (col, cell) in a.columns.iter().zip(&mut row.cells) {
+                    if col.size()
+                        && let Cell::Text(text) = cell
+                    {
+                        *text = parameters::rewrite(text, changes);
+                    }
+                }
+            }
             for row in &mut table.rows {
                 for cell in &mut Arc::make_mut(row).cells {
                     *cell = parameters::rewrite(cell, changes);
                 }
             }
         }
-        if self.variables.iter().any(|v| {
-            vars.iter().find(|new| new.id == v.id).is_none_or(|new| {
-                new.expression != parameters::rewrite(&v.expression, changes) || new.unit != v.unit
-            })
-        }) {
-            table.active = None;
+        if let Some(row) = table
+            .rows
+            .iter_mut()
+            .find(|r| Some(&r.name) == table.active.as_ref())
+        {
+            for (i, c) in table.columns.iter().enumerate() {
+                if let Column::Param(n) = c
+                    && let Some(v) = vars.iter().find(|v| v.name == *n)
+                    && self
+                        .variables
+                        .iter()
+                        .find(|o| o.id == v.id)
+                        .is_some_and(|o| {
+                            parameters::rewrite(&o.expression, changes) != v.expression
+                        })
+                {
+                    Arc::make_mut(row).cells[i] = v.expression.clone();
+                }
+            }
         }
         validate(vars, table)
     }
@@ -170,9 +199,10 @@ impl Document {
         name: &str,
     ) -> Result<Self> {
         validate(&self.variables, table)?;
-        self.rebuild_row(table, name)
+        self.views.aspects.validate(table)?;
+        self.rebuild_row(table, &self.views.aspects, name)
     }
-    fn rebuild_row(&self, table: &ConfigTable, name: &str) -> Result<Self> {
+    fn rebuild_row(&self, table: &ConfigTable, aspects: &Aspects, name: &str) -> Result<Self> {
         let mut d = configured(&self.variables, table)?;
         d.apply_configuration(name).map_err(|err| {
             let msg = err.to_string();
@@ -194,20 +224,38 @@ impl Document {
         let mut base = self.clone();
         // Ignore the old table (and its edit limits) when applying a new draft.
         base.views.configs = None;
-        let mut next = base.reparameterize(vars)?;
+        let row = d.configs.active_row().ok_or("Не найдена активная строка")?;
+        let mut next = aspects.rebuild(&mut base, row.id, vars, &d)?;
+        next.views.aspects = aspects.clone();
         next.views.configs = Some(std::mem::take(&mut d.configs));
         next.check_configurations()?;
         Ok(next)
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Table,
+    Properties,
+    Variants,
+}
+
 pub(in crate::editor) struct ConfigPanel {
     revision: u64,
     move_panel: bool,
     table: ConfigTable,
+    aspects: Aspects,
     rules: String,
     report: String,
     image: Option<egui::TextureHandle>,
+    tab: Tab,
+    selected: u64,
+    body: Option<u64>,
+    copies: usize,
+    series_col: usize,
+    series: String,
+    confirm_drop: bool,
+    scroll_to_row: bool,
 }
 impl ConfigPanel {
     pub(in crate::editor) fn new(doc: &Document) -> Self {
@@ -216,15 +264,60 @@ impl ConfigPanel {
             revision: doc.revision,
             move_panel: false,
             rules: serde_json::to_string_pretty(&table.rules).unwrap_or_default(),
+            selected: table
+                .active_row()
+                .map_or_else(|| table.rows.first().map_or(0, |r| r.id), |r| r.id),
             table,
+            aspects: doc.views.aspects.clone(),
             report: String::new(),
             image: None,
+            tab: Tab::Table,
+            body: doc
+                .selected
+                .and_then(|i| doc.parts.get(i))
+                .or_else(|| doc.parts.first())
+                .map(|p| p.spec.model_id),
+            copies: 1,
+            series_col: 0,
+            series: String::new(),
+            confirm_drop: false,
+            scroll_to_row: false,
         }
     }
+
+    fn begin(doc: &Document, command: &str) -> Result<Self> {
+        let mut p = Self::new(doc);
+        let fresh = p.table.rows.is_empty();
+        if fresh {
+            if p.table.columns.is_empty() {
+                for v in doc.variables.iter().filter(|v| v.favorite) {
+                    p.toggle(v);
+                }
+            }
+            p.add(&doc.variables)?;
+            let r = Arc::make_mut(&mut p.table.rows[0]);
+            r.name = "Основное".into();
+            p.table.active = Some(r.name.clone());
+        }
+        if p.aspects.empty() {
+            let props = p.aspects.capture(doc)?;
+            for row in &p.table.rows {
+                p.aspects.rows.insert(row.id, props.clone());
+            }
+        }
+        if command == "new_config" {
+            p.add(&doc.variables)?;
+        }
+        if command == "variants" || (command == "new_config" && fresh) {
+            p.tab = Tab::Variants;
+        }
+        Ok(p)
+    }
+
     fn clear(&mut self) {
-        self.table.active = None;
         self.report.clear();
         self.image = None;
+        self.confirm_drop = false;
     }
     fn toggle(&mut self, var: &Variable) {
         let column = Column::Param(var.name.clone());
@@ -239,22 +332,110 @@ impl ConfigPanel {
                 Arc::make_mut(row).cells.push(var.expression.clone());
             }
         }
+        self.series_col = 0;
         self.clear()
     }
-    fn add(&mut self, vars: &[Variable]) -> Result<()> {
-        let mut design = configured(vars, &self.table)?;
-        let n = (1..)
-            .find(|n| {
-                !self
-                    .table
-                    .rows
-                    .iter()
-                    .any(|r| r.name == format!("Вариант {n}"))
-            })
-            .unwrap();
-        design.add_configuration_row(format!("Вариант {n}"), capture(vars, &self.table)?)?;
-        self.table = std::mem::take(&mut design.configs);
+    fn toggle_aspect(&mut self, doc: &Document, col: Aspect) -> Result<()> {
+        if let Some(i) = self.aspects.columns.iter().position(|c| c == &col) {
+            self.aspects.columns.remove(i);
+            for row in self.aspects.rows.values_mut() {
+                row.cells.remove(i);
+            }
+        } else {
+            let value = col.read(doc).ok_or("Операция недоступна")?;
+            self.aspects.columns.push(col);
+            for row in self.aspects.rows.values_mut() {
+                row.cells.push(value.clone());
+            }
+        }
+        self.series_col = 0;
         self.clear();
+        Ok(())
+    }
+    fn selected_index(&self) -> usize {
+        self.table
+            .rows
+            .iter()
+            .position(|r| r.id == self.selected)
+            .unwrap_or(0)
+    }
+    fn add(&mut self, vars: &[Variable]) -> Result<()> {
+        self.duplicate(vars, self.table.active_row().map(|r| r.id), 1)
+    }
+    fn duplicate(&mut self, vars: &[Variable], source: Option<u64>, count: usize) -> Result<()> {
+        if count == 0 || count > config::MAX_ROWS - self.table.rows.len() {
+            return Err("Проверьте число строк. Предел — 2000".into());
+        }
+        let mut design = configured(vars, &self.table)?;
+        let cells = match source.and_then(|id| self.table.row(config::RowKey::Id(id))) {
+            Some(row) => row.cells.clone(),
+            None => capture(vars, &self.table)?,
+        };
+        let props = source
+            .and_then(|id| self.aspects.rows.get(&id))
+            .or_else(|| self.aspects.rows.values().next())
+            .cloned();
+        let names = self
+            .table
+            .rows
+            .iter()
+            .map(|r| r.name.as_str())
+            .collect::<BTreeSet<_>>();
+        let mut n = 1;
+        let mut added = Vec::new();
+        for _ in 0..count {
+            while names.contains(format!("Вариант {n}").as_str()) {
+                n += 1;
+            }
+            added.push(design.add_configuration_row(format!("Вариант {n}"), cells.clone())?);
+            n += 1;
+        }
+        self.selected = added[0];
+        if let Some(props) = props {
+            for id in added {
+                self.aspects.rows.insert(id, props.clone());
+            }
+        }
+        self.table = std::mem::take(&mut design.configs);
+        self.scroll_to_row = true;
+        self.clear();
+        Ok(())
+    }
+    fn series(&mut self, doc: &Document) -> Result<()> {
+        let col = self.series_col;
+        let vars = self.table.columns.len();
+        if col >= vars
+            && !self
+                .aspects
+                .columns
+                .get(col - vars)
+                .is_some_and(Aspect::size)
+        {
+            return Err("Сначала отметьте параметр или размер".into());
+        }
+        let values = self
+            .series
+            .split([';', '\n'])
+            .map(parameters::decimal)
+            .collect::<Vec<_>>();
+        if values.iter().any(|v| v.is_empty()) || values.len() > 100 {
+            return Err("Введите до 100 значений через точку с запятой".into());
+        }
+        let start = self.table.rows.len();
+        self.duplicate(
+            &doc.variables,
+            self.table.active_row().map(|r| r.id),
+            values.len(),
+        )?;
+        for (r, value) in self.table.rows[start..].iter_mut().zip(values) {
+            if col < vars {
+                Arc::make_mut(r).cells[col] = value;
+            } else if let Some(data) = self.aspects.rows.get_mut(&r.id) {
+                data.cells[col - vars] = Cell::Text(value);
+            }
+        }
+        self.series.clear();
+        self.tab = Tab::Table;
         Ok(())
     }
     fn replace(&mut self, vars: &[Variable], i: usize) -> Result<()> {
@@ -264,8 +445,16 @@ impl ConfigPanel {
         Ok(())
     }
     fn remove(&mut self, i: usize) {
-        let id = self.table.rows.remove(i).id;
-        Arc::make_mut(&mut self.table.row_identities).remove(&id);
+        if i == 0 {
+            return;
+        }
+        let row = self.table.rows.remove(i);
+        Arc::make_mut(&mut self.table.row_identities).remove(&row.id);
+        self.aspects.rows.remove(&row.id);
+        if self.table.active.as_ref() == Some(&row.name) {
+            self.table.active = Some(self.table.rows[0].name.clone())
+        }
+        self.selected = self.table.rows[i.min(self.table.rows.len() - 1)].id;
         self.clear();
     }
     fn draft(&self) -> Result<ConfigTable> {
@@ -280,6 +469,7 @@ impl ConfigPanel {
                 }
             }
         }
+        self.aspects.validate(&table)?;
         Ok(table)
     }
     fn summary(name: &str, d: &Document) -> String {
@@ -299,7 +489,7 @@ impl ConfigPanel {
         let mut count = 0;
         let mut lines = vec![];
         for row in &t.rows {
-            lines.push(match doc.rebuild_row(t, &row.name) {
+            lines.push(match doc.rebuild_row(t, &self.aspects, &row.name) {
                 Ok(d) => Self::summary(&row.name, &d),
                 Err(err) => {
                     count += 1;
@@ -315,13 +505,19 @@ impl ConfigPanel {
     }
 }
 
+#[derive(Clone, Copy)]
 enum Action {
     Add,
+    Duplicate(usize),
+    Series,
+    Cancel,
     Remove(usize),
     Capture(usize),
     Move(usize, usize),
+    Sort(bool),
     Preview(usize),
     Apply(usize),
+    Activate(usize),
     Check,
     Save,
     Drop,
@@ -332,24 +528,72 @@ impl ConfigPanel {
             return Err("Документ изменился. Откройте таблицу заново".into());
         }
         self.image = None;
+        if matches!(
+            action,
+            Action::Save
+                | Action::Preview(_)
+                | Action::Apply(_)
+                | Action::Activate(_)
+                | Action::Check
+        ) {
+            for row in self.aspects.rows.values_mut() {
+                for (col, cell) in self.aspects.columns.iter().zip(&mut row.cells) {
+                    if col.size()
+                        && let Cell::Text(text) = cell
+                    {
+                        *text = parameters::decimal(text);
+                    }
+                }
+            }
+        }
         match action {
-            Action::Add => self.add(&e.doc.variables)?,
-            Action::Capture(i) => self.replace(&e.doc.variables, i)?,
+            Action::Cancel => return Ok(true),
+            Action::Add => self.duplicate(
+                &e.doc.variables,
+                self.table.active_row().map(|r| r.id),
+                self.copies,
+            )?,
+            Action::Duplicate(i) => {
+                self.duplicate(&e.doc.variables, Some(self.table.rows[i].id), 1)?
+            }
+            Action::Series => self.series(&e.doc)?,
+            Action::Capture(i) => {
+                let data = self.aspects.capture(&e.doc)?;
+                self.replace(&e.doc.variables, i)?;
+                self.aspects.rows.insert(self.table.rows[i].id, data);
+            }
             Action::Remove(i) => self.remove(i),
             Action::Move(i, j) => {
-                self.table.rows.swap(i, j);
-                self.report.clear();
+                if i != 0 && j != 0 && i < self.table.rows.len() && j < self.table.rows.len() {
+                    self.table.rows.swap(i, j);
+                }
+                self.clear();
+            }
+            Action::Sort(desc) => {
+                self.table.rows[1..].sort_by_key(|r| r.name.to_lowercase());
+                if desc {
+                    self.table.rows[1..].reverse();
+                }
+                self.clear();
             }
             Action::Check => self.report = self.report_all(&e.doc, &self.draft()?)?,
-            Action::Preview(i) | Action::Apply(i) => {
+            Action::Preview(i) | Action::Apply(i) | Action::Activate(i) => {
                 let t = self.draft()?;
+                validate(&e.doc.variables, &t)?;
                 let name = &t.rows[i].name;
-                let next = e.doc.resolve_configuration(&t, name)?;
+                let next = e.doc.rebuild_row(&t, &self.aspects, name)?;
                 self.report = Self::summary(name, &next);
-                if matches!(action, Action::Apply(_)) {
-                    e.change(next);
+                if !matches!(action, Action::Preview(_)) {
+                    e.commit_configuration(next)?;
                     e.message = self.report.clone();
-                    return Ok(true);
+                    if matches!(action, Action::Apply(_)) {
+                        return Ok(true);
+                    }
+                    self.revision = e.doc.revision;
+                    self.selected = t.rows[i].id;
+                    self.table = e.doc.views.configs.clone().unwrap();
+                    self.aspects = e.doc.views.aspects.clone();
+                    return Ok(false);
                 }
                 let parts = next
                     .parts
@@ -360,24 +604,35 @@ impl ConfigPanel {
                     .collect::<Vec<_>>();
                 if !parts.is_empty() {
                     let (image, _) =
-                        crate::view::scene(&parts, Camera::default(), [432, 230], None);
+                        crate::view::scene(&parts, Camera::default(), [400, 180], None);
                     self.image =
                         Some(ctx.load_texture("Исполнение", image, egui::TextureOptions::LINEAR));
+                } else {
+                    self.report.push_str(" · нет видимых тел");
                 }
             }
             Action::Save | Action::Drop => {
+                let drop = matches!(action, Action::Drop);
                 let mut next = e.doc.clone();
-                next.views.configs = if matches!(action, Action::Drop) {
-                    None
+                if drop {
+                    next.views.configs = None;
+                    next.views.aspects = Aspects::default();
                 } else {
                     let t = self.draft()?;
                     validate(&next.variables, &t)?;
-                    (!t.is_empty()).then_some(t)
-                };
-                if e.doc.views.configs != next.views.configs {
-                    e.change(next);
+                    if let Some(name) = &t.active {
+                        next = e.doc.rebuild_row(&t, &self.aspects, name)?;
+                    } else {
+                        next.views.configs = (!t.is_empty()).then_some(t);
+                        next.views.aspects = self.aspects.clone();
+                    }
                 }
-                e.message = if matches!(action, Action::Drop) {
+                if e.doc.views.configs != next.views.configs
+                    || e.doc.views.aspects != next.views.aspects
+                {
+                    e.commit_configuration(next)?;
+                }
+                e.message = if drop {
                     "Таблица удалена".into()
                 } else {
                     "Таблица сохранена в документе".into()
@@ -387,195 +642,11 @@ impl ConfigPanel {
         }
         Ok(false)
     }
-    fn ui(&mut self, ui: &mut Ui, doc: &Document) -> Option<Action> {
-        let mut action = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Параметры в столбцах");
-            ui.checkbox(&mut self.move_panel, "Перемещать окно");
-        });
-        if doc.variables.is_empty() {
-            ui.small("Создайте параметры через «Правка → Параметры документа».");
-        }
-        ui.horizontal_wrapped(|ui| {
-            for v in &doc.variables {
-                let mut checked = self.table.columns.contains(&Column::Param(v.name.clone()));
-                if ui
-                    .checkbox(&mut checked, format!("{} · {}", v.name, v.unit))
-                    .changed()
-                {
-                    self.toggle(v);
-                    if checked && self.table.rows.is_empty() {
-                        if let Err(err) = self.add(&doc.variables) {
-                            self.report = err.to_string();
-                        } else {
-                            Arc::make_mut(&mut self.table.rows[0]).name = "Основное".into();
-                        }
-                    }
-                }
-            }
-        });
-        ui.strong(self.table.active.as_ref().map_or_else(
-            || "Черновик таблицы".to_owned(),
-            |name| format!("Активно · {name}"),
-        ));
-        let mut edited = false;
-        ui.separator();
-        let size = self.table.rows.len();
-        egui::ScrollArea::both()
-            .id_salt("variants")
-            .max_height(225.)
-            .show(ui, |ui| {
-                egui::Grid::new("configurations")
-                    .striped(true)
-                    .show(ui, |ui| {
-                        ui.strong("Исполнение");
-                        for col in &self.table.columns {
-                            if let Column::Param(n) = col {
-                                ui.strong(n);
-                            }
-                        }
-                        ui.strong("Действия");
-                        ui.end_row();
-                        for (i, row) in self.table.rows.iter_mut().enumerate() {
-                            let row = Arc::make_mut(row);
-                            let id = row.id;
-                            edited |= ui
-                                .add_sized(
-                                    [128., 20.],
-                                    egui::TextEdit::singleline(&mut row.name)
-                                        .id(Id::new(("edition", id))),
-                                )
-                                .changed();
-                            for (cell, c) in row.cells.iter_mut().zip(&self.table.columns) {
-                                if let Column::Param(n) = c {
-                                    edited |= ui
-                                        .add_sized(
-                                            [110., 20.],
-                                            egui::TextEdit::singleline(cell).id(Id::new((
-                                                "edition_value",
-                                                id,
-                                                n,
-                                            ))),
-                                        )
-                                        .changed();
-                                }
-                            }
-                            ui.horizontal(|ui| {
-                                if ui.button("Просмотр").clicked() {
-                                    action = Some(Action::Preview(i))
-                                }
-                                if ui.button("Применить").clicked() {
-                                    action = Some(Action::Apply(i))
-                                }
-                                if ui
-                                    .button("Из модели")
-                                    .on_hover_text("Записать в строку выражения из текущей модели")
-                                    .clicked()
-                                {
-                                    action = Some(Action::Capture(i))
-                                }
-                                if ui.add_enabled(i > 0, Button::new("Выше")).clicked() {
-                                    action = Some(Action::Move(i, i - 1))
-                                }
-                                if ui.add_enabled(i + 1 < size, Button::new("Ниже")).clicked() {
-                                    action = Some(Action::Move(i, i + 1))
-                                }
-                                if ui.button("×").on_hover_text("Удалить строку").clicked()
-                                {
-                                    action = Some(Action::Remove(i))
-                                }
-                            });
-                            ui.end_row();
-                        }
-                    });
-            });
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .add_enabled(
-                    !self.table.columns.is_empty(),
-                    Button::new("+ Из текущей модели"),
-                )
-                .clicked()
-            {
-                action = Some(Action::Add);
-            }
-            if ui
-                .add_enabled(size > 0, Button::new("Проверить все"))
-                .clicked()
-            {
-                action = Some(Action::Check);
-            }
-            if ui.button("Сохранить таблицу").clicked() {
-                action = Some(Action::Save);
-            }
-            if doc.views.configs.is_some() && ui.button("Удалить таблицу").clicked() {
-                action = Some(Action::Drop);
-            }
-        });
-        ui.collapsing("Правила параметров · JSON",|ui|{
-            ui.small("Правила выполняются по порядку при применении. Для ограничений при ручном вводе включите enforce_on_edit.");
-            if let Some(Column::Param(name))=self.table.columns.first()
-                && ui.button(format!("+ Диапазон для {name}")).clicked() {
-                match serde_json::from_str::<Vec<V>>(&self.rules){
-                    Ok(mut data)=>{
-                        let id=(1..).map(|k|format!("R{k}")).find(|k|data.iter().all(|r|r["id"]!=*k)).unwrap();
-                        data.push(json!({"id":id,"name":name,"enabled":true,"condition":{"type":"always"},"effect":{"type":"parameter_range","parameter":name,"minimum":"0","maximum":"100"}}));
-                        self.rules=serde_json::to_string_pretty(&data).unwrap();
-                        edited=true;
-                    }
-                    Err(err)=>self.report=err.to_string(),
-                }
-            }
-            edited|=ui.add(egui::TextEdit::multiline(&mut self.rules).desired_width(f32::INFINITY).desired_rows(5).code_editor()).changed();
-        });
-        if edited {
-            self.clear();
-        }
-        if !self.report.is_empty() {
-            ui.separator();
-            egui::ScrollArea::vertical()
-                .id_salt("configuration_report")
-                .max_height(146.)
-                .show(ui, |ui| {
-                    ui.label(&self.report);
-                });
-        }
-        if let Some(img) = &self.image {
-            ui.image((img.id(), img.size_vec2()));
-        }
-        action
-    }
 }
-impl Editor {
-    pub(in crate::editor) fn config_window(&mut self, ctx: &Context) {
-        let Some(mut panel) = self.config_panel.take() else {
-            return;
-        };
-        if self.draft.is_some() || self.doc.revision != panel.revision {
-            return;
-        }
-        let mut open = true;
-        let mut action = None;
-        Window::new("Конфигурации модели")
-            .movable(panel.move_panel)
-            .open(&mut open)
-            .default_width((ctx.screen_rect().width() - 60.).clamp(360., 845.))
-            .default_height((ctx.screen_rect().height() - 110.).clamp(260., 570.))
-            .vscroll(true)
-            .show(ctx, |ui| {
-                action = panel.ui(ui, &self.doc);
-            });
-        if let Some(action) = action {
-            match panel.perform(action, self, ctx) {
-                Ok(done) => open &= !done,
-                Err(err) => panel.report = err.to_string(),
-            }
-        }
-        if open {
-            self.config_panel = Some(panel);
-        }
-    }
-}
+
+#[cfg(test)]
+pub(in crate::editor) mod family;
+mod panel;
 
 #[cfg(test)]
 mod tests {

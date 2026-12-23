@@ -8,7 +8,7 @@ mod extra;
 mod strip;
 mod tree;
 mod browser;
-pub(in crate::editor) use extra::ModelImage;
+pub(in crate::editor) use extra::{ModelImage, MATERIALS};
 mod sample;
 
 #[derive(Default)]
@@ -63,7 +63,7 @@ fn ib(
     solid_icon(ui, g, r.center(), s);
     res
 }
-// Native extensions to the reference ribbon, shared with command search.
+// Direct pair commands are available in command search. The ribbon uses Joint.
 const KINEMATIC_PAIRS: &[Row] = &[
     ("%revolute", "revolute3", "Вращательная пара"),
     ("%prismatic", "prismatic3", "Поступательная пара"),
@@ -133,13 +133,7 @@ pub(super) fn solid_rows(id: &str) -> Vec<Row> {
         ],
         _ => cat::group(id),
     };
-    let mut menu = rows.to_vec();
-    if id == "%assemble"
-        && let Some(i) = menu.iter().position(|row| row.0 == "%joint")
-    {
-        menu.splice(i + 1..i + 1, KINEMATIC_PAIRS.iter().copied());
-    }
-    menu
+    rows.to_vec()
 }
 fn rows() -> impl Iterator<Item = &'static Row> {
     [
@@ -195,7 +189,7 @@ impl Editor {
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.sk_ui.close();
             self.sk_ui.solid.command = false;
-            if self.body_command() {self.sk_ui.solid.extra=None;}
+            if self.body_command() {self.cancel_body_command();}
         }
         self.step_window(ctx);
         self.view_window(ctx);

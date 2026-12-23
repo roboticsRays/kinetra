@@ -2,7 +2,10 @@
 //! The original relative pose is the zero for both travel and rotation.
 use super::*;
 mod planar_grips;
+mod components;
 mod rings;
+#[cfg(test)]
+mod bench;
 const PLACED_KINDS: [Joint; 7] = [
     Revolute,
     Prismatic,
@@ -44,7 +47,7 @@ impl Mount {
                     let angle = if m.flip { -turn.angle } else { turn.angle };
                     pose.rotate(self.normal, angle.to_radians(), self.point);
                 }
-                pose.t = add(pose.t, mul(self.normal, v));
+                pose.t = add(pose.t, mul(m.info.slot.unwrap_or(self.normal), v));
             }
             _ => {}
         }
@@ -63,8 +66,17 @@ pub(super) struct Rotation {
 #[serde(default)]
 pub(in crate::editor) struct JointInfo {
     pub name: String,
+    #[serde(skip_serializing_if="Option::is_none")]
+    pub(super) channel: Option<u64>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    pub(super) midplanes: Option<Box<relationships::Midplanes>>,
+    #[serde(skip_serializing_if="Option::is_none")]
+    pub(super) slot: Option<V>,
     pub hidden: bool,
     pub mount: Option<Mount>,
+    // Installation angle already included in the zero pose (relative).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) spin: Option<f64>,
     pub follower: bool,
     #[serde(skip_serializing_if = "Limits::empty")]
     pub(super) limits: Limits,
@@ -88,7 +100,7 @@ impl Mate {
     }
     pub(in crate::editor) fn tree_name(&self, k: usize) -> String {
         if self.info.name.is_empty() {
-            format!("{} {}", self.kind.label(), k + 1)
+            format!("{} {}", if self.info.slot.is_some(){"Палец в пазу"}else{self.kind.label()}, k + 1)
         } else {
             self.info.name.clone()
         }
@@ -119,18 +131,17 @@ impl Mate {
             } else if matches!(self.kind, Prismatic | Cylindrical | Screw) {
                 r.p = add(
                     r.p,
-                    mul(r.n, if self.flip { -self.value } else { self.value }),
+                    mul(self.info.slot.map_or(r.n, |u| q.dir(u)), if self.flip { -self.value } else { self.value }),
                 );
             }
             return Some(r);
         }
         if self.kind == Rigid {
-            let b = &d.parts[i];
+            // This is a display marker, so it needn't materialize the exact
+            // transformed solid for every rigid follower on every drag frame.
+            let (lo, hi) = d.parts[i].mesh_bounds_3d();
             return Some(Ref {
-                p: std::array::from_fn(|k| {
-                    let [a, b] = b.bounds(k);
-                    (a + b) / 2.
-                }),
+                p: std::array::from_fn(|k| (lo[k] as f64 + hi[k] as f64) * 0.5),
                 n: q.r[2],
             });
         }
@@ -149,16 +160,16 @@ impl Mate {
     }
 }
 #[derive(Clone, Copy)]
-struct Snap {
-    at: Ref,
-    label: &'static str,
+pub(super) struct Snap {
+    pub(super) at: Ref,
+    pub(super) label: &'static str,
 }
 fn project(r: Rect, p: &Projection, v: V) -> Pos2 {
     let [x, y, _] = p.point(v.map(|q| q as f32));
     r.min + vec2(x, y)
 }
 impl Part {
-    fn pivots(&self, id: u32, normal: V) -> Result<Vec<Snap>> {
+    pub(super) fn pivots(&self, id: u32, normal: V) -> Result<Vec<Snap>> {
         use solidcraft_engine::kernel::api::body_values::EdgeCurveKind;
         let b = self.pick_geometry()?;
         let mut out: Vec<Snap> = vec![];
@@ -241,6 +252,7 @@ impl Part {
 pub(super) struct JointEdit {
     i: usize,
     k: usize,
+    spin: f64,
     input: Motion,
     kind: Joint,
     axis: usize,
@@ -253,6 +265,7 @@ impl JointEdit {
             i,
             k,
             input: Motion::new(m, false),
+            spin: m.info.spin.unwrap_or_default(),
             kind: m.kind,
             axis: 0,
             reverse: false,
@@ -268,6 +281,13 @@ impl Mate {
         let mut m = self.clone();
         if kind == m.kind {
             return m;
+        }
+        m.info.spin = None;
+        if let Some(slot)=m.info.slot.take() && let Some(mount)=&mut m.info.mount {
+            let v=if m.flip {-m.value}else{m.value};
+            let delta=mul(sub(slot,mount.normal),v);
+            m.relative.t=add(m.relative.t,delta);
+            mount.point=add(mount.point,delta);
         }
         let Some(axis) = m.info.mount.as_mut() else {
             return m;
@@ -369,7 +389,7 @@ impl Document {
         let mut spec = doc.parts[i].spec.clone();
         spec.component.mates[k] = m;
         doc.parts[i] = Rc::new(self.parts[i].with_joint_spec(spec)?);
-        doc.solve()?;
+        doc.solve_movement(self)?;
         Ok(doc)
     }
 }
@@ -378,6 +398,8 @@ impl Document {
 pub(in crate::editor) struct Interaction {
     wizard: Option<Wizard>,
     drag: Option<Drag>,
+    pub(in crate::editor) component: Option<components::ComponentDrag>,
+    pub(in crate::editor) blocked_drag: bool,
     pub(super) edit: Option<JointEdit>,
     pub active: Option<(usize, usize)>,
     hover: Option<(usize, usize, Joint, Option<usize>)>,
@@ -394,6 +416,7 @@ struct Wizard {
     plane: planar::Selection,
     axis: usize,
     flip: bool,
+    spin: f64,
     motion: Motion,
     error: String,
 }
@@ -438,7 +461,7 @@ impl Document {
         if moving.iter().any(|i| base.contains(i)) {
             return Err("Выберите разные компоненты".into());
         }
-        if moving.iter().any(|&i| self.parts[i].spec.component.fixed) {
+        if moving.iter().any(|&i| self.grounded(i)) {
             return Err("Первый компонент закреплён. Поменяйте компоненты местами.".into());
         }
         let leader = |group: &[usize], hit: usize| {
@@ -488,7 +511,7 @@ impl Document {
                 .into());
             }
             let t = if follower { i } else { target };
-            c.mates.push(Mate {
+            let mut mate = Mate {
                 kind: if follower { Rigid } else { m },
                 target: t,
                 info: JointInfo {
@@ -514,13 +537,18 @@ impl Document {
                 flip: false,
                 a: 0,
                 b: 0,
-            });
+            };
+            if !follower && matches!(m, Rigid | Prismatic) {
+                mate.set_spin(w.spin)?;
+            }
+            c.mates.push(mate);
             d.parts[row] = Rc::new(self.parts[row].with_joint_spec(s)?);
         }
         d.selected = Some(i);
-        d.solve()?;
+        d.solve_pose(self)?;
         Ok((d, i, k))
     }
+    #[cfg(test)]
     fn with_joint_value(&self, i: usize, k: usize, value: f64) -> Result<Document> {
         self.with_joint_parameters(i, k, value, None, None)
     }
@@ -578,7 +606,7 @@ impl Document {
         }
         let mut d = self.clone();
         d.parts[i] = Rc::new(self.parts[i].with_joint_spec(s)?);
-        d.solve()?;
+        d.solve_movement(self)?;
         Ok(d)
     }
 }
@@ -595,12 +623,22 @@ impl Editor {
     pub(in crate::editor) fn dragging_joint(&self) -> bool {
         self.assembly.placement.drag.is_some()
     }
+    pub(in crate::editor) fn position_pending(&self) -> bool {
+        let placement = &self.assembly.placement;
+        !self.doc.views.mechanism.position.is_empty()
+            || placement.drag.as_ref().is_some_and(|drag| drag.changed)
+            || placement.component.as_ref().is_some_and(|drag| drag.moved(&self.doc))
+    }
     pub(in crate::editor) fn joint_interaction(&self) -> bool {
         let state = &self.assembly.placement;
         state.drag.is_some()
+            || state.component.is_some()
             || state.wizard.is_some()
             || state.edit.is_some()
             || self.assembly.drive.is_some()
+            || self.assembly.joint_angle.is_some()
+            || self.assembly.tools.is_some()
+            || self.assembly.relationship.is_some()
     }
     pub(in crate::editor) fn placement_prompt(&self) -> Option<&'static str> {
         let w = self.assembly.placement.wizard.as_ref()?;
@@ -750,6 +788,7 @@ impl Editor {
                             .show_ui(ui, |ui| {
                                 for k in PLACED_KINDS {
                                     if ui.selectable_value(&mut edit.kind, k, k.label()).changed() {
+                                        edit.spin = if k == m.kind { m.info.spin.unwrap_or_default() } else { 0. };
                                         edit.input = Motion::new(
                                             &m.retyped(
                                                 k,
@@ -762,6 +801,9 @@ impl Editor {
                             });
                     });
                     candidate = m.retyped(edit.kind, self.doc.parts[m.target].spec.component.pose);
+                    if matches!(edit.kind, Rigid | Prismatic) {
+                        angle::installation_field(ui, &mut edit.spin);
+                    }
                     if edit.kind != Rigid {
                         if edit.kind == Planar {
                             edit.plane.show(ui, &self.doc, true);
@@ -826,6 +868,11 @@ impl Editor {
                 });
             if open && !cancel {
                 if let Some(plan) = apply.or(preview) {
+                    if matches!(edit.kind, Rigid | Prismatic) && let Err(e) = candidate.set_spin(edit.spin) {
+                        edit.input.fail(e);
+                        self.assembly.placement.edit = Some(edit);
+                        return;
+                    }
                     match self.doc.revise_placed(i, k, candidate, plan) {
                         Ok(d) if apply.is_some() => {
                             self.change(d);
@@ -883,6 +930,7 @@ impl Editor {
                 }
                 if previous != w.kind {
                     w.motion = Motion::default();
+                    w.spin = 0.;
                     w.error.clear();
                     if matches!(w.kind, Some(Spherical | Planar)) {w.axis=0;w.flip=false;}
                     if w.kind == Some(Planar) {
@@ -921,6 +969,7 @@ impl Editor {
                             else {"Выберите центр поворота. Плоскость движения пройдёт через него параллельно выбранной."}
                         } else if kind==Spherical{"Выберите общий центр вращения на модели."}else if kind==Rigid{"Выберите точку соединения на модели."}else{"Выберите точку на оси. Для точной привязки используйте подсвеченные метки."});
                     }
+                    if matches!(kind, Rigid | Prismatic) { angle::installation_field(ui, &mut w.spin); }
                     if kind.is_pair(){
                         let plan=w.motion.show(ui,kind,None,w.reference().map(|r|r.n),false,w.pivot.is_some());
                         valid=plan.is_some();
@@ -1383,46 +1432,53 @@ fn label(p: &Painter, pos: Pos2, text: &str) {
 }
 impl Editor {
     fn markers(&self, r: Rect, proj: &Projection) -> Vec<(usize, usize, Grip)> {
+        self.joint_grips(r, proj, None)
+    }
+
+    // A hidden or off-screen marker still defines how its body may move.
+    fn joint_grips(&self, r: Rect, proj: &Projection, only: Option<(usize, usize)>) -> Vec<(usize, usize, Grip)> {
         let mut v = vec![];
         for (i, p) in self.doc.parts.iter().enumerate() {
-            if !self.in_scene(i) {
+            if only.map_or_else(|| !self.in_scene(i), |(j, _)| j != i) {
                 continue;
             }
             for (k, m) in p.spec.component.mates.iter().enumerate() {
-                if m.is_internal() || m.info.hidden || m.disabled || !self.in_scene(m.target) {
+                if m.disabled || only.map_or_else(
+                    || m.is_internal() || m.info.hidden || !self.in_scene(m.target),
+                    |(_, j)| j != k,
+                ) {
                     continue;
                 }
                 if let Some(axis) = m.world_axis(&self.doc, i) {
+                    if only.is_none() && !r.contains(project(r, proj, axis.p)) {
+                        continue;
+                    }
                     if let Some(plane) = m.info.plane {
-                        if r.contains(project(r, proj, axis.p)) {
-                            let parent = self.doc.parts[m.target].spec.component.pose;
-                            let u = parent.dir(plane.u);
-                            let axes = [u, cross(axis.n, u), axis.n];
-                            v.extend(
-                                Grip::planar(axis.p, axes, plane.turn.angle, r, proj)
-                                    .map(|g| (i, k, g)),
-                            );
-                        }
+                        let parent = self.doc.parts[m.target].spec.component.pose;
+                        let u = parent.dir(plane.u);
+                        let axes = [u, cross(axis.n, u), axis.n];
+                        v.extend(Grip::planar(axis.p, axes, plane.turn.angle, r, proj)
+                            .map(|g| (i, k, g)));
                         continue;
                     }
                     if let Some(ball) = m.info.ball {
-                        if r.contains(project(r, proj, axis.p)) {
-                            let parent = self.doc.parts[m.target].spec.component.pose;
-                            let axes = ball.axes.map(|a| parent.dir(a));
-                            v.extend(
-                                Grip::rings(axis.p, axes, m.coordinates(), r, proj)
-                                    .map(|g| (i, k, g)),
-                            );
-                        }
+                        let parent = self.doc.parts[m.target].spec.component.pose;
+                        let axes = ball.axes.map(|a| parent.dir(a));
+                        v.extend(Grip::rings(axis.p, axes, m.coordinates(), r, proj)
+                            .map(|g| (i, k, g)));
                         continue;
                     }
                     let angle = m.info.rotation.map_or(m.value, |t| t.angle);
-                    for g in
+                    for mut g in
                         Grip::handles(axis, m.kind, if m.flip { -angle } else { angle }, r, proj)
                     {
-                        if r.contains(g.center) {
-                            v.push((i, k, g));
+                        if g.kind==Prismatic && let Some(slot)=m.info.slot {
+                            let n=self.doc.parts[m.target].spec.component.pose.dir(slot);
+                            g=Grip::new(Ref{p:axis.p,n},0.,Prismatic,r,proj);
+                            g.paired=true;
+                            g.tip=g.center+g.line.normalized()*96.;
                         }
+                        v.push((i, k, g));
                     }
                 }
             }
@@ -1461,6 +1517,7 @@ impl Editor {
         if self.assembly.placement.edit.is_some()
             || self.assembly.editing.is_some()
             || self.assembly.drive.is_some()
+            || self.assembly.joint_angle.is_some()
         {
             return false;
         }
@@ -1552,37 +1609,23 @@ impl Editor {
                     self.message.clear();
                     return true;
                 }
-                let moved = if let Some(j) = g.channel {
-                    let mut plan = Plan {
-                        values: m.coordinates(),
-                        limits: m.ranges(),
-                        screw: None,
-                    };
-                    plan.values[j] = value;
-                    drag.original.with_plan(i, k, plan)
+                let (axis, coordinate) = if let Some(j) = g.channel {
+                    (j, value)
                 } else if let Some(lead) = m.info.screw
                     && g.kind == Revolute
                 {
-                    drag.original.with_joint_value(i, k, lead.travel(value))
-                } else if g.paired && g.kind == Revolute {
-                    drag.original.with_joint_parameters(
-                        i,
-                        k,
-                        m.value,
-                        None,
-                        Some(Rotation {
-                            angle: value,
-                            limits,
-                        }),
-                    )
+                    (0, lead.travel(value))
                 } else {
-                    drag.original.with_joint_value(i, k, value)
+                    (usize::from(g.paired && g.kind == Revolute), value)
                 };
+                // A failed step never replaces self.doc. The next pointer
+                // event must still cross the obstruction from the safe side.
+                let moved = drag.original.sample_segment(&self.doc, &[((i, k, axis), coordinate)]);
                 match moved {
                     Ok(doc) => {
-                        if g.slide.is_some() || g.paired {
-                            self.camera = doc.motion_camera(drag.camera, &drag.projection, r);
-                        }
+                        // An offset hinge changes the bounding box as it turns.
+                        // Keep the pivot under the original grab just as for sliders.
+                        self.camera = doc.motion_camera(drag.camera, &drag.projection, r);
                         self.doc = doc;
                         self.texture = None;
                         drag.applied = value;
@@ -1625,23 +1668,10 @@ impl Editor {
         if let Some((i, k, grip)) = nearest {
             self.assembly.placement.hover = Some((i, k, grip.kind, grip.channel));
             let m = &self.doc.parts[i].spec.component.mates[k];
-            if m.draggable() {
+            if m.draggable() && !self.doc.grounded(i) {
                 ui.ctx().set_cursor_icon(CursorIcon::Grab);
                 if ui.input(|s| s.pointer.primary_pressed()) {
-                    self.assembly.placement.active = Some((i, k));
-                    self.assembly.placement.drag = Some(Drag {
-                        original: Box::new(self.doc.clone()),
-                        i,
-                        k,
-                        grip,
-                        camera: self.camera,
-                        projection: proj,
-                        grab: pos,
-                        last: pos,
-                        value: grip.reading(m).0,
-                        applied: grip.reading(m).0,
-                        changed: false,
-                    });
+                    self.begin_joint_drag(i, k, grip, proj, pos);
                     return true;
                 }
             }

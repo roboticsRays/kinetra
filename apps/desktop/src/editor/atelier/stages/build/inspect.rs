@@ -142,7 +142,7 @@ impl Document {
                 lines.push(format!("Эскиз S{id} · {plane}"));
                 if let Some(b) = &s.book {
                     lines.push(format!("Команд эскиза · {}", b.ops.len()));
-                    if let Some(src) = b.live_source() {
+                    for src in b.sketch_sources().collect::<BTreeSet<_>>() {
                         lines.push(format!("Источник · S{src}"));
                     }
                 }
@@ -175,6 +175,10 @@ impl Document {
                     Stage::Detail(i) => {
                         let d = &s.details[i];
                         match &d.kind {
+                            Kind::Exclude => {
+                                lines.push(d.title());
+                                json!({"Тело":id})
+                            }
                             Kind::Model(op) => describe_op(op, &mut lines),
                             Kind::Finish { size, edges, .. } => {
                                 lines.push(d.title());

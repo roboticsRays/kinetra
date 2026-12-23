@@ -173,7 +173,7 @@ pub(super) fn rows(menu: &str) -> &'static [Row] {
             ("@files", "FileOutput", "Вставить SVG / DXF"),
             ("", "#image", "Изображение"),
             ("", "#mesh", "Сетка"),
-            ("@project", "Proj", "Проекция рёбер"),
+            ("@project", "Proj", "Проекция"),
         ],
         "assembly" => &[
             ("$assembly", "Boxes", "Сопряжения"),

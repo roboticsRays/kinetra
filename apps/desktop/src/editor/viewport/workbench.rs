@@ -203,6 +203,9 @@ fn example(id: &str, b: &str, q: [f64; 3], index: u32) -> V {
 }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct Node {
+    // Allocated only for construction axes used by associative arrays.
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    axis_id: Option<u64>,
     key: String,
     args: V,
     name: String,
@@ -346,7 +349,7 @@ fn session_with_placement(
     } else {
         Default::default()
     };
-    for part in &d.parts {
+    for (row, part) in d.parts.iter().enumerate() {
         if replaced.contains(&part.spec.model_id) {
             continue;
         }
@@ -367,7 +370,7 @@ fn session_with_placement(
                 .find(|o| o.component == component)
                 .ok_or("Нет экземпляра компонента")?;
             placed.name = name.clone();
-            placed.grounded = part.spec.component.fixed;
+            placed.grounded = d.grounded(row);
             component
         } else {
             0
@@ -673,6 +676,18 @@ impl Views {
         }
         names
     }
+    pub(in crate::editor) fn pin_pattern_axis(&mut self, name: &str) -> Result<u64> {
+        let next = self.nodes.iter().chain(&self.parked_nodes).filter_map(|n| n.axis_id)
+            .max().unwrap_or(0).checked_add(1).ok_or("Недопустимый номер оси")?;
+        let node = self.nodes.iter_mut().find(|n| n.name == name && matches!(n.geom,Some(Geom::Axis{..})))
+            .ok_or("Не найдена вспомогательная ось массива")?;
+        Ok(*node.axis_id.get_or_insert(next))
+    }
+    pub(in crate::editor) fn pattern_axis(&self, id: u64) -> Option<(&str,[f64;3],[f64;3])> {
+        let node = self.nodes.iter().find(|n| n.axis_id == Some(id))?;
+        let Geom::Axis { origin, dir } = node.geom.as_ref()? else {return None};
+        Some((&node.name, [origin.x,origin.y,origin.z], [dir.x,dir.y,dir.z]))
+    }
     pub(in crate::editor) fn remove_support(&mut self, i: usize) -> Result<()> {
         let n = self.nodes.get(i).ok_or("Построение не найдено")?;
         if self.supports.values().any(|name| name == &n.name) {
@@ -710,7 +725,11 @@ impl Views {
             return Err("Не более 64 построений".into());
         }
         let mut names = std::collections::BTreeSet::new();
+        let mut axis_ids = std::collections::BTreeSet::new();
         for n in self.nodes.iter().chain(&self.parked_nodes) {
+            if n.axis_id.is_some_and(|id| id==0 || !axis_ids.insert(id)) {
+                return Err("Повторяющийся или пустой номер оси".into());
+            }
             if !valid(&n.key, &n.args, DATUM)
                 || n.name.trim().is_empty()
                 || n.name.len() > 160
@@ -892,12 +911,11 @@ impl Document {
                 let name = args["occurrence"]
                     .as_str()
                     .ok_or("Укажите имя B и номер тела")?;
-                let part = self
+                let (row, _) = self
                     .finished_parts()
-                    .map(|(_, p)| p)
-                    .find(|p| format!("B{}", p.spec.model_id) == name)
+                    .find(|(_, p)| format!("B{}", p.spec.model_id) == name)
                     .ok_or("Нет выбранного компонента")?;
-                if part.spec.component.fixed {
+                if self.grounded(row) {
                     return Err("Нельзя перемещать зафиксированный компонент".into());
                 }
                 if args.get("joint").is_some() || self.finished_parts().count() < 2 {
@@ -1107,6 +1125,7 @@ impl Work {
         if self.key.starts_with("construct.") {
             let mut d = e.doc.clone();
             let mut n = Node {
+                axis_id: None,
                 key: self.key.clone(),
                 args,
                 name: self.name.trim().into(),
@@ -1118,6 +1137,7 @@ impl Work {
                 for name in d.views.supports.values_mut().filter(|v| **v == old.name) {
                     *name = n.name.clone();
                 }
+                n.axis_id = old.axis_id;
                 n.extent = old.extent;
                 *old = n;
             } else {
@@ -1556,6 +1576,7 @@ mod tests {
     }
     fn node(key: &str, args: V) -> Node {
         Node {
+            axis_id: None,
             key: key.into(),
             args,
             name: "Опора".into(),
@@ -2213,6 +2234,7 @@ mod tests {
         let mut e = Editor::new(Studio::new(build(Plate::SAMPLE).unwrap()));
         e.doc = d;
         e.controls.current = Some(Kind::Finish {
+            options: Default::default(),
             round: false,
             size: 1.,
             edges: vec![],
@@ -2423,7 +2445,7 @@ impl Editor{
         let mut k=d.views.nodes.len()+1;
         let label=DATUM.iter().find(|r|r.0==key).map_or("Опора",|r|r.1);
         while d.views.datum_names().any(|n|n==format!("{label} {k}")){k+=1;}
-        d.views.nodes.push(Node{key,args,extent:None,name:format!("{label} {k}"),geom:None});
+        d.views.nodes.push(Node{key,args,axis_id:None,extent:None,name:format!("{label} {k}"),geom:None});
         d.rebuild_datums()?;
         Ok(d)
     }

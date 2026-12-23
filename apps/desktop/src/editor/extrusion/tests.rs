@@ -95,6 +95,19 @@ fn preview_commit_cancel_edit_history_and_shared_source() -> Result<()> {
     assert!(e.doc.parts.is_empty());
     e.travel(true);
     assert!(!e.sketch_overlay.visible(&e.doc, 1));
+    e.last_sketch = Some(1);
+    e.begin_pull(None);
+    assert_eq!(e.pull.as_ref().and_then(|c| c.sketch), Some(1));
+    e.cancel_model_tool();
+    e.sketch_overlay.show(2, false);
+    e.begin_pull(None);
+    assert!(
+        e.pull
+            .as_ref()
+            .is_some_and(|c| c.faces_only && c.sketch.is_none())
+    );
+    e.cancel_model_tool();
+    e.sketch_overlay.show(2, true);
     e.sketch_overlay.show(1, true);
     assert!(e.sketch_overlay.visible(&e.doc, 1));
     assert_eq!(e.doc.parts[0].spec.component.group, "Вал");
@@ -1089,5 +1102,103 @@ fn revolution_sketch_axis_follows_source_and_rejects_crossing() -> Result<()> {
     near(next.parts[0].volume, 80. * std::f64::consts::PI);
     next.sketches[1] = section(4.);
     assert!(next.solve().is_err());
+    Ok(())
+}
+
+#[test]
+fn planar_face_source_joins_cuts_and_edits_without_sketch() -> Result<()> {
+    let d = doc();
+    let mut stock = auto(&d, 0);
+    stock.input.linked = false;
+    let mut d = stock.operation(&d)?;
+    d.sketches.clear();
+    let mut c = Command::new(&d, None, None)?;
+    c.select_face(&d, 0, upper(&d))?;
+    assert_eq!(c.input.selected, vec![0]);
+    near(c.profiles[0].area, 100.);
+    for (len, volume) in [(4., 1400.), (-3., 700.)] {
+        c.input.params.set_distance(0, len);
+        let out = reopen(&c.operation(&d)?)?;
+        near(out.parts[0].volume, volume);
+        assert!(out.sketches.is_empty());
+        let mut edit = Command::new(&out, None, Some((0, Some(0))))?;
+        edit.input.params.set_distance(0, 2.);
+        near(edit.operation(&out)?.parts[0].volume, 1200.);
+    }
+    Ok(())
+}
+#[test]
+fn planar_face_source_keeps_circular_hole_and_pose() -> Result<()> {
+    let profile = sketch(
+        1,
+        json!([
+            ["circle.center",{"center":[0,0],"radius":10,"connect":false}],
+            ["circle.center",{"center":[0,0],"radius":5,"connect":false}]
+        ]),
+    );
+    let mut d = Document {
+        sketches: vec![profile],
+        ..Default::default()
+    };
+    let mut c = Command::new(&d, Some(0), None)?;
+    c.toggle(
+        c.profiles
+            .iter()
+            .position(|p| !p.region.holes.is_empty())
+            .unwrap(),
+    );
+    d = c.operation(&d)?;
+    let mut s = d.parts[0].spec.clone();
+    s.component.pose.t = [15., 32., 7.];
+    d.parts[0] = Rc::new(s.make()?);
+    let mut c = Command::new(&d, None, None)?;
+    let side = d.parts[0]
+        .mesh
+        .tri_face
+        .iter()
+        .copied()
+        .find(|&id| Support::pick(&d.parts[0].mesh, id).is_err())
+        .unwrap();
+    assert!(c.select_face(&d, 0, side).is_err());
+    c.select_face(&d, 0, upper(&d))?;
+    assert_eq!(c.profiles[0].region.holes.len(), 1);
+    c.input.automatic = false;
+    c.input.mode = Mode::Component;
+    c.input.params.set_distance(0, 4.);
+    let out = reopen(&c.operation(&d)?)?;
+    near(out.parts[1].volume, 300. * std::f64::consts::PI);
+    let (a, b) = out.parts[1].world_box().unwrap();
+    for (actual, expected) in a
+        .into_iter()
+        .zip([5., 22., 17.])
+        .chain(b.into_iter().zip([25., 42., 21.]))
+    {
+        near(actual, expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn planar_face_selection_shares_plane_and_toggles_without_changing_stock() -> Result<()> {
+    let source = doc();
+    let mut stock = auto(&source, 0);
+    stock.input.linked = false;
+    let mut d = stock.operation(&source)?;
+    let mut copy = d.parts[0].spec.clone();
+    copy.model_id = d.next_id();
+    copy.component.pose.t[0] += 30.;
+    d.parts.push(Rc::new(copy.make()?));
+    let mut c = Command::new(&d, None, None)?;
+    let top = upper(&d);
+    let other = d.parts[0].mesh.tri_face.iter().copied().find(|&id| id != top).unwrap();
+    c.select_face(&d, 0, top)?;
+    assert!(c.select_face(&d, 0, other).is_err());
+    c.select_face(&d, 1, top)?;
+    assert_eq!(c.input.selected.len(), 2);
+    near(c.profiles[1].area, 100.);
+    c.select_face(&d, 1, top)?;
+    assert_eq!(c.input.selected, vec![0]);
+    near(d.parts[0].volume, 1000.);
+    near(d.parts[1].volume, 1000.);
     Ok(())
 }

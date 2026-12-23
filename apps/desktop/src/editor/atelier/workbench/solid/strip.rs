@@ -20,6 +20,47 @@ const BANKS: [(&str, &str, f32, &str); 8] = [
     ("%select", "ВЫБОР", 96., "%components"),
 ];
 impl Editor {
+    // Reserve the right end of the tab row, even when the tool strip is folded.
+    // The scene and the drag projection must keep their size during the gesture.
+    fn position_buttons(&mut self, ui: &Ui, row: Rect) -> f32 {
+        if !self.position_pending() {
+            return row.right();
+        }
+        let actions = [cat::CAPTURE_POSITION, cat::REVERT_POSITION];
+        let size = if row.height() < 30. { 12. } else { 13.5 };
+        let widths = actions.map(|(_, _, title)| width(ui, title, size, true) + 40.);
+        let compact = widths[0] + widths[1] + 12. > row.width() - 80.;
+        let mut right = row.right() - 5.;
+        let mut clicked = None;
+        for ((key, icon, title), w) in actions.into_iter().zip(widths).rev() {
+            let w = if compact { 32. } else { w };
+            let rect = box_at(right - w, row.top() + 2., w, row.height() - 5.);
+            let response = hit(ui, rect, ("position", key), true).on_hover_text(title);
+            let hover = response.hovered();
+            let primary = key == cat::CAPTURE_POSITION.0;
+            let at = if compact { rect.center() } else { rect.left_center() + vec2(16., 0.) };
+            if primary {
+                ui.painter().rect_filled(rect, 5., if hover { NAVY } else { BLUE });
+                check(ui, at, WHITE);
+            } else {
+                outline(ui, rect, 5., if hover { PALE } else { WHITE }, if hover { BLUE } else { LINE });
+                glyph(ui, icon, at, 17., true);
+            }
+            if !compact {
+                left(ui, at + vec2(13., 0.), title, size, true, if primary { WHITE } else { NAVY });
+            }
+            if response.clicked() {
+                clicked = Some(key);
+            }
+            right = rect.left() - 6.;
+        }
+        if let Some(key) = clicked {
+            self.sk_command(key);
+            ui.ctx().request_repaint();
+        }
+        right
+    }
+
     pub(super) fn solid_strip(&mut self, ui: &mut Ui, m: Metrics) {
         let r = ui.available_rect_before_wrap();
         let tiny = r.width() < 1300.;
@@ -33,9 +74,10 @@ impl Editor {
             self.sk_ui.solid.tab = 0;
         }
         let labels = visible.iter().map(|t| width(ui, t, h, true)).sum::<f32>();
-        let spacing = ((r.width() - start - 42. - labels) / visible.len() as f32).clamp(10., 33.);
         ui.painter().hline(start..=r.right(), y, line);
-        let tabs = Rect::from_min_max(pos2(start, r.top()), pos2(r.right() - 45., y));
+        let mut tabs = Rect::from_min_max(pos2(start, r.top()), pos2(r.right() - 45., y));
+        tabs.max.x = self.position_buttons(ui, tabs);
+        let spacing = ((tabs.width() - labels) / visible.len() as f32).clamp(10., 33.);
         ui.scope_builder(UiBuilder::new().max_rect(tabs), |ui| {
             ui.set_clip_rect(tabs.expand(2.));
             ScrollArea::horizontal()

@@ -483,7 +483,29 @@ impl Lab {
                 .take(4)
             {
                 let (code, _) = self.designation(i + 1);
-                ui.monospace(format!("{code}  {}", motor_readout(sim.motors[i])));
+                if let Some(tire) = self
+                    .scene
+                    .world
+                    .chassis
+                    .as_ref()
+                    .and_then(|c| c.traction.as_ref())
+                    .and_then(|g| {
+                        g.wheels
+                            .iter()
+                            .find(|t| Some(t.device) == self.scene.parts[i].device)
+                    })
+                {
+                    let mut wheel = sim.motors[i];
+                    wheel.rpm *= f32::from(tire.sign);
+                    let side = if tire.right < 0. {
+                        "левое"
+                    } else {
+                        "правое"
+                    };
+                    ui.monospace(format!("{code} · {side}  {}", motor_readout(wheel)));
+                } else {
+                    ui.monospace(format!("{code}  {}", motor_readout(sim.motors[i])));
+                }
             }
             for (i, _) in self
                 .scene

@@ -40,6 +40,32 @@ macro_rules! example {
 const LIGHT: &str = "Свет";
 const ANALOG: &str = "Аналоговые сигналы";
 const MOTION: &str = "Моторы";
+const ASSEMBLIES: &str = "Сборки";
+pub(super) const WHEEL: &str = "@example/TTWheel";
+pub(super) const ROVER: &str = "@example/TTRover";
+pub(super) const LINE_ROVER: &str = "@example/LineRover";
+pub(super) const SONAR_ROVER: &str = "@example/SonarRover";
+pub(super) fn assembly(path: &str) -> Result<Document> {
+    match path {
+        SONAR_ROVER => File::restore(serde_json::from_str(include_str!(
+            "../../../../../examples/SonarRover/Сборка.sldrcad"
+        ))?),
+        LINE_ROVER => File::restore(serde_json::from_str(include_str!(
+            "../../../../../examples/LineRover/Сборка.sldrcad"
+        ))?),
+        ROVER => File::restore(serde_json::from_str(include_str!(
+            "../../../../../examples/TTRover/Сборка.sldrcad"
+        ))?),
+        WHEEL => wheel_assembly(),
+        _ => Err("Неизвестный пример сборки".into()),
+    }
+}
+
+pub(super) fn wheel_assembly() -> Result<Document> {
+    File::restore(serde_json::from_str(include_str!(
+        "../../../../../examples/TTWheel/Сборка.sldrcad"
+    ))?)
+}
 const NANO: &str = "Nano";
 const ALL: &str = "Все";
 const SAMPLES: &[Example] = &[
@@ -106,6 +132,42 @@ const SAMPLES: &[Example] = &[
         "L298N · Прямой ход и разворот",
         "привод два канала торможение реверс"
     ),
+    Example {
+        name: "TTWheel",
+        group: MOTION,
+        title: "Мотор TT с колесом",
+        detail: "3D-сборка · Прямой ход и реверс",
+        keywords: "колесо колёса сопряжение вал реверс вращение сборка",
+        sketch: include_str!("../../../../../examples/TTWheel/Arduino/TTWheel.ino"),
+        circuit: include_str!("../../../../../examples/TTWheel/Arduino/TTWheel.sldrcircuit"),
+    },
+    Example {
+        name: "TTRover",
+        group: MOTION,
+        title: "Робот на двух моторах TT",
+        detail: "3D-полигон · Ход, реверс и повороты",
+        keywords: "полигон колёса физика шасси разворот робот движение сцепление сборка",
+        sketch: include_str!("../../../../../examples/TTRover/Arduino/TTRover.ino"),
+        circuit: include_str!("../../../../../examples/TTRover/Arduino/TTRover.sldrcircuit"),
+    },
+    Example {
+        name: "LineRover",
+        group: MOTION,
+        title: "Робот по чёрной линии",
+        detail: "2 мотора TT · 2 датчика линии · CAD",
+        keywords: "полигон датчик линии следование черной черная чёрная робот сборка line follower",
+        sketch: include_str!("../../../../../examples/LineRover/Arduino/LineRover.ino"),
+        circuit: include_str!("../../../../../examples/LineRover/Arduino/LineRover.sldrcircuit"),
+    },
+    Example {
+        name: "SonarRover",
+        group: MOTION,
+        title: "Робот объезжает препятствия",
+        detail: "Два мотора TT · HC-SR04 · CAD",
+        keywords: "робот полигон сборка ультразвуковой датчик расстояния дальномер объезд препятствий sonar hc sr04 hcsr04 trig echo pulseIn",
+        sketch: include_str!("../../../../../examples/SonarRover/Arduino/SonarRover.ino"),
+        circuit: include_str!("../../../../../examples/SonarRover/Arduino/SonarRover.sldrcircuit"),
+    },
     example!(
         "DriveBot",
         MOTION,
@@ -179,11 +241,30 @@ const SAMPLES: &[Example] = &[
 ];
 
 impl Example {
+    fn assembly(&self) -> Option<&'static str> {
+        match self.name {
+            "TTWheel" => Some(WHEEL),
+            "TTRover" => Some(ROVER),
+            "LineRover" => Some(LINE_ROVER),
+            "SonarRover" => Some(SONAR_ROVER),
+            _ => None,
+        }
+    }
     fn scene(&self) -> Scene {
-        Scene::decode(self.circuit).expect("tested, embedded Arduino circuit")
+        let mut scene = Scene::decode(self.circuit).expect("tested, embedded Arduino circuit");
+        if let Some(path) = self.assembly()
+            && let Some(link) = &mut scene.assembly
+        {
+            link.path = path.to_owned();
+        }
+        scene
     }
     fn matches(&self, group: &str, query: &str, lab: &Lab) -> bool {
-        if group != ALL && self.group != group && !(group == MOTION && self.group == NANO) {
+        if group != ALL
+            && self.group != group
+            && !(group == MOTION && self.group == NANO)
+            && !(group == ASSEMBLIES && self.assembly().is_some())
+        {
             return false;
         }
         if query.is_empty() {
@@ -212,6 +293,7 @@ pub(super) struct Gallery {
     query: String,
     group: &'static str,
     previews: Vec<Lab>,
+    thumbnails: std::collections::BTreeMap<&'static str, TextureHandle>,
 }
 
 impl Default for Gallery {
@@ -221,6 +303,7 @@ impl Default for Gallery {
             query: String::new(),
             group: ALL,
             previews: vec![],
+            thumbnails: Default::default(),
         }
     }
 }
@@ -238,6 +321,7 @@ impl Program {
             .inner;
         if let Some((item, run)) = result {
             self.open_sketch(item.name, item.sketch, item.scene());
+            self.request_demo = item.assembly().is_some();
             self.monitor = matches!(item.name, "RCTimer" | "SerialLed" | "SerialSG90");
             if let Some(lab) = &mut self.files[self.active].lab {
                 lab.focus_controls();
@@ -267,7 +351,7 @@ impl Gallery {
                     .color(INK),
             );
             ui.add_space(12.);
-            for group in [ALL, LIGHT, ANALOG, MOTION, NANO] {
+            for group in [ALL, LIGHT, ANALOG, MOTION, NANO, ASSEMBLIES] {
                 ui.selectable_value(&mut self.group, group, group);
             }
             if ui.available_size_before_wrap().x > 278. {
@@ -339,7 +423,13 @@ impl Gallery {
             for row in items.chunks(cols) {
                 ui.horizontal(|ui| {
                     for &(i, item) in row {
-                        if let Some(run) = card(ui, item, &self.previews[i], vec2(w, h)) {
+                        if let Some(run) = card(
+                            ui,
+                            item,
+                            &self.previews[i],
+                            vec2(w, h),
+                            &mut self.thumbnails,
+                        ) {
                             action = Some((item, run));
                         }
                     }
@@ -350,7 +440,13 @@ impl Gallery {
     }
 }
 
-fn card(ui: &mut Ui, item: &Example, preview: &Lab, size: Vec2) -> Option<bool> {
+fn card(
+    ui: &mut Ui,
+    item: &Example,
+    preview: &Lab,
+    size: Vec2,
+    thumbnails: &mut std::collections::BTreeMap<&'static str, TextureHandle>,
+) -> Option<bool> {
     let (r, main) = ui.allocate_exact_size(size, Sense::click());
     if !ui.is_rect_visible(r) {
         return None;
@@ -387,7 +483,38 @@ fn card(ui: &mut Ui, item: &Example, preview: &Lab, size: Vec2) -> Option<bool> 
         Stroke::new(1., if active { BLUE } else { LINE }),
         StrokeKind::Inside,
     );
-    preview.paint_preview(p, image.shrink(5.));
+    if let Some(sample) = item.assembly() {
+        if !thumbnails.contains_key(sample)
+            && let Ok(doc) = assembly(sample)
+        {
+            let mut camera = Camera {
+                zoom: 1.16,
+                ..Default::default()
+            };
+            if sample == LINE_ROVER {
+                camera.look([-0.45, 1., 0.38]);
+            } else if sample == SONAR_ROVER {
+                camera.look([0.3, 1., 0.22]);
+            }
+            let thumb = simulation::render(&doc, camera, [520, 280], None);
+            thumbnails.insert(
+                sample,
+                ui.ctx().load_texture(sample, thumb, TextureOptions::LINEAR),
+            );
+        }
+        if let Some(tex) = thumbnails.get(sample) {
+            let size = tex.size_vec2();
+            let ratio = (image.shrink(4.).size() / size).min_elem();
+            p.image(
+                tex.id(),
+                Rect::from_center_size(image.center(), size * ratio),
+                Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                WHITE,
+            );
+        }
+    } else {
+        preview.paint_preview(p, image.shrink(5.));
+    }
     p.rect_filled(play_rect, 8., if play.hovered() { BLUE } else { PALE });
     let c = play_rect.center();
     p.add(Shape::convex_polygon(
@@ -437,9 +564,16 @@ mod tests {
         assert_eq!(find(LIGHT, "монитор порта"), ["SerialLed"]);
         assert_eq!(find(MOTION, "sg90 монитор порта"), ["SerialSG90"]);
         assert_eq!(find(MOTION, "nema17"), ["CncShield", "Stepper"]);
+        assert_eq!(find(ASSEMBLIES, "колесо"), ["TTWheel"]);
+        assert_eq!(
+            find(ASSEMBLIES, "робот"),
+            ["TTRover", "LineRover", "SonarRover"]
+        );
+        assert_eq!(find(ASSEMBLIES, "hc-sr04"), ["SonarRover"]);
+        assert_eq!(find(ASSEMBLIES, "датчик линии"), ["LineRover"]);
         assert_eq!(find(NANO, "d9 serial"), ["SerialSG90"]);
         assert!(find(ALL, "d1").is_empty());
-        assert_eq!(find(MOTION, "d8 a0"), ["MotorKnob"]);
+        assert_eq!(find(MOTION, "d8 a0"), ["MotorKnob", "LineRover"]);
         assert_eq!(find(MOTION, "d2 d5 d8"), ["CncShield"]);
         assert_eq!(find(ANALOG, "ws2812b a0"), ["LevelMeter"]);
         assert_eq!(find(LIGHT, "потенциометр"), ["Rainbow"]);

@@ -143,6 +143,7 @@ pub(super) struct Support {
     pub id: u32,
     pub frame: Basis,
     pub patches: Vec<[Pt; 3]>,
+    pub edges: Vec<Vec<Pt>>,
 }
 fn side(a: Pt, b: Pt, p: Pt) -> f64 {
     (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
@@ -192,7 +193,13 @@ impl Support {
         let patches = triangles(m, id)
             .map(|t| t.map(|p| [dot(u, sub(p, o)), dot(v, sub(p, o))]))
             .collect();
-        Self { id, frame, patches }
+        let edges = m.edges.iter().zip(&m.edge_faces).enumerate()
+            .filter(|(i, (_, faces))| faces.contains(&id) && m.seams.get(*i) != Some(&true))
+            .map(|(_, (edge, _))| edge.iter().map(|q| {
+                let d = sub([q.x, q.y, q.z], o);
+                [dot(u, d), dot(v, d)]
+            }).collect()).collect();
+        Self { id, frame, patches, edges }
     }
     // The projected bounding box centre can be in a hole. Keep an interior
     // point of the selected face in its own coordinates, independent of mesh IDs.
@@ -595,6 +602,7 @@ mod tests {
             id: 0,
             frame: [[0.; 3]; 4],
             patches: vec![],
+            edges: vec![],
         };
         let corners = [[1., 0.], [0., 1.], [-1., 0.], [0., -1.]];
         for k in 0..4 {

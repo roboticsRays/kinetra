@@ -30,10 +30,12 @@ impl ModelImage {
                 .all(|v| v.is_finite() && v.abs() < 1e9)
     }
 }
-mod pattern;
+mod materials;
 mod modifiers;
+mod pattern;
 pub(super) struct Form {
     pattern: pattern::Pattern,
+    lattice: crate::editor::lattice::State,
     dimension: crate::editor::modify::Handle,
     axis: usize,
     key: &'static str,
@@ -42,10 +44,9 @@ pub(super) struct Form {
     count: usize,
     count_y: usize,
     error: String,
-    material: usize,
-    out: String,
+    material: materials::Selection,
 }
-const MATERIALS: [(&str, f64, [u8; 3]); 5] = [
+pub(in crate::editor) const MATERIALS: [(&str, f64, [u8; 3]); 5] = [
     ("Сталь", 7850., [154, 171, 193]),
     ("Алюминий", 2700., [200, 212, 227]),
     ("Латунь", 8500., [201, 153, 80]),
@@ -128,6 +129,10 @@ impl Editor {
             paint.add(Shape::mesh(mesh));
         }
     }
+    pub(in crate::editor) fn set_mesh_import_path(&mut self,path:String){
+        self.extra_action("mesh");
+        if let Some(f)=&mut self.sk_ui.solid.extra{f.text=path;}
+    }
     pub(super) fn extra_action(&mut self, key: &'static str) {
         if modifiers::accepts(key) {
             self.cancel_model_tool();
@@ -139,9 +144,8 @@ impl Editor {
         let v = match key {
             "ucs" => [o[0], o[1], o[2], 0.],
             "fastener" => [6., 20., 0., 0.],
-            "material" => [7850., 0., 0., 0.],
+            "material" | "library" => [7850., 0., 0., 0.],
             "eco" => [0., 0., 0., 0.],
-            "link" | "study" => [15., 1., 0., 0.],
             "thicken" => [2., 0., 0., 0.],
             "radial" => [360., 0., 0., 0.],
             "array" => [50., 50., 0., 0.],
@@ -151,7 +155,7 @@ impl Editor {
             _ => [40., 24., 12., 0.],
         };
         let text = match key {
-            "new" => "Компонент",
+            "library" => "Новый материал",
             "base" => "Основа",
             "form" => "Форма",
             "auto" => "Перемычка",
@@ -168,17 +172,17 @@ impl Editor {
             (3, 1)
         };
         self.sk_ui.solid.extra = Some(Form {
+            lattice:Default::default(),
             dimension: Default::default(),
             axis: 0,
-            pattern: pattern::Pattern::new(key=="radial"),
+            pattern: pattern::Pattern::new(key, self),
             key,
             text,
             v,
             count,
             count_y,
             error: String::new(),
-            material: 0,
-            out: String::new(),
+            material: Default::default(),
         });
     }
     pub(super) fn extra_dialog(&mut self, ctx: &Context) {
@@ -218,32 +222,10 @@ impl Editor {
                     ui.label("Введите коэффициент из декларации поставщика. Учитывается только выпуск материала.");
                     if f.v[0]>0.&&count>0{ui.heading(format!("{:.3} кг CO₂-экв.",mass*f.v[0]));}
                 }
-                "radial" | "array" => f.pattern_panel(ui, self),
-                "link"|"study"=>{
-                    let mut units = vec![];
-                    for i in self.selected_bodies().into_iter().take(if f.key == "link" { 2 } else { 1 }) {
-                        if let Some((kind, unit)) = self.doc.parts[i].spec.driver() {
-                            ui.label(format!("{} · {kind} ({})", self.doc.name(i), unit.trim()));
-                            units.push(unit);
-                        }
-                    }
-                    if units.is_empty() {
-                        ui.label("Выберите подвижный компонент с кинематической парой, углом или расстоянием.");
-                    }
-                    let label = match units.first().copied() {
-                        Some("°") => "Изменение угла, °",
-                        Some(_) => "Перемещение, мм",
-                        None => "Изменение",
-                    };
-                    measure(ui,label,&mut f.v[0]);
-                    if f.key=="link"{ui.label("Выберите два компонента с Ctrl.");measure(ui,"Отношение ходов",&mut f.v[1]);}
-                    if f.key=="study"{ui.add(DragValue::new(&mut f.count).range(2..=24).prefix("Шагов  "));}
-                }
                 "fastener"=>{ui.label("Цилиндрическая головка и стержень. Точка вставки берётся с выбранной грани.");pair(ui,&mut f.v,&["Диаметр, мм","Длина, мм"]);}
                 "thicken"=>{ui.label("Утолщение вдоль нормали выбранной грани.");measure(ui,"Толщина, мм",&mut f.v[0]);}
                 "auto"=>{ui.label("Выберите два тела с Ctrl для построения цилиндрической перемычки между их центрами.");measure(ui,"Диаметр, мм",&mut f.v[0]);}
-                "form"|"new"|"base"=>{ui.text_edit_singleline(&mut f.text);pair(ui,&mut f.v,&["Длина, мм","Ширина, мм","Высота, мм"]);if f.key=="form"{measure(ui,"Смещение вершины, мм",&mut f.v[3]);}}
-                "contacts"=>{ui.label("Выберите тела с Ctrl для проверки их взаимных пересечений.");}
+                "form"|"base"=>{ui.text_edit_singleline(&mut f.text);pair(ui,&mut f.v,&["Длина, мм","Ширина, мм","Высота, мм"]);if f.key=="form"{measure(ui,"Смещение вершины, мм",&mut f.v[3]);}}
                 "copy"=>{ui.label("Сопряжения сохранят ссылки на опорные компоненты.");pair(ui,&mut f.v,&["Сдвиг X","Сдвиг Y","Сдвиг Z"]);}
                 _=>{
                     if matches!(f.key,"mcmaster"|"traceparts"){
@@ -260,10 +242,9 @@ impl Editor {
                 }
             }
             if !f.error.is_empty(){ui.colored_label(Color32::DARK_RED,&f.error);}
-            if !f.out.is_empty(){ui.label(&f.out);}
             ui.separator();
             ui.horizontal(|ui|{
-                if f.key!="eco"&&ui.add_sized([155.,34.],Button::new(RichText::new(if matches!(f.key,"study"|"contacts"){"Рассчитать"}else{"Применить"}).color(WHITE)).fill(BLUE)).clicked(){action=true;}
+                if f.key!="eco"&&ui.add_sized([155.,34.],Button::new(RichText::new("Применить").color(WHITE)).fill(BLUE)).clicked(){action=true;}
                 if ui.add_sized([150.,34.],Button::new("Закрыть")).clicked(){remove=Some(usize::MAX);}
             });
         });
@@ -277,9 +258,8 @@ impl Editor {
         }
         if action {
             f.error.clear();
-            f.out.clear();
             match f.run(self) {
-                Ok(()) => open = !f.out.is_empty(),
+                Ok(()) => open = false,
                 Err(err) => f.error = err.to_string(),
             }
         }
@@ -290,10 +270,10 @@ impl Editor {
 }
 
 impl Form {
-    fn run(&mut self, e: &mut Editor) -> Result<()> {
+    pub(super) fn run(&mut self, e: &mut Editor) -> Result<()> {
         let mut doc = e.doc.clone();
-        let mut ids = e.selected_bodies();
-        if ids.is_empty() && e.current_hit().is_some() {
+        let mut ids = if self.is_pattern(){self.pattern.sources(e)}else{e.selected_bodies()};
+        if !self.is_pattern() && ids.is_empty() && e.current_hit().is_some() {
             ids.push(e.doc.selected.unwrap());
         }
         let selected = || {
@@ -313,7 +293,7 @@ impl Form {
                     e.viewport_action("origin_view");
                 }
             }
-            "form" | "new" | "base" | "auto" | "fastener" => {
+            "form" | "base" | "auto" | "fastener" => {
                 let mut name = self.text.trim().to_owned();
                 let id = doc.next_id();
                 let shapes = match self.key {
@@ -356,11 +336,10 @@ impl Form {
                         }
                     }
                 };
-                if self.key=="new" {doc.views.tree.instances.insert(id);}
                 doc.parts.push(part(id, &name, shapes)?);
                 doc.selected = Some(doc.parts.len() - 1);
             }
-            "copy" | "array" | "radial" => self.make_pattern(&mut doc, &ids)?,
+            "copy" | "array" | "radial" | "pattern.path" => self.make_pattern(&mut doc, &ids)?,
             "delete" => {
                 if ids.is_empty() {return Err("Выберите тела".into());}
                 return e.delete_selection();
@@ -368,9 +347,18 @@ impl Form {
             "exclude" => {
                 selected()?;
                 for &i in &ids {
-                    if !doc.hidden.contains(&i) {doc.hidden.push(i);}
+                    let mut spec = doc.parts[i].spec.clone();
+                    spec.insert_detail(Detail {
+                        id: 0,
+                        after: 0,
+                        disabled: false,
+                        expressions: Default::default(),
+                        kind: Kind::Exclude,
+                    });
+                    doc.parts[i] = Rc::new(spec.make()?);
                 }
-                doc.selected=(0..doc.parts.len()).find(|i|!doc.hidden.contains(i));
+                doc.selected =
+                    (0..doc.parts.len()).find(|i| !doc.hidden.contains(i) && !ids.contains(&i));
             }
             "arrange" => {
                 if ids.len() < 2 || a < 0. {
@@ -380,7 +368,7 @@ impl Form {
                 for &i in &ids {
                     let (lo, hi) = doc.parts[i].world_box().ok_or("Нет габаритов")?;
                     let mut s = doc.parts[i].spec.clone();
-                    if s.component.fixed || !s.component.mates.is_empty() {
+                    if doc.grounded(i) || !s.component.mates.is_empty() {
                         return Err("Размещать можно только свободные компоненты".into());
                     }
                     for j in 0..3 {
@@ -390,15 +378,17 @@ impl Form {
                     doc.parts[i] = Rc::new(s.make()?);
                 }
             }
+            "library" => self.save_material(&mut doc)?,
             "material" => {
                 selected()?;
                 if !(0.01..=50000.).contains(&a) {
                     return Err("Плотность должна быть от 0,01 до 50 000 кг/м³".into());
                 }
-                let (t, _, color) = MATERIALS[self.material];
+                let (t, _, color) = self.material.resolve(&doc);
+                let name = t.to_owned();
                 for &i in &ids {
                     let id = doc.parts[i].spec.model_id;
-                    doc.views.materials.insert(id, (t.into(), a));
+                    doc.views.materials.insert(id, (name.clone(), a));
                     doc.solid_finish(id, color);
                 }
             }
@@ -413,58 +403,6 @@ impl Form {
                 }
                 if doc.selected.is_some_and(|i| doc.hidden.contains(&i)) {
                     doc.selected = (0..doc.parts.len()).find(|i| !doc.hidden.contains(i));
-                }
-            }
-            "contacts" => {
-                if ids.len() < 2 {
-                    return Err("Выберите как минимум два тела".into());
-                }
-                let mut hits = 0;
-                for (k, &i) in ids.iter().enumerate() {
-                    for &j in &ids[k + 1..] {
-                        let v = solidarcad_step::overlap(doc.parts[i].body()?, doc.parts[j].body()?)?;
-                        if v > 1e-7 {
-                            self.out +=
-                                &format!("{} × {} · {:.3} мм³\n", doc.name(i), doc.name(j), v);
-                            hits += 1;
-                        }
-                    }
-                }
-                if hits == 0 {
-                    self.out = "Объёмных пересечений нет".into();
-                }
-                return Ok(());
-            }
-            "link" | "study" => {
-                if self.key == "link" && ids.len() != 2 {
-                    return Err("Для связи требуются два компонента".into());
-                }
-                let unit = doc.parts[selected()?].spec.driver().map_or("", |(_, unit)| unit);
-                let steps = if self.key == "study" { self.count } else { 1 };
-                for k in 1..=steps {
-                    doc = e.doc.clone();
-                    let t = a * k as f64 / steps as f64;
-                    for (j, &i) in
-                        ids.iter()
-                            .enumerate()
-                            .take(if self.key == "link" { 2 } else { 1 })
-                    {
-                        let mut spec = doc.parts[i].spec.clone();
-                        spec.drive(if j == 0 { t } else { t * b })?;
-                        doc.parts[i] = Rc::new(spec.make()?);
-                    }
-                    doc.solve()?;
-                    if self.key == "study" {
-                        let hits = doc.collisions();
-                        self.out += &format!(
-                            "Шаг {k} · {t:.2}{unit} · пересечений {} · ошибок {}\n",
-                            hits.iter().filter(|v| v.2.is_ok()).count(),
-                            hits.iter().filter(|v| v.2.is_err()).count()
-                        );
-                    }
-                }
-                if self.key == "study" {
-                    return Ok(());
                 }
             }
             "thicken" => {
@@ -526,7 +464,7 @@ impl Form {
                 image::load_from_memory(&img.png)?;
                 doc.views.images.push(img);
             }
-            "mesh" | "board" | "maker" | "mcmaster" | "traceparts" | "insert" => {
+            "mesh" | "board" | "maker" | "mcmaster" | "traceparts" => {
                 if !path.is_file() {
                     return Err("Укажите путь к существующему файлу".into());
                 }
@@ -583,7 +521,11 @@ impl Form {
             return Err("Превышен предел 100 тел".into());
         }
         doc.solve()?;
+        let revision = e.doc.revision;
         e.change(doc);
+        if self.is_pattern() && revision == e.doc.revision {
+            return Err(e.message.clone().into());
+        }
         Ok(())
     }
 }
@@ -592,49 +534,30 @@ impl Form {
 mod tests {
     use super::*;
     #[test]
-    fn pair_drives_link_and_study_use_the_same_coordinate() -> Result<()> {
+    fn assembly_menu_keeps_joint_and_motion_groups() {
         let menu = solid_rows("%assemble");
-        let at = menu.iter().position(|row| row.0 == "%joint").unwrap();
-        assert_eq!(&menu[at + 1..at + 3], KINEMATIC_PAIRS);
-        assert_eq!(menu.iter().filter(|row| row.0 != "-").count(), 19);
-        let mut e = Editor::new(Studio::new(crate::build(crate::Plate::SAMPLE)?));
-        e.draft = None;
-        e.doc = File::load(&crate::editor::home::sample_path("kinematic-pairs.sldrcad"))?;
-        let run = |e: &mut Editor, key, ids, delta, ratio| -> Result<String> {
-            e.pick_group(ids);
-            e.solid_action(key);
-            if key=="drive" {
-                e.test_drive_increment(delta)?;
-                return Ok(String::new());
-            }
-            let mut action = e.sk_ui.solid.extra.take().unwrap();
-            action.v = [delta, ratio, 0., 0.];
-            action.run(e)?;
-            Ok(action.out)
-        };
-        let pose = |e: &Editor, i: usize| e.doc.parts[i].spec.component.pose;
-        let (arm, slider) = (pose(&e, 1), pose(&e, 2));
-        let report = run(&mut e, "study", vec![2], 2., 0.)?;
-        assert!(report.contains("2.00 мм"));
-        assert!(pose(&e, 2) == slider);
-        run(&mut e, "drive", vec![1], 60., 0.)?;
-        assert!(pose(&e, 1) != arm && pose(&e, 2) == slider);
-        run(&mut e, "link", vec![1, 2], -60., -0.05)?;
-        assert!((pose(&e, 2).t[2] - slider.t[2] - 3.).abs() < 1e-6);
-        assert!((pose(&e, 1).t[0] - arm.t[0]).abs() < 1e-6);
-        let restored = File::restore(serde_json::from_slice(&e.doc.bytes()?)?)?;
-        assert!((restored.parts[2].spec.component.pose.t[2] - slider.t[2] - 3.).abs() < 1e-6);
-        e.travel(false);
-        assert!(pose(&e, 2) == slider);
-        Ok(())
+        assert_eq!(
+            menu.iter().map(|row| row.0).collect::<Vec<_>>(),
+            [
+                "%insert", "%new", "-",
+                "%joint", "%inplace", "%rigid", "-",
+                "%joint_angle", "%drive", "%link", "%study", "-",
+                "%capture_position", "%revert_position", "-",
+                "%contacts", "%contact_all",
+            ]
+        );
+        for key in ["%copy", "%origin", "%revolute", "%prismatic"] {
+            assert!(rows().any(|row| row.0 == key));
+        }
     }
+
 
     #[test]
     fn catalogue_order_and_operations() -> Result<()> {
         for (group, count) in [
             (cat::CREATE, 25),
             (cat::MODIFY, 25),
-            (cat::ASSEMBLE, 17),
+            (cat::ASSEMBLE, 13),
             (cat::CONSTRUCT, 20),
             (cat::INSPECT, 18),
             (cat::INSERT, 13),
@@ -650,23 +573,19 @@ mod tests {
             assert!(e.model_tool.is_none() && e.sk_ui.solid.extra.is_none());
         }
         for (key, n) in [
-            ("new", 1),
+            ("base", 1),
             ("material", 1),
             ("array", 3),
             ("radial", 5),
             ("copy", 6),
             ("fastener", 7),
             ("ucs", 7),
-            ("insert", 8),
         ] {
             e.nav.picks = None;
             // Exercise the legacy cardinal UCS inputs too. The ribbon now opens
             // the interactive construction editor, covered by construction_tests.
             if key=="ucs" {e.extra_action(key);} else {e.solid_action(key);}
             let mut action = e.sk_ui.solid.extra.take().unwrap();
-            if key == "insert" {
-                action.text = crate::editor::home::sample_path("cylinder.sldrcad");
-            }
             if key == "ucs" {
                 action.count_y = 0;
                 assert!(action.run(&mut e).is_err());

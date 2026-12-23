@@ -33,7 +33,9 @@ pub(super) fn uses_sketch(k: &str) -> bool {
 
 impl Op {
     pub(in crate::editor) fn section_sources(&self) -> impl Iterator<Item = u64> + '_ {
-        self.sections.iter().map(|c| c.id).filter(|&id| id != 0)
+        self.sections.iter().map(|c| c.id)
+            .chain(self.pattern_bindings().filter_map(|b| b.sketch()))
+            .filter(|&id| id != 0)
     }
     pub(in crate::editor) fn requires_v23(&self) -> bool {
         uses_sketch(&self.key) || !self.sections.is_empty()

@@ -78,6 +78,16 @@ fn pin_label(s: &Scene, Pin(i, k): Pin) -> String {
                 "Минус (−)"
             }
         ),
+        Component::HcSr04 => [
+            "VCC · 5 В",
+            "TRIG · Запуск",
+            "ECHO · Длительность эха",
+            "GND · Общий провод",
+        ][k as usize]
+            .into(),
+        Component::LineSensor => {
+            ["AO · Сигнал линии", "VCC · 5 В", "GND · Общий провод"][k as usize].into()
+        }
         Component::Pot => {
             ["Ползунок · SIG", "Крайний вывод (+)", "Крайний вывод (−)"][k as usize].into()
         }

@@ -3,6 +3,7 @@ mod extrusion;
 mod firmware;
 mod folder;
 mod exchange;
+mod lattice;
 mod home;
 mod model3;
 mod modify;
@@ -13,6 +14,7 @@ mod settings;
 pub(super) use workspace::theme;
 use workspace::*;
 mod assembly;
+mod gpu;
 mod model_tree;
 mod constraints;
 mod detail;
@@ -223,7 +225,8 @@ impl Profile {
                 .details
                 .iter()
                 .take(nd)
-                .filter(|d| d.after == stage && !d.disabled)
+                // Exclusion affects the assembly only. Keep the upstream solid for references.
+                .filter(|d| d.after == stage && !d.disabled && !matches!(d.kind, Kind::Exclude))
             {
                 (body, volume) = d
                     .run(&self, body, &mesh)
@@ -236,10 +239,14 @@ impl Profile {
         let local_box = body.bounds().ok().filter(valid_box);
         let mut part = Part {
             local_box,
+            local_shape: Default::default(),
+            mesh_box: Default::default(),
+            finish_cache: Default::default(),
             world_box: Default::default(),
             pick_body: Default::default(),
             local: None,
             local_body: Rc::new(body),
+            array_record: Default::default(),
             world_body: Default::default(),
             spec: self,
             mesh,
@@ -328,9 +335,13 @@ fn preview_frame(
 }
 struct Part {
     local_box: Option<BodyBox>,
+    local_shape: Rc<std::cell::OnceCell<assembly::LocalShape>>,
+    mesh_box: std::cell::OnceCell<([f32; 3], [f32; 3])>,
+    finish_cache: std::cell::RefCell<Option<viewport::ResolvedFinish>>,
     world_box: std::cell::OnceCell<Option<BodyBox>>,
     pick_body: std::cell::OnceCell<solidcraft_engine::kernel::Body>,
     local_body: Rc<solidarcad_step::Body>,
+    array_record: std::cell::OnceCell<Rc<str>>,
     world_body: std::cell::OnceCell<Rc<solidarcad_step::Body>>,
     local: Option<Rc<Mesh>>,
     spec: Profile,
@@ -339,6 +350,11 @@ struct Part {
     volume: f64,
 }
 impl Part {
+    // Display bounds follow the actual samples, which may omit B-rep extrema.
+    // All viewport overlays can share them for this immutable placement.
+    fn mesh_bounds_3d(&self) -> ([f32; 3], [f32; 3]) {
+        *self.mesh_box.get_or_init(|| view::scene_bounds(&[(&self.mesh, false)]))
+    }
     // Keep the exact local solid immutable across joint poses. The viewport
     // needs just a mesh. References, measurements and commits need the solid.
     fn body(&self) -> Result<&solidarcad_step::Body> {
@@ -477,6 +493,11 @@ impl File {
                 | "solidarcad.sketch/44"
                 | "solidarcad.sketch/45"
                 | "solidarcad.sketch/46"
+                | "solidarcad.sketch/47"
+                | "solidarcad.sketch/48"
+                | "solidarcad.sketch/49"
+                | "solidarcad.sketch/50"
+                | "solidarcad.sketch/51"
         ) || data.versions.len() > 16
             || data.profiles.len() > 100
             || data.sketches.len() > 100
@@ -496,9 +517,7 @@ impl File {
         doc.versions = data.versions;
         doc.sketches = data.sketches;
         doc.hidden = data.hidden;
-        for spec in data.profiles {
-            doc.parts.push(Rc::new(spec.make()?));
-        }
+        doc.parts = model3::arrays::restore_parts(data.profiles)?;
         doc.selected = data
             .selected
             .filter(|i| *i < doc.parts.len() && !doc.hidden.contains(i))
@@ -525,6 +544,11 @@ impl File {
                 | "solidarcad.sketch/44"
                 | "solidarcad.sketch/45"
                 | "solidarcad.sketch/46"
+                | "solidarcad.sketch/47"
+                | "solidarcad.sketch/48"
+                | "solidarcad.sketch/49"
+                | "solidarcad.sketch/50"
+                | "solidarcad.sketch/51"
         ))?;
         doc.restore_build_datums(!matches!(
             data.format.as_str(),
@@ -546,9 +570,15 @@ impl File {
                 | "solidarcad.sketch/44"
                 | "solidarcad.sketch/45"
                 | "solidarcad.sketch/46"
+                | "solidarcad.sketch/47"
+                | "solidarcad.sketch/48"
+                | "solidarcad.sketch/49"
+                | "solidarcad.sketch/50"
+                | "solidarcad.sketch/51"
         ))?;
         doc.check_build()?;
         doc.solve()?;
+        doc.recover_pattern_guides();
         Ok(doc)
     }
 }
@@ -560,6 +590,7 @@ struct DraftState {
 }
 struct Draft {
     backdrop: Option<atelier::Backdrop>,
+    sketch_visibility: std::collections::BTreeMap<u64, bool>,
     support_name: Option<String>,
     migrated: Option<Profile>,
     recovery: Option<std::path::PathBuf>,
@@ -586,6 +617,7 @@ impl Draft {
         let closed = !spec.points.is_empty();
         let mut d = Self {
             backdrop: None,
+            sketch_visibility: Default::default(),
             support_name: None,
             migrated: None,
             recovery: None,
@@ -921,7 +953,8 @@ pub struct Editor {
     draft: Option<Draft>,
     plane: usize,
     camera: Camera,
-    texture: Option<(Camera, [usize; 2], TextureHandle)>,
+    texture: Option<(Camera, [usize; 2], gpu::SceneTexture)>,
+    gpu: Option<gpu::Viewport>,
     message: String,
     path: String,
     export: String,
@@ -1008,6 +1041,7 @@ impl Editor {
             plane: 0,
             camera: Camera::default(),
             texture: None,
+            gpu: None,
             message: String::new(),
             path: "Деталь.sldrcad".into(),
             export: "Тело.step".into(),
@@ -1015,10 +1049,31 @@ impl Editor {
         }
     }
     fn change(&mut self, mut doc: Document) {
+        if doc.local_frame() != self.doc.local_frame()
+            && (doc.parts.iter().filter_map(|p| p.spec.base.as_ref())
+                .any(|op| op.pattern_bindings().any(|b| b.is_frame()))
+                || doc.views.empty_patterns.values().any(|d| d.guides.iter().flatten()
+                    .filter_map(|g| g.binding.as_ref()).any(|b| b.is_frame())))
+            && let Err(e) = doc.solve_edited_inputs()
+        {
+            self.message = e.to_string();
+            return;
+        }
+        if let Err(e) = doc.sync_drives(&self.doc) {
+            self.message = e.to_string();
+            return;
+        }
+        if let Err(e) = doc.check_contacts(&self.doc) {
+            self.message = e.to_string();
+            return;
+        }
+        doc.remember_position(&self.doc);
         doc.track_local_edits(&self.doc);
         self.commit_document(doc);
     }
     fn commit_document(&mut self, mut doc: Document) {
+        doc.prune_drives();
+        doc.capture_component_members(&self.doc);
         doc.sync_join_visibility();
         doc.views.supports.retain(|id, _| {
             doc.sketches
@@ -1041,6 +1096,10 @@ impl Editor {
         });
         doc.sync_sequence(&self.doc);
         doc.sync_build(&self.doc);
+        if let Err(e) = doc.track_configuration_edits(&self.doc) {
+            self.message = format!("Изменение не применено · {e}");
+            return;
+        }
         // Validate the final exact placement before recording a history step.
         if let Err(e) = doc.check_build().and_then(|_| {
             doc.parts.iter().try_for_each(|part| part.body().map(|_| ()))
@@ -1049,6 +1108,10 @@ impl Editor {
             return;
         }
         doc.sync_items();
+        if let Err(err) = doc.refresh_lattices(&self.doc) {
+            self.message = format!("Изменение не применено · {err}");
+            return;
+        }
         self.nav.reset_selection();
         self.step_list = None;
         self.cancel_model_tool();
@@ -1902,10 +1965,11 @@ impl Editor {
                 self.camera=preview.motion_camera(original,&projection,r);
             }
             std::mem::swap(&mut self.doc, &mut *preview);
+            self.texture = self.assembly.preview_texture.take();
             self.scene_content(ui,true);
             self.camera=original;
             std::mem::swap(&mut self.doc, &mut *preview);
-            self.texture=None;
+            self.assembly.preview_texture = self.texture.take();
             self.assembly.preview=Some(preview);
         } else {
             self.scene_content(ui,false);
@@ -1914,6 +1978,28 @@ impl Editor {
     fn scene_content(&mut self, ui: &mut Ui, playing:bool) {
         let (r, res) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         self.nav.scene_frame = Some((r, ui.ctx().pixels_per_point()));
+        if !playing {
+            self.handle_component_drag(ui, &res, r);
+            // Only the renderer sees the preview. Autosave, the tree and undo
+            // see the committed assembly until the mouse button is released.
+            if let Some(mut drag) = self.assembly.placement.component.take() {
+                let camera = self.camera;
+                if let Some(preview) = &mut drag.preview {
+                    self.camera = drag.camera;
+                    std::mem::swap(&mut self.doc, preview);
+                }
+                self.paint_scene_content(ui, r, res, true);
+                if let Some(preview) = &mut drag.preview {
+                    std::mem::swap(&mut self.doc, preview);
+                    self.camera = camera;
+                }
+                self.assembly.placement.component = Some(drag);
+                return;
+            }
+        }
+        self.paint_scene_content(ui, r, res, playing);
+    }
+    fn paint_scene_content(&mut self, ui: &mut Ui, r: Rect, res: Response, playing: bool) {
         let painter = ui.painter_at(r);
         if !self.doc.views.modules.ready(ui.ctx()) {
             painter.text(r.center(), Align2::CENTER_CENTER, "Подготовка моделей STEP…", FontId::proportional(16.), INK);
@@ -1933,9 +2019,21 @@ impl Editor {
             self.draw_triad(&painter,r);
             return;
         }
-        let joint_input = playing || (!self.body_command() && !self.direct_datum() && self.handle_joint_scene(ui, &res, r));
-        let fit =
-            !joint_input && !self.arranging() && !self.controls.dimension.dragging() && !self.pull.as_ref().is_some_and(|c| c.dragging()) && self.navigate_scene(ui, &res, r);
+        let joint_input = self.assembly.placement.blocked_drag
+            || (playing && self.assembly.picking.is_none())
+            || (!self.body_command()
+                && !self.direct_datum()
+                && !self.direct_shape()
+                && self.pull.is_none()
+                && self.model_tool.is_none()
+                && !self.controls.picking()
+                && self.handle_joint_scene(ui, &res, r));
+        let fit = !joint_input
+            && !self.arranging()
+            && !self.controls.dimension.dragging()
+            && !self.controls.second_dimension.dragging()
+            && !self.pull.as_ref().is_some_and(|c| c.dragging())
+            && self.navigate_scene(ui, &res, r);
         // Keep the cheaper frame between successive wheel / orbit events.
         // Schedule the final full-resolution frame even if the pointer stops.
         let now = ui.input(|s| s.time);
@@ -2076,18 +2174,24 @@ impl Editor {
             .is_none_or(|(cam, s, _)| *cam != render_camera || *s != size)
         {
             let trial=self.doc.selected.and_then(|i|self.trial_body(i).cloned().map(|p|(i,p)));
-            let mut parts: Vec<_> = self
-                .doc
-                .parts
-                .iter()
-                .enumerate()
+            let lattice=(0..self.doc.parts.len()).find_map(|i|self.lattice_preview(i).map(|m|(i,m)));
+            let mut selected = 0;
+            let visible: Vec<_> = self.doc.parts.iter().enumerate()
                 .filter(|(i, _)| self.in_scene(*i))
-                .map(|(i, p)| (&trial.as_ref().filter(|v|v.0==i).map_or(p,|v|&v.1).mesh, self.body_highlighted(i) && trial.is_none()))
-                .collect();
-            let selected = (0..self.doc.parts.len())
-                .filter(|i| self.in_scene(*i))
-                .position(|i| Some(i) == self.doc.selected)
-                .unwrap_or_default();
+                .enumerate()
+                .map(|(slot, (i, part))| {
+                    if Some(i) == self.doc.selected {
+                        selected = slot;
+                    }
+                    let body = trial.as_ref().filter(|v| v.0 == i).map_or(part, |v| &v.1);
+                    (body.as_ref(), self.body_highlighted(i) && trial.is_none())
+                }).collect();
+            let mut parts: Vec<_> = visible.iter().map(|(p, active)| (&p.mesh, *active)).collect();
+            if let Some((i, mesh)) = &lattice
+                && let Some(slot) = (0..self.doc.parts.len()).filter(|row| self.in_scene(*row)).position(|row| row == *i)
+            {
+                parts[slot] = (mesh.as_ref(), false);
+            }
             let cam = Camera {
                 zoom: render_camera.zoom * 1.14,
                 ..render_camera
@@ -2120,53 +2224,68 @@ impl Editor {
             if !self.solo && !show_neighbors && !self.doc.views.meshes.is_empty() {
                 finishes.resize_with(parts.len(), Default::default);
                 for source in self.doc.visible_stls() {
+                    if self.lattice_replacing(source.id){continue;}
                     for mesh in source.display() {
                         parts.push((mesh, false));
                         finishes.push(view::Finish {
                             base: Some([115, 163, 201, 255]),
-                            triangles: true,
+                            triangles: source.lattice.is_none(),
                             ..Default::default()
                         });
                     }
                 }
             }
-            let pick = if self.controls.picking() && trial.is_none() {
-                Some((self.controls.picked.as_slice(), &mut self.controls.pixels))
+            let frame = if self.editing_pattern().is_some() {
+                self.doc.body_bounds(None)
+            } else if trial.is_none() && lattice.is_none() && self.doc.no_extra_geometry() {
+                self.doc.body_bounds(if self.solo {self.doc.selected} else {None})
             } else {
                 None
             };
-            let (img, hits) = if show_neighbors {
-                view::isolate(
-                    &parts,
-                    selected,
-                    cam,
-                    size,
-                    self.nav.surround == 2,
-                    self.nav.pick_others,
-                    face,
-                    &finishes,
-                    pick,
-                )
+            let native = if !self.picking_plane && !self.controls.picking() && !show_neighbors
+                && trial.is_none() && lattice.is_none() && parts.len() == visible.len()
+                && let (Some(bounds), Some(gpu)) = (frame, self.gpu.as_mut())
+            {
+                gpu.draw(&visible, cam, size, bounds, face.map(|id| (selected, id)), &finishes)
             } else {
-                view::scene_finished(
-                    &parts,
-                    cam,
-                    size,
-                    face.map(|id| (selected, id)),
-                    pick,
-                    None,
-                    &finishes,
-                )
+                None
             };
+            let texture = native.unwrap_or_else(|| {
+                let pick = if self.controls.picking() && trial.is_none() {
+                    Some((self.controls.picked.as_slice(), &mut self.controls.pixels))
+                } else {
+                    None
+                };
+                let (img, hits) = if show_neighbors {
+                    view::isolate(
+                        &parts,
+                        selected,
+                        cam,
+                        size,
+                        self.nav.surround == 2,
+                        self.nav.pick_others,
+                        face,
+                        &finishes,
+                        pick,
+                    )
+                } else {
+                    view::scene_finished(
+                        &parts,
+                        cam,
+                        size,
+                        face.map(|id| (selected, id)),
+                        pick,
+                        frame,
+                        &finishes,
+                    )
+                };
 
-            if self.picking_plane {
-                self.sk_ui.face_picker.set_hits(hits);
-            }
-            self.texture = Some((
-                render_camera,
-                size,
-                ui.ctx().load_texture("scene", img, TextureOptions::LINEAR),
-            ));
+                if self.picking_plane {
+                    self.sk_ui.face_picker.set_hits(hits);
+                }
+                gpu::SceneTexture::Cpu(ui.ctx().load_texture("scene", img, TextureOptions::LINEAR))
+            });
+            self.texture = Some((render_camera, size, texture));
         }
         if let Some((_, _, tex)) = &self.texture {
             painter.image(
@@ -2185,8 +2304,17 @@ impl Editor {
         }
         self.paint_analysis(&painter, r);
         self.paint_joints(&painter, r, playing);
-        if joint_input { self.draw_triad(&painter, r); return; }
-        if self.body_command_overlay(ui,&res,&painter,fit) || self.finish_overlay(ui, &res, &painter, fit) { self.draw_triad(&painter,r); return; }
+        if joint_input {
+            self.draw_triad(&painter, r);
+            return;
+        }
+        if self.pick_direct_shape(&res)
+            || self.body_command_overlay(ui, &res, &painter, fit)
+            || self.finish_overlay(ui, &res, &painter, fit)
+        {
+            self.draw_triad(&painter, r);
+            return;
+        }
         if (res.clicked() || res.secondary_clicked())
             && !fit
             && let Some(pos) = res.interact_pointer_pos()

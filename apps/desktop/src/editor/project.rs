@@ -202,6 +202,27 @@ impl Document {
                     .iter()
                     .flat_map(|v| v.profiles.iter().chain(&v.sketches)),
             );
+        if !self.views.empty_patterns.is_empty()
+            || self.versions.iter().any(|v| !v.views.empty_patterns.is_empty())
+            || profiles.clone().filter_map(Profile::array_link).any(|l| l.carrier.is_some()
+                || l.definition.as_ref().is_some_and(|d| !d.excluded.is_empty()))
+        {
+            return "solidarcad.sketch/51";
+        }
+        if profiles.clone().any(|p| p.base.as_ref().is_some_and(|op| op.linked_axes())) {
+            return "solidarcad.sketch/50";
+        }
+        if profiles.clone().any(|p| {
+            p.base.as_ref().is_some_and(|op| op.path_binding().is_some())
+        }) {
+            return "solidarcad.sketch/49";
+        }
+        if self.views.modules.has_drives() || self.versions.iter().any(|v| v.views.modules.has_drives()) {
+            return "solidarcad.sketch/48";
+        }
+        if profiles.clone().any(|p| p.array_link().is_some()) {
+            return "solidarcad.sketch/47";
+        }
         if !self.views.meshes.is_empty() || self.versions.iter().any(|v| !v.views.meshes.is_empty())
             || profiles.clone().any(Profile::packed_snapshot)
         {
@@ -587,7 +608,7 @@ impl Document {
                     c.name.clone()
                 }),
                 quote(&c.group),
-                if c.fixed { "Да" } else { "Нет" },
+                if self.grounded(i) { "Да" } else { "Нет" },
                 format!("{:.4}", p.volume).replace('.', ","),
                 file
             ));
@@ -783,12 +804,13 @@ impl Editor {
         if copy && self.doc.parts.len() >= 100 {
             return Err("Предел — 100 тел".into());
         }
-        if !copy && spec.component.fixed && delta != [0.; 3] {
+        if !copy && self.doc.grounded(i) && delta != [0.; 3] {
             return Err("Сначала снимите фиксацию и примените".into());
         }
         spec.component = c;
         if copy {
             spec.component.source = None;
+            spec.refresh_pattern(None)?;
             spec.remap_owner(self.doc.next_id());
             spec.model_id = self.doc.next_id();
             spec.component.fixed = false;
@@ -823,7 +845,7 @@ impl Editor {
                         ui.strong(title);
                     }
                     ui.end_row();
-                    for (i, p) in self.doc.parts.iter().enumerate() {
+                    for (i, p) in self.doc.finished_parts() {
                         let c = &p.spec.component;
                         let mut shown = !self.doc.hidden.contains(&i);
                         if ui.checkbox(&mut shown, "").changed() {
@@ -839,7 +861,7 @@ impl Editor {
                             select = Some(i)
                         }
                         ui.label(&c.group);
-                        ui.label(if c.fixed {
+                        ui.label(if self.doc.grounded(i) {
                             "База"
                         } else {
                             "Свободно"

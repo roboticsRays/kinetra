@@ -75,10 +75,13 @@ def package_files(packages, binary, work, guide, helper, helper_dest):
     add("packaging/redos/kinetra.xml", "/usr/share/mime/packages/kinetra.xml")
     add("assets/ui/kinetra-icon.png", "/usr/share/icons/hicolor/128x128/apps/kinetra.png")
     for name in (guide, "project-workflow.md", "eskd-editor.md", "sketcher-ui-r55.md",
+                 "arrays-3d.md", "assembly-tools.md", "assembly-performance.md", "configurations.md",
                  "modify-3d.md", "construction-3d.md", "assembly-simulation.png", "assembly-placement.png",
                  "extrude-3d.md", "view3d-tools.md", "step-stl.md", "arduino-uno.md", "robot-simulation.md"):
         add(Path("docs") / name, f"{DOC}/{name}")
-    for path in sorted(Path("docs").glob("arduino-*.png")):
+    for path in sorted(Path("docs").glob("*.png")):
+        if not path.name.startswith(("arduino-", "line-", "sonar-", "rover-", "tt-")):
+            continue
         add(path, f"{DOC}/{path.name}")
     for path in sorted(Path("examples").rglob("*")):
         if path.suffix in {".sldrcad", ".sldrproj", ".sldrcircuit", ".ino", ".h", ".step", ".stl", ".json"}:

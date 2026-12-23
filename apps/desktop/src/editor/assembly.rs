@@ -1,4 +1,12 @@
 mod supports;
+mod mechanism;
+mod angle;
+mod position;
+mod shape;
+pub(super) use shape::LocalShape;
+mod tools;
+mod relationships;
+pub(super) use mechanism::Mechanism;
 mod limits;
 mod motion;
 mod screw;
@@ -91,7 +99,7 @@ impl Pose {
         self.r = self.r.map(f);
         self.t = add(center, f(sub(self.t, center)));
     }
-    fn validate(self) -> Result<()> {
+    pub(in crate::editor) fn validate(self) -> Result<()> {
         let [x, y, z] = self.r;
         if length(sub(cross(x, y), z)) > 1e-7
             || self.r.iter().any(|&v| (length(v) - 1.).abs() > 1e-7)
@@ -199,7 +207,16 @@ struct Ref {
     p: V,
     n: V,
 }
+impl Mate {
+    pub(in crate::editor) fn rigid_target(&self) -> Option<usize> {
+        (!self.disabled && matches!(self.kind, Rigid | Parent)).then_some(self.target)
+    }
+}
 impl Part {
+    pub(in crate::editor) fn shaft_face(&self, face: u32) -> Result<(V,V)> {
+        let axis = self.reference(face,true)?;
+        Ok((axis.p,axis.n))
+    }
     pub(super) fn local(&self) -> &Mesh {
         self.local.as_deref().unwrap_or(&self.mesh)
     }
@@ -213,21 +230,32 @@ impl Part {
         if !same_shape {
             return spec.make();
         }
+        self.with_local_geometry(spec)
+    }
+    // A clean instance reuses its seed's exact solid and tessellation.
+    pub(super) fn with_local_geometry(&self, spec: Profile) -> Result<Self> {
         let pose = spec.component.pose;
         pose.validate()?;
+        let unchanged = pose == self.spec.component.pose;
+        let same_id = spec.model_id == self.spec.model_id;
         let mut part = Self {
             spec,
             local_box: self.local_box,
+            local_shape: Rc::clone(&self.local_shape),
+            mesh_box: Default::default(),
+            finish_cache: if same_id { self.finish_cache.clone() } else { Default::default() },
             local_body: Rc::clone(&self.local_body),
+            array_record: self.array_record.clone(),
             local: self.local.clone(),
-            mesh: self.mesh.clone(),
+            mesh: if unchanged { &self.mesh } else { self.local() }.clone(),
             world_box: Default::default(),
             world_body: Default::default(),
             pick_body: Default::default(),
             step: Default::default(),
             volume: self.volume,
         };
-        if pose == self.spec.component.pose {
+        if unchanged {
+            part.mesh_box = self.mesh_box.clone();
             part.world_body = self.world_body.clone();
             part.world_box = self.world_box.clone();
             part.step = self.step.clone();
@@ -235,16 +263,16 @@ impl Part {
         }
         // Never accumulate frame-to-frame error. Transform the original
         // samples and normals, preserving all face and edge identifiers.
-        if let Some(local) = &self.local {
-            part.mesh.clone_from(local);
-        } else {
+        if self.local.is_none() {
             part.local = Some(Rc::new(self.mesh.clone()));
         }
         for v in part.mesh.positions.iter_mut().chain(part.mesh.edges.iter_mut().flatten()) {
             *v = pose.point([v.x, v.y, v.z]).into();
         }
-        for n in &mut part.mesh.normals {
-            *n = pose.dir([n.x, n.y, n.z]).into();
+        if pose.r != BASIS {
+            for n in &mut part.mesh.normals {
+                *n = pose.dir([n.x, n.y, n.z]).into();
+            }
         }
         Ok(part)
     }
@@ -462,6 +490,25 @@ impl Mate {
     fn project(&self, pose: &mut Pose, local: Ref, target: Ref) -> f64 {
         let a = local.world(*pose);
         let mut n = target.n;
+        if self.kind == Tangency && self.axis_support(1) {
+            let delta = sub(a.p, target.p);
+            if self.axis_support(0) {
+                if dot(a.n,n)<0. { n=mul(n,-1.); }
+                let angle=Self::align(pose,a,n);
+                let r=sub(delta,mul(n,dot(delta,n)));
+                let u=if length(r)<1e-10 { tangent(n) }else{ unit(r) };
+                let shift=sub(mul(u,self.value),r);
+                pose.t=add(pose.t,shift);
+                return angle.max(length(shift));
+            }
+            let radial=sub(a.n,mul(n,dot(n,a.n)));
+            let normal=if length(radial)<1e-10 {tangent(n)}else{unit(radial)};
+            let angle=Self::align(pose,a,normal);
+            let dist=if self.flip {self.value}else{-self.value};
+            let shift=dist-dot(delta,normal);
+            pose.t=add(pose.t,mul(normal,shift));
+            return angle.max(shift.abs());
+        }
         if self.kind == Axis {
             if dot(a.n, n) < 0. {
                 n = mul(n, -1.)
@@ -492,6 +539,7 @@ impl Mate {
                 target.n,
                 dot(target.n, delta) + if self.flip { -self.value } else { self.value },
             ),
+            Center if self.info.midplanes.is_some() => mul(target.n, dot(target.n,delta)),
             Center => delta,
             Contact | Offset => mul(
                 target.n,
@@ -570,25 +618,38 @@ impl Document {
         self.solve_with_outputs(Some(self.next_id()))
     }
     pub(in crate::editor) fn solve_with_outputs(&mut self, floor: Option<u64>) -> Result<()> {
+        self.solve_trial(floor, &[])
+    }
+    // Joint creation, previews and movement start from a solved assembly.
+    // Refresh dependencies as usual, but don't replay an identical, already
+    // validated sketch journal on each pointer event or animation frame.
+    fn solve_pose(&mut self, start: &Document) -> Result<()> {
+        self.solve_trial(None, &start.sketches)
+    }
+    fn solve_trial(&mut self, floor: Option<u64>, validated: &[Profile]) -> Result<()> {
         self.check_configurations()?;
         let mut trial = self.clone();
         trial.check_build_endpoints()?;
         trial.reconcile_outputs()?;
-        trial.solve_graph(floor)?;
+        trial.solve_graph(floor, validated)?;
         trial.rebuild_datums()?;
         // A datum can depend on an upstream body, while a downstream
         // extrusion can itself provide another datum. Resolve on the copy
         // only, and refuse a non-converging dependency before committing.
-        for pass in 0..=trial.views.supports.len() {
-            if !trial.sync_plane_sketches()? {
+        let axes = trial.pattern_axis_count();
+        let limit = trial.views.supports.len() + axes;
+        for pass in 0..=limit {
+            let moved = trial.sync_plane_sketches()?;
+            if !moved && (axes == 0 || !trial.pattern_axes_dirty()?) {
                 break;
             }
-            if pass == trial.views.supports.len() {
-                return Err("Цикл зависимостей плоскости и эскиза".into());
+            if pass == limit {
+                return Err("Цикл зависимостей вспомогательной геометрии, эскиза или массива".into());
             }
-            trial.solve_graph(floor)?;
+            trial.solve_graph(floor, validated)?;
             trial.rebuild_datums()?;
         }
+        trial.sync_empty_patterns()?;
         trial.sync_join_visibility();
         *self = trial;
         Ok(())
@@ -599,20 +660,20 @@ impl Document {
         } else {
             (i, false)
         };
-        self.parts[row] = Rc::new(spec.make()?);
+        self.parts[row] = Rc::new(self.make_instance_or_part(spec)?);
         Ok(changed)
     }
-    fn solve_graph(&mut self, floor: Option<u64>) -> Result<()> {
+    fn solve_graph(&mut self, floor: Option<u64>, validated: &[Profile]) -> Result<()> {
         // A changed output set invalidates the indices in both ready lists.
         // Restart only after committing the updated producer on the trial.
         for _ in 0..=100 {
-            if !self.graph_pass(floor)? {
+            if !self.graph_pass(floor, validated)? {
                 return Ok(());
             }
         }
         Err("Не удалось стабилизировать состав связанных частей".into())
     }
-    fn graph_pass(&mut self, floor: Option<u64>) -> Result<bool> {
+    fn graph_pass(&mut self, floor: Option<u64>, validated: &[Profile]) -> Result<bool> {
         let mut done = vec![false; self.parts.len()];
         let mut free = vec![false; self.sketches.len()];
         for _ in 0..self.parts.len() + self.sketches.len() {
@@ -622,8 +683,16 @@ impl Document {
                     continue;
                 }
                 let mut spec = self.sketches[i].clone();
+                // Compare after refreshing projections and source links. A
+                // moved support plane also invalidates this equality on pass 2.
                 spec.update_links(self)
-                    .and_then(|_| spec.validate_sketch())
+                    .and_then(|_| {
+                        if validated.get(i) == Some(&spec) {
+                            Ok(())
+                        } else {
+                            spec.validate_sketch()
+                        }
+                    })
                     .map_err(|e| format!("Эскиз #{} · {e}", spec.model_id))?;
                 self.sketches[i] = spec;
                 free[i] = true;
@@ -666,7 +735,12 @@ impl Document {
                     }
                 }
                 let c = &self.parts[i].spec.component;
-                let mut pose = c.pose;
+                let mut pose = if let Some(shaft) = self.views.modules.drive_pose(self.parts[i].spec.model_id) {
+                    if self.grounded(i) || c.mates.iter().any(|m| !m.disabled) {
+                        return Err(format!("{} уже на валу. Сначала снимите деталь с вала в панели «Электроника».", self.name(i)).into());
+                    }
+                    shaft
+                } else { c.pose };
                 let mut mates = c.mates.clone();
                 for m in &mut mates {
                     m.check_limits()?;
@@ -686,8 +760,11 @@ impl Document {
                             };
                             return Ok((q, q));
                         }
-                        let a = self.parts[i].reference(m.a, m.axis_support(0))?;
-                        let b = target.reference(m.b, m.axis_support(1))?;
+                        let mut a = self.parts[i].reference(m.a, m.axis_support(0))?;
+                        let mut b = target.reference(m.b, m.axis_support(1))?;
+                        if let Some(mid)=&m.info.midplanes {
+                            mid.resolve(&self.parts[i],target,&mut a,&mut b)?;
+                        }
                         if m.kind.is_pair() {
                             return Ok((a, m.orient_axis(b)));
                         }
@@ -720,7 +797,7 @@ impl Document {
                         ok = true;
                         break;
                     }
-                    if c.fixed {
+                    if self.grounded(i) {
                         return Err(format!("{} зафиксировано", self.name(i)).into());
                     }
                 }
@@ -784,10 +861,14 @@ impl Document {
 }
 #[derive(Default)]
 pub(super) struct Assembly {
+    tools: Option<tools::Tools>,
+    relationship: Option<relationships::Relationship>,
     pub(in crate::editor) placement: placed::Interaction,
     motion: Motion,
     pub(in crate::editor) drive: Option<motion::Drive>,
+    pub(in crate::editor) joint_angle: Option<angle::AngleInput>,
     pub(super) preview: Option<Box<Document>>,
+    pub(super) preview_texture: Option<(Camera, [usize; 2], gpu::SceneTexture)>,
     movable: bool,
     import: String,
     editing: Option<(usize, usize)>,
@@ -810,8 +891,14 @@ impl Editor {
         Ok(())
     }
     pub(super) fn mate_window(&mut self, ctx: &Context) {
-        if self.assembly.preview.take().is_some(){self.texture=None;}
+        if self.assembly.relationship.is_none() && self.assembly.joint_angle.is_none() {
+            self.assembly.preview = None;
+            self.assembly.preview_texture = None;
+        }
+        self.assembly_tools_panel(ctx);
+        self.relationship_panel(ctx);
         self.drive_panel(ctx);
+        self.angle_panel(ctx);
         self.placement_panel(ctx);
         if !self.assembly.open || self.draft.is_some() {
             return;
@@ -1080,14 +1167,22 @@ impl Editor {
 
 impl Assembly {
     pub(super) fn pick_face(&mut self, k: usize, face: (usize, u32)) {
+        if let Some(r) = &mut self.relationship {
+            self.picking = r.pick(k,face);
+            return;
+        }
         self.faces[k] = Some(face);
         self.picking = (self.kind.is_pair() && k == 0 && self.faces[1].is_none()).then_some(1);
     }
     pub fn clear(&mut self) {
+        self.tools = None;
+        self.relationship = None;
         self.placement = Default::default();
         self.motion = Motion::default();
         self.drive=None;
+        self.joint_angle = None;
         self.preview=None;
+        self.preview_texture = None;
         self.flip = false;
         self.editing = None;
         self.faces = [None; 2];
@@ -1887,12 +1982,6 @@ impl Editor {
         }
         self.assembly.open = true;
         self.assembly.kind = match key {
-            "mate_tangent" => Tangency,
-            "mate_angle" => Angle,
-            "mate_center" => Center,
-            "mate_align" => Parallel,
-            "rigid" => Rigid,
-            "joint" => Axis,
             "revolute" => Revolute,
             "prismatic" => Prismatic,
             _ => Contact,
@@ -1905,9 +1994,6 @@ impl Editor {
             self.assembly.picking = self.assembly.faces.iter().position(Option::is_none);
             self.solo = false;
             self.texture = None;
-        }
-        if key == "contact_all" {
-            self.assembly.report = Some(self.doc.collisions());
         }
     }
 }

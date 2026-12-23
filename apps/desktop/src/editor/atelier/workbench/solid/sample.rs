@@ -245,6 +245,9 @@ impl Editor {
         self.path = "Манипулятор.sldrcad".into();
         if let Some(base) = std::env::var_os("SKETCH_INPUT_CAPTURE") {
             std::fs::create_dir_all(&base)?;
+            // Concurrent menu captures use the same sample file.
+            static CAPTURE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            let _guard = CAPTURE.lock().unwrap_or_else(|e| e.into_inner());
             let path = std::path::Path::new(&base).join(&self.path);
             std::fs::write(&path, self.doc.bytes()?)?;
             self.doc = File::load(path.to_str().unwrap())?;

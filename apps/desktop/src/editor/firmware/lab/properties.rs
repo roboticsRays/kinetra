@@ -69,7 +69,13 @@ pub(super) fn reading(kind: Component, value: Option<f64>) -> (String, &'static 
 }
 
 impl Lab {
-    pub(in crate::editor::firmware) fn adjust(&mut self, id: usize, value: u64, mv: Option<u32>, dragging: bool) {
+    pub(in crate::editor::firmware) fn adjust(
+        &mut self,
+        id: usize,
+        value: u64,
+        mv: Option<u32>,
+        dragging: bool,
+    ) {
         let part = &self.scene.parts[id - 1];
         let value = value.clamp(*part.value_range().start(), *part.value_range().end());
         if part.value == value && part.millivolts == mv {
@@ -123,6 +129,8 @@ impl Lab {
         if !matches!(
             kind,
             Pot | Resistor
+                | LineSensor
+                | HcSr04
                 | Ceramic
                 | Electrolytic
                 | CncShield
@@ -202,6 +210,18 @@ impl Lab {
                 });
                 if ui.available_width() > 120. && kind == Electrolytic {
                     ui.small("Полярный");
+                }
+            }
+            HcSr04 => {
+                ui.label("HC-SR04 · 2–400 см");
+                if wide {
+                    ui.small("TRIG ≥ 10 мкс · ECHO 58 мкс/см · Вперёд по +Y");
+                }
+            }
+            LineSensor => {
+                ui.label("AO · Белый 0 → Чёрный 1023");
+                if wide {
+                    ui.small("Оптика вниз · До 15 мм от пола в CAD");
                 }
             }
             Pot => {

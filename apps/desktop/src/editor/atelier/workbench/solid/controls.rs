@@ -136,7 +136,7 @@ impl Editor {
             let quick = if self.folder.is_some() {
                 [
                     if self.is_assembly() {
-                        ("%relations", "Boxes", "Сопряжения", 148.)
+                        ("%joint", "joint3", "Соединение", 148.)
                     } else {
                         ("%send_assembly", "Boxes", "В сборку", 112.)
                     },

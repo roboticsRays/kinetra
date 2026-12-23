@@ -11,6 +11,8 @@ impl Draw<'_> {
             Resistor => self.banded(part),
             Ceramic | Electrolytic => self.capacitor(part),
             Pot => self.knob(part),
+            LineSensor => self.line_sensor(state),
+            HcSr04 => self.sonar(state),
             Ws2812b => self.strip(
                 part,
                 if preview {
@@ -100,6 +102,84 @@ impl Draw<'_> {
             }
             self.label(6., 71., 13., COLORS[0], "+");
             self.label(46., 71., 13., INK, "−");
+        }
+    }
+    fn sonar(&self, state: Option<(&Simulation, usize)>) {
+        self.rect(0., 3., 184., 90., 6., rgb(0x102f58));
+        self.rect(0., 0., 184., 89., 6., rgb(0x1662a5));
+        for x in [7., 177.] {
+            for y in [7., 81.] {
+                self.dot(x, y, 4.2, GOLD);
+                self.dot(x, y, 2.7, DARK);
+            }
+        }
+        for x in [37., 147.] {
+            for (dy, r, c) in [
+                (3., 29., 0x133259),
+                (0., 29., 0x829aae),
+                (-1., 27., 0xe9f0f3),
+                (0., 23., 0x718091),
+                (0., 21.5, 0x263646),
+            ] {
+                self.dot(x, 36. + dy, r, rgb(c));
+            }
+            for n in -4..=4 {
+                let d = n as f32 * 4.;
+                let h = (400. - d * d).sqrt();
+                self.line(x + d, 36. - h, x + d, 36. + h, 1., rgb(0x52667c));
+                self.line(x - h, 36. + d, x + h, 36. + d, 1., rgb(0x52667c));
+            }
+        }
+        self.label(92., 18., 10., WHITE, "HC-SR04");
+        self.rect(67., 30., 50., 20., 3., DARK);
+        let text = state
+            .and_then(|(sim, i)| sim.sonar(i)?.mm)
+            .map_or_else(|| "US".to_string(), |d| format!("{:.1}", d / 10.));
+        self.label(92., 40., 12., rgb(0x57f7de), &text);
+        self.label(92., 59., 10., WHITE, "см");
+        for (x, label) in [(32., "VCC"), (72., "TRIG"), (112., "ECHO"), (152., "GND")] {
+            self.label(x, 76., 11., WHITE, label);
+            self.rect(x - 7., 86., 14., 16., 2., DARK);
+            self.dot(x, 94., 4., GOLD);
+        }
+    }
+    fn line_sensor(&self, state: Option<(&Simulation, usize)>) {
+        self.rect(1., 3., 130., 77., 7., rgb(0x075449));
+        self.rect(1., 0., 130., 77., 7., rgb(0x078570));
+        self.rect(9., 7., 61., 34., 5., DARK);
+        for (x, c) in [(26., 0x2373c4), (53., 0x231e40)] {
+            self.dot(x, 24., 12., rgb(0x0b1528));
+            self.dot(x, 24., 9., rgb(c));
+            self.dot(x - 3., 21., 3., rgb(0x9fc6ec));
+        }
+        let output = state.and_then(|(s, i)| {
+            (!s.signals.unpowered[i])
+                .then(|| s.signals.at(solidarcad_firmware::Pin(i + 1, 0)))
+                .flatten()
+        });
+        self.dot(
+            82.,
+            15.,
+            4.,
+            if output.is_some() {
+                rgb(0x9afa6e)
+            } else {
+                rgb(0x044e41)
+            },
+        );
+        self.label(105., 15., 10., WHITE, "LINE");
+        self.rect(78., 24., 45., 17., 3., DARK);
+        self.label(
+            100.,
+            32.,
+            12.,
+            WHITE,
+            &output.map_or_else(|| "IR".into(), |v| v.to_string()),
+        );
+        for (x, label) in [(26., "AO"), (66., "VCC"), (106., "GND")] {
+            self.label(x, 53., 11., WHITE, label);
+            self.dot(x, 69., 7., GOLD);
+            self.dot(x, 69., 4., DARK);
         }
     }
     fn knob(&self, part: &Part) {

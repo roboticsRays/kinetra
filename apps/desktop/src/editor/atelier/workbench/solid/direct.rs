@@ -8,6 +8,8 @@ pub(super) struct Edit {
     key: &'static str,
     rev: u64,
     refs: Vec<Ref>,
+    selected: Vec<viewport::Hit>,
+    closed_shell: bool,
     geo: construction::Construction,
     hit: Option<(usize, u32, [f64; 3])>,
     input: String,
@@ -37,6 +39,8 @@ impl Edit {
             key,
             rev,
             refs: vec![],
+            selected: vec![],
+            closed_shell: false,
             geo: Default::default(),
             hit: None,
             input: match key {
@@ -90,12 +94,16 @@ impl Edit {
         if hit != self.hit {
             self.hit = hit;
             self.dirty = true;
-            if self.full() || hit.is_none() {
-                self.refs.clear();
+            if let Some(h) = e.current_hit() {
+                if self.selected.last().is_some_and(|p| p.body != h.body) || self.closed_shell {
+                    self.selected.clear();
+                }
+                self.selected.retain(|p| p.id != h.id);
+                self.selected.push(h);
+            } else {
+                self.selected.clear();
             }
-            if let Some((i, _, p)) = hit {
-                self.refs.push((i, p));
-            }
+            self.refs = self.selected.iter().map(|h| (h.body, h.point)).collect();
         }
         if !self.dirty {
             return;
@@ -126,7 +134,18 @@ impl Edit {
             self.error = "Укажите ненулевое расстояние".into();
             return;
         }
-        let result = e.direct_trial(self.key, v, self.direction, self.chain, self.round);
+        let result = e.direct_faces(
+            self.key,
+            v,
+            self.direction,
+            self.chain,
+            self.round,
+            if self.closed_shell {
+                &[]
+            } else {
+                &self.selected
+            },
+        );
         match result {
             Ok(d) => self.trial = Some(Box::new(d)),
             Err(err) => self.error = err.to_string(),
@@ -134,6 +153,73 @@ impl Edit {
     }
 }
 impl Editor {
+    pub(in crate::editor) fn direct_shape(&self) -> bool {
+        self.sk_ui.solid.direct.as_ref().is_some_and(Edit::shape)
+    }
+    pub(in crate::editor) fn pick_direct_shape(&mut self, res: &Response) -> bool {
+        let Some(d) = self.sk_ui.solid.direct.as_ref().filter(|d| d.shape()) else {
+            return false;
+        };
+        let r = res.rect;
+        if d.dragging {
+            return true;
+        }
+        if let Some(proj) = self.scene_projection(r) {
+            let xy = |q: &cad_values::Vec3| {
+                let [x, y, _] = proj.point([q.x as f32, q.y as f32, q.z as f32]);
+                r.min + vec2(x, y)
+            };
+            let p = Painter::new(res.ctx.clone(), res.layer_id, r);
+            for h in &d.selected {
+                let mesh = &self.doc.parts[h.body].mesh;
+                for (line, faces) in mesh.edges.iter().zip(&mesh.edge_faces) {
+                    if (d.closed_shell || faces.contains(&h.id)) && line.len() > 1 {
+                        p.add(Shape::line(
+                            line.iter().map(xy).collect(),
+                            Stroke::new(1.7, BLUE),
+                        ));
+                    }
+                }
+            }
+        }
+        let Some(pos) = res.hover_pos() else {
+            return true;
+        };
+        let Some(hit) = self
+            .hits_at(r, pos)
+            .ok()
+            .and_then(|v| v.first().copied())
+            .filter(|h| !h.is_cut())
+        else {
+            return true;
+        };
+        self.preview_hit(res, hit);
+        if res.clicked() {
+            let d = self.sk_ui.solid.direct.as_mut().unwrap();
+            let chosen = if !d.closed_shell
+                && let Some(idx) = d
+                    .selected
+                    .iter()
+                    .position(|p| p.body == hit.body && p.id == hit.id)
+            {
+                d.selected.remove(idx);
+                d.selected.last().copied()
+            } else {
+                Some(hit)
+            };
+            d.dirty = true;
+            d.hit = None;
+            d.refs.clear();
+            if let Some(h) = chosen {
+                self.select_hit(h);
+            } else {
+                self.clear_model_selection();
+            }
+            self.texture = None;
+            res.ctx.request_repaint();
+        }
+        true
+    }
     pub(in crate::editor) fn stop_direct(&mut self) {
         if self.sk_ui.solid.direct.take().is_some() {
             self.texture = None;
@@ -293,8 +379,9 @@ impl Editor {
                 if form.section("Отображение",&mut d.folded[2]){
                     if form.checkbox("Предпросмотр",&mut d.preview){self.texture=None;}
                     let tip=match d.key{
-                        "shell"=>"Выбранная грань станет проёмом. Задайте толщину стенок корпуса.",
-                        "offset_face"=>"Тяните стрелку вдоль нормали к грани. Для точной настройки удерживайте Shift.",
+                        "shell" if d.closed_shell=>"Выберите тело. Оно станет полым без внешних проёмов.",
+                        "shell"=>"Выберите грани для проёмов. Повторный щелчок снимает выбор.",
+                        "offset_face"=>"Выберите грани одного тела. Тяните стрелку вдоль нормали. Для точной настройки удерживайте Shift.",
                         _=>d.prompt()
                     };
                     let galley=form.ui.painter().layout(tip.into(),font(form.ui,13.,false),MUTED,w-49.);
@@ -483,6 +570,7 @@ impl Form<'_> {
             {
                 e.clear_model_selection();
                 d.refs.clear();
+                d.selected.clear();
                 d.hit = None;
                 d.dirty = true;
             }
@@ -504,7 +592,13 @@ impl Form<'_> {
             r.left_center() + vec2(20., 0.),
             16.,
         );
-        let label = if d.refs.is_empty() { "Выбрать" } else { "1 грань" };
+        let counts = format!("Граней · {}", d.refs.len());
+        let label = match d.refs.len() {
+            0 => "Выбрать",
+            _ if d.closed_shell => "1 тело",
+            1 => "1 грань",
+            _ => counts.as_str(),
+        };
         left(
             self.ui,
             r.left_center() + vec2(36., 0.),
@@ -593,41 +687,55 @@ impl Form<'_> {
         if self.section("Выбор", &mut d.folded[0]) {
             self.choose_ref(d, e);
             if shell {
-                d.dirty |= self.checkbox("Цепочка касательных", &mut d.chain);
+                if self.checkbox("Замкнутая оболочка", &mut d.closed_shell) {
+                    d.dirty = true;
+                    d.selected = e.current_hit().into_iter().collect();
+                    d.refs = d.selected.iter().map(|h| (h.body, h.point)).collect();
+                    if d.closed_shell {
+                        d.round = false;
+                    }
+                }
+                if !d.closed_shell {
+                    d.dirty |= self.checkbox("Цепочка касательных", &mut d.chain);
+                }
             }
         }
         self.line();
         if self.section("Параметры", &mut d.folded[1]) {
             if shell {
-                let r = self.field("Тип оболочки");
-                outline(self.ui, r, 5., WHITE, LINE);
-                for (j, t) in ["Острые", "С радиусом"].iter().enumerate() {
-                    let b = box_at(
-                        r.left() + 3. + r.width() / 2. * j as f32,
-                        r.top() + 3.,
-                        r.width() / 2. - 6.,
-                        r.height() - 6.,
-                    );
-                    let on = d.round == (j == 1);
-                    if on {
-                        outline(self.ui, b, 4., PALE, BORDER);
+                if !d.closed_shell && d.selected.len() <= 1 {
+                    let r = self.field("Тип оболочки");
+                    outline(self.ui, r, 5., WHITE, LINE);
+                    for (j, t) in ["Острые", "С радиусом"].iter().enumerate() {
+                        let b = box_at(
+                            r.left() + 3. + r.width() / 2. * j as f32,
+                            r.top() + 3.,
+                            r.width() / 2. - 6.,
+                            r.height() - 6.,
+                        );
+                        let on = d.round == (j == 1);
+                        if on {
+                            outline(self.ui, b, 4., PALE, BORDER);
+                        }
+                        if self.w > 300. {
+                            let glyph = if j == 0 { "hollow" } else { "softer" };
+                            solid_icon(self.ui, glyph, b.left_center() + vec2(12., 0.), 15.);
+                        }
+                        center(
+                            self.ui,
+                            b.center() + vec2(if self.w > 300. { 10. } else { 0. }, 0.),
+                            t,
+                            if self.w > 300. { 12.5 } else { 11. },
+                            on,
+                            if on { BLUE } else { NAVY },
+                        );
+                        if hit(self.ui, b, ("round", j), true).clicked() {
+                            d.round = j == 1;
+                            d.dirty = true;
+                        }
                     }
-                    if self.w > 300. {
-                        let glyph = if j == 0 { "hollow" } else { "softer" };
-                        solid_icon(self.ui, glyph, b.left_center() + vec2(12., 0.), 15.);
-                    }
-                    center(
-                        self.ui,
-                        b.center() + vec2(if self.w > 300. { 10. } else { 0. }, 0.),
-                        t,
-                        if self.w > 300. { 12.5 } else { 11. },
-                        on,
-                        if on { BLUE } else { NAVY },
-                    );
-                    if hit(self.ui, b, ("round", j), true).clicked() {
-                        d.round = j == 1;
-                        d.dirty = true;
-                    }
+                } else {
+                    d.round = false;
                 }
                 d.dirty |= self.choice(
                     "Направление",

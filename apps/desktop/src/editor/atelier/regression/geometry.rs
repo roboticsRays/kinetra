@@ -71,6 +71,8 @@ fn projection_insert_remove_split_and_merge() {
     let edge = |y| vec![[0., y], [10., y]];
     let mut op = Studio2::project_op(&edge(0.), false);
     let mut l = Link {
+        sketch_curve: None,
+        model_edge: false,
         source_id: 1,
         source: 0,
         level: None,
@@ -446,6 +448,8 @@ fn drag_scaling() {
                 assert_eq!(editor.projections.len(), 4);
                 for (edge, path) in editor.projections.iter().enumerate() {
                     b.links.push(Link {
+                        sketch_curve: None,
+                        model_edge: false,
                         source_id: 1,
                         source: 0,
                         edge,

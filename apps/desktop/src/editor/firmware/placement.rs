@@ -15,18 +15,22 @@ struct FrameCache {
     revision: u64,
     selection: Option<usize>,
     texture: TextureHandle,
-    // u16::MAX is the background or a mechanical part. Rack limits mounts to 200.
+    // Keep the original CAD face id for selecting a wheel bore.
+    bodies: Vec<(u32, u32)>,
     pixels: Vec<u16>,
 }
 impl FrameCache {
-    fn pick(&self, r: Rect, p: Pos2) -> Option<usize> {
+    fn pixel(&self, r: Rect, p: Pos2) -> Option<usize> {
         if !r.contains(p) {
             return None;
         }
         let [w, h] = self.size;
         let x = (((p.x - r.left()) / r.width() * w as f32) as usize).min(w - 1);
         let y = (((p.y - r.top()) / r.height() * h as f32) as usize).min(h - 1);
-        let index = self.pixels[x + y * w];
+        Some(x + y * w)
+    }
+    fn pick(&self, r: Rect, p: Pos2) -> Option<usize> {
+        let index = self.pixels[self.pixel(r, p)?];
         (index != u16::MAX).then_some(index as usize)
     }
 }
@@ -47,7 +51,180 @@ pub(super) struct Placement {
     drag: Option<Drag>,
     scroll: bool,
     hint: String,
+    form: Option<drive::Form>,
+    trial: Option<drive::Drive>,
 }
+impl Placement {
+    fn cancel_mate(&mut self) {
+        self.trial = None;
+        self.form = None;
+        self.hint.clear();
+        self.cache = None;
+    }
+
+    fn shaft_controls(
+        &mut self,
+        ui: &mut Ui,
+        doc: &Document,
+        m: &Mount,
+        scene: Option<&Scene>,
+    ) -> Option<Document> {
+        let rack = &doc.views.modules;
+        let attached = |i: usize| {
+            rack.drives
+                .iter()
+                .any(|d| d.part == doc.parts[i].spec.model_id && d.matches(m))
+        };
+        if self.form.is_none() {
+            for i in (0..doc.parts.len()).filter(|&i| attached(i)) {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(format!("На валу · {}", doc.name(i)));
+                    if ui.small_button("Изменить").clicked() {
+                        self.form = Some(drive::Form::for_part(doc, i, m));
+                    }
+                });
+            }
+            if ui
+                .button(RichText::new("Сопрячь с валом").strong().color(BLUE))
+                .clicked()
+            {
+                let free = |i: usize| {
+                    let c = &doc.parts[i].spec.component;
+                    !doc.grounded(i)
+                        && !c.mates.iter().any(|m| !m.disabled)
+                        && !doc.hidden.contains(&i)
+                        && !doc.join_hidden.contains(&doc.parts[i].spec.model_id)
+                        && !rack
+                            .drives
+                            .iter()
+                            .any(|d| d.part == doc.parts[i].spec.model_id)
+                };
+                let choice = doc
+                    .selected
+                    .filter(|i| free(*i))
+                    .or_else(|| (0..doc.parts.len()).find(|i| free(*i)))
+                    .or_else(|| (0..doc.parts.len()).find(|&i| attached(i)))
+                    .or(doc.selected)
+                    .or_else(|| (!doc.parts.is_empty()).then_some(0));
+                if let Some(i) = choice {
+                    self.hint.clear();
+                    self.form = Some(drive::Form::for_part(doc, i, m));
+                } else {
+                    self.hint = "Добавьте тело или вставьте деталь в сборку.".into();
+                }
+            }
+            if !self.hint.is_empty() {
+                ui.colored_label(Color32::from_rgb(170, 75, 25), &self.hint);
+            }
+        }
+        let mut form = self.form?;
+        ui.separator();
+        ui.strong("Сопряжение с валом");
+        ui.small("Щёлкните по детали или цилиндрической стенке отверстия в 3D.");
+        let current = doc.parts.iter().position(|p| p.spec.model_id == form.part);
+        ComboBox::from_id_salt("shaft-body")
+            .width(ui.available_width() - 8.)
+            .selected_text(current.map_or_else(|| "Выберите деталь".into(), |i| doc.name(i)))
+            .show_ui(ui, |ui| {
+                for (i, p) in doc.parts.iter().enumerate() {
+                    if !doc.join_hidden.contains(&p.spec.model_id)
+                        && ui
+                            .selectable_label(
+                                Some(i) == current,
+                                format!("{} · {}", i + 1, doc.name(i)),
+                            )
+                            .clicked()
+                    {
+                        form = drive::Form::for_part(doc, i, m);
+                    }
+                }
+            });
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(&mut form.keep, false, "Соосно");
+            ui.selectable_value(&mut form.keep, true, "Как есть")
+                .on_hover_text("Сохранить текущую позу относительно корпуса мотора");
+        });
+        if !form.keep {
+            let fit = &mut form.fit;
+            if let Some(face) = fit.face {
+                ui.label(format!("Ось цилиндра · грань {}", face + 1));
+                if ui.small_button("По центру детали").clicked() {
+                    fit.face = None;
+                }
+            } else {
+                ui.horizontal(|ui| {
+                    ui.label("Ось детали");
+                    for (i, label) in ["X", "Y", "Z"].into_iter().enumerate() {
+                        ui.selectable_value(&mut fit.axis, i, label);
+                    }
+                });
+            }
+            ui.checkbox(&mut fit.negative, "Другой конец вала");
+            ui.checkbox(&mut fit.flip, "Перевернуть деталь");
+            ui.horizontal(|ui|{
+                ui.label("Сдвиг");
+                ui.add(DragValue::new(&mut fit.offset).speed(0.1).range(-1e5..=1e5).suffix(" мм"))
+                    .on_hover_text("От торца вала до ближней стороны детали. Отрицательный сдвиг задаёт глубину посадки.");
+            });
+            ui.horizontal(|ui| {
+                ui.label("Угол");
+                ui.add(
+                    DragValue::new(&mut fit.phase)
+                        .speed(1.)
+                        .range(-3600.0..=3600.)
+                        .suffix("°"),
+                );
+            });
+        }
+        let result = form.build(doc, m, scene);
+        self.form = Some(form);
+        if let Err(e) = &result {
+            ui.colored_label(Color32::from_rgb(177, 68, 31), e.to_string());
+        }
+        let trial = result.ok();
+        if self.trial != trial {
+            self.trial = trial;
+            self.cache = None;
+        }
+        ui.add_space(5.);
+        let bound = doc
+            .parts
+            .iter()
+            .position(|p| p.spec.model_id == form.part)
+            .is_some_and(attached);
+        let (apply, detach, cancel) = ui
+            .horizontal_wrapped(|ui| {
+                let apply = ui
+                    .add_enabled(
+                        self.trial.is_some(),
+                        primary(if bound {
+                            "Применить"
+                        } else {
+                            "Закрепить"
+                        }),
+                    )
+                    .clicked();
+                let detach = bound && ui.button("Снять с вала").clicked();
+                (apply, detach, ui.button("Отмена").clicked())
+            })
+            .inner;
+        if apply || detach {
+            let mut next = doc.clone();
+            if detach {
+                next.views.modules.drives.retain(|d| d.part != form.part);
+            } else if let Some(d) = self.trial.take() {
+                next.views.modules.set_drive(d);
+            }
+            self.cancel_mate();
+            return Some(next);
+        }
+        if cancel {
+            self.cancel_mate();
+        }
+        None
+    }
+}
+
 fn on_plane(
     proj: &view::Projection,
     r: Rect,
@@ -100,6 +277,11 @@ impl Editor {
             .and_then(|l| l.scene.assembly.as_ref())
             .map(|l| l.id);
         let mounts = &self.doc.views.modules.mounts;
+        if mounts.iter().any(|m| Some(m.circuit) == circuit && m.kind=="hc-sr04") {
+            self.camera.look([0.3,1.,0.22]);
+        }else if mounts.iter().any(|m| Some(m.circuit) == circuit && m.kind == "line") {
+            self.camera.look([-0.45, 1., 0.35]);
+        }
         let selected = mounts
             .iter()
             .find(|m| Some(m.circuit) == circuit)
@@ -173,35 +355,39 @@ impl Editor {
                     return;
                 }
                 ui.separator();
-                ui.strong(format!("В сборке · {count}"));
                 let mounts = &self.doc.views.modules.mounts;
                 let state = &mut self.code.placement;
                 if !mounts.iter().any(|m| Some(id(m)) == state.selected) {
+                    state.cancel_mate();
                     state.selected = mounts.first().map(id);
                     state.drag = None;
                 }
-                ScrollArea::vertical()
-                    .id_salt("mounts")
-                    .max_height((ui.available_height() * 0.32).clamp(86., 226.))
-                    .show(ui, |ui| {
-                        for m in mounts {
-                            let selected = state.selected == Some(id(m));
-                            let text = if m.hidden {
-                                format!("{} · скрыт", m.name)
-                            } else {
-                                m.name.clone()
-                            };
-                            let res = ui.selectable_label(selected, text);
-                            if selected && state.scroll {
-                                res.scroll_to_me(None);
-                                state.scroll = false;
+                if state.form.is_none() {
+                    ui.strong(format!("В сборке · {count}"));
+                    ScrollArea::vertical()
+                        .id_salt("mounts")
+                        .max_height((ui.available_height() * 0.32).clamp(86., 226.))
+                        .show(ui, |ui| {
+                            for m in mounts {
+                                let selected = state.selected == Some(id(m));
+                                let text = if m.hidden {
+                                    format!("{} · скрыт", m.name)
+                                } else {
+                                    m.name.clone()
+                                };
+                                let res = ui.selectable_label(selected, text);
+                                if selected && state.scroll {
+                                    res.scroll_to_me(None);
+                                    state.scroll = false;
+                                }
+                                if res.on_hover_text(&m.name).clicked() {
+                                    state.cancel_mate();
+                                    state.selected = Some(id(m));
+                                    state.drag = None;
+                                }
                             }
-                            if res.on_hover_text(&m.name).clicked() {
-                                state.selected = Some(id(m));
-                                state.drag = None;
-                            }
-                        }
-                    });
+                        });
+                }
                 let mut changed = None;
                 if let Some(i) = mounts.iter().position(|m| Some(id(m)) == state.selected) {
                     let mut m = mounts[i].clone();
@@ -209,8 +395,41 @@ impl Editor {
                     ui.separator();
                     ui.label(RichText::new(&m.name).strong().color(BLUE));
                     ui.small(&model.file);
+                    if m.kind=="hc-sr04"{
+                        ui.small("Излучатели смотрят вдоль +Y модуля. Сектор 15°, дальность 2–400 см.");
+                        if ui.small_button("Со стороны излучателей").clicked(){
+                            self.camera.look(m.pose().dir([0.,1.,0.]).map(|d| d as f32));
+                            self.camera.fit();
+                            self.texture=None;
+                        }
+                    }
+                    if m.kind == "line" {
+                        ui.small("Оптика на 10 мм вдоль +Y. Луч направлен по −Z, дальность до 15 мм.");
+                        if ui.small_button("Показать оптику").clicked() {
+                            let dir = m.pose().dir([0., 0., -1.]);
+                            self.camera.look(dir.map(|d| d as f32));
+                            self.camera.fit();
+                            self.texture = None;
+                        }
+                    }
                     if let Some(e) = model.error() {
                         ui.colored_label(Color32::RED, e);
+                    }
+                    if m.motor() {
+                        let scene = self.code.files.iter()
+                            .filter_map(|s| s.lab.as_ref().map(|lab| &lab.scene))
+                            .find(|scene| scene.assembly.as_ref().is_some_and(|link| link.id == m.circuit));
+                        if let Some(doc) = state.shaft_controls(ui, &self.doc, &m, scene) {
+                            let before = self.doc.revision;
+                            self.change(doc);
+                            if self.doc.revision == before {
+                                self.code.placement.hint = self.message.clone();
+                            }
+                            return;
+                        }
+                        if state.form.is_some() {
+                            return;
+                        }
                     }
                     ui.horizontal(|ui| {
                         ui.checkbox(&mut m.hidden, "Скрыть");
@@ -332,10 +551,29 @@ impl Editor {
         let origin = ui
             .input(|s| s.pointer.press_origin())
             .or_else(|| res.interact_pointer_pos());
-        if (res.clicked() || res.drag_started_by(PointerButton::Primary))
+        if st.form.is_some()
+            && res.clicked()
+            && let Some(p) = origin
+            && let Some(frame) = &st.cache
+            && let Some(px) = frame.pixel(r, p)
+            && let Some(m) = rack.mounts.iter().find(|m| Some(id(m)) == st.selected)
+        {
+            let (part, face) = frame.bodies[px];
+            if let Some(body) = self.doc.parts.get(part as usize) {
+                let mut form = drive::Form::for_part(&self.doc, part as usize, m);
+                if body.shaft_face(face).is_ok() {
+                    form.fit.face = Some(face);
+                    form.keep = false;
+                }
+                st.form = Some(form);
+                st.cache = None;
+                ui.ctx().request_repaint();
+            }
+        } else if (res.clicked() || res.drag_started_by(PointerButton::Primary))
             && let Some(p) = origin
             && let Some(i) = index(p)
         {
+            st.cancel_mate();
             let mount = &rack.mounts[i];
             st.selected = Some(id(mount));
             st.scroll = true;
@@ -364,6 +602,7 @@ impl Editor {
                 .as_ref()
                 .is_some_and(|d| d.revision != self.doc.revision)
         {
+            st.cancel_mate();
             st.drag = None;
             st.cache = None;
         }
@@ -417,7 +656,11 @@ impl Editor {
                 || f.selection != selected
         }) {
             let mut preview;
-            let doc = if let Some(d) = &st.drag
+            let doc = if let Some(trial) = &st.trial {
+                preview = self.doc.clone();
+                preview.views.modules.set_drive(trial.clone());
+                &preview
+            } else if let Some(d) = &st.drag
                 && let Some(i) = selected
             {
                 preview = self.doc.clone();
@@ -430,14 +673,46 @@ impl Editor {
                 simulation::draw(doc, cam, size, None, selected, st.frame);
             st.frame = Some(bounds);
             let owners = rack.piece_owners();
+            let visible: Vec<_> = doc
+                .parts
+                .iter()
+                .enumerate()
+                .filter(|(i, p)| {
+                    !doc.hidden.contains(i) && !doc.join_hidden.contains(&p.spec.model_id)
+                })
+                .map(|(i, _)| i)
+                .collect();
             let pixels: Vec<_> = hits
-                .into_iter()
-                .map(|(body, _)| {
+                .iter()
+                .map(|&(body, _)| {
                     owners
                         .get((body as usize).wrapping_sub(offset))
                         .map_or(u16::MAX, |i| *i as u16)
                 })
                 .collect();
+            let bodies: Vec<_> = hits
+                .into_iter()
+                .map(|(body, face)| {
+                    (
+                        visible.get(body as usize).map_or(u32::MAX, |i| *i as u32),
+                        face,
+                    )
+                })
+                .collect();
+            if let Some(form) = &st.form
+                && let Some(body) = doc.parts.iter().position(|p| p.spec.model_id == form.part)
+            {
+                let w = size[0];
+                for i in w..bodies.len() - w {
+                    if bodies[i].0 as usize == body
+                        && [i - 1, i + 1, i - w, i + w]
+                            .iter()
+                            .any(|j| bodies[*j].0 != bodies[i].0)
+                    {
+                        img.pixels[i] = Color32::from_rgb(0, 177, 142);
+                    }
+                }
+            }
             if let Some(index) = selected {
                 let w = size[0];
                 for i in w..pixels.len() - w {
@@ -451,6 +726,7 @@ impl Editor {
                 }
             }
             st.cache = Some(FrameCache {
+                bodies,
                 camera: cam,
                 size,
                 revision: self.doc.revision,
@@ -481,6 +757,14 @@ impl Editor {
         }
         if st.drag.is_some() {
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        } else if st.form.is_some()
+            && let Some(p) = res.hover_pos()
+            && let Some(frame) = &st.cache
+            && let Some(i) = frame.pixel(r, p)
+            && (frame.bodies[i].0 as usize) < self.doc.parts.len()
+        {
+            res.on_hover_cursor(CursorIcon::PointingHand)
+                .on_hover_text(self.doc.name(frame.bodies[i].0 as usize));
         } else if let Some(i) = hovered {
             res.on_hover_cursor(CursorIcon::Grab)
                 .on_hover_text(&rack.mounts[i].name);

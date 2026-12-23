@@ -14,8 +14,8 @@ fn names(key: &str) -> Option<(&'static str, &'static str)> {
     match key {
         "align" => Some(("Исходная точка", "Конечная точка")),
         "mirror" => Some(("Тело", "Плоскость отражения")),
-        "replace_face" => Some(("Заменяемая грань", "Целевая плоскость")),
-        "split_face" => Some(("Разделяемая грань", "Секущая плоскость")),
+        "replace_face" => Some(("Заменяемая грань", "Целевая поверхность")),
+        "split_face" => Some(("Разделяемая грань", "Секущая поверхность")),
         _ => None,
     }
 }
@@ -29,7 +29,7 @@ impl Panel {
         self.live.reference = Reference::Source;
         if let Some(hit) = e.current_hit()
             && self.active == Some(hit.body)
-            && (self.key() == "align" || self.key() == "mirror" || e.face.is_some())
+            && (self.key() == "align" || matches!(self.key(),"mirror"|"split_face"|"replace_face") || e.face.is_some())
         {
             if self.key() == "align" {
                 let pose = e.doc.parts[hit.body].spec.component.pose;
@@ -45,6 +45,8 @@ impl Panel {
             (Reference::None, _) => None,
             (Reference::Source, "align") => Some("Выберите исходную точку на теле"),
             (Reference::Source, "mirror") => Some("Выберите тело для отражения"),
+            (Reference::Source, "replace_face"|"split_face") => Some("Выберите исходную грань"),
+            (Reference::Destination, "replace_face"|"split_face") => Some("Выберите поверхность другого тела или плоскость"),
             (Reference::Source, _) => Some("Выберите исходную плоскую грань"),
             (Reference::Destination, "align") => Some("Укажите конечную точку на модели"),
             (Reference::Destination, _) => Some("Выберите плоскую грань или задайте плоскость"),

@@ -2,19 +2,19 @@
 
 Настольная САПР для Windows, РЕД ОС и Arch Linux. В «Кинетре» можно построить деталь по эскизу, проверить движение сборки, оформить чертёж по ЕСКД и запустить схему Arduino в симуляторе.
 
-[Сайт Кинетры](https://kinetra3d.ru/) · [Что нового в 0.8.0-preview.10](https://github.com/roboticsRays/kinetra/releases/tag/v0.8.0-preview.10) · [Все выпуски](https://github.com/roboticsRays/kinetra/releases)
+[Сайт Кинетры](https://kinetra3d.ru/) · [Что нового в 0.8.0-preview.11](https://github.com/roboticsRays/kinetra/releases/tag/v0.8.0-preview.11) · [Все выпуски](https://github.com/roboticsRays/kinetra/releases)
 
-## Скачать Кинетру 0.8.0-preview.10
+## Скачать Кинетру 0.8.0-preview.11
 
 | Система | Установщик | Контрольная сумма |
 | --- | --- | --- |
-| Windows x64 | [Скачать EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.10/Kinetra-Setup-0.8.0-preview.10-win64.exe) | [SHA-256 для EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.10/Kinetra-Setup-0.8.0-preview.10-win64.exe.sha256) |
-| РЕД ОС 7.3 «Муром» x86-64 | [Скачать RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.10/kinetra-0.8.0-0.preview.10.1.redos7_3.x86_64.rpm) | [SHA-256 для RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.10/kinetra-0.8.0-0.preview.10.1.redos7_3.x86_64.rpm.sha256) |
-| Arch Linux x86_64 | [Скачать пакет](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.10/kinetra-0.8.0preview10-1-x86_64.pkg.tar.zst) | [SHA-256 для pacman](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.10/kinetra-0.8.0preview10-1-x86_64.pkg.tar.zst.sha256) |
+| Windows x64 | [Скачать EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.11/Kinetra-Setup-0.8.0-preview.11-win64.exe) | [SHA-256 для EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.11/Kinetra-Setup-0.8.0-preview.11-win64.exe.sha256) |
+| РЕД ОС 7.3 «Муром» x86-64 | [Скачать RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.11/kinetra-0.8.0-0.preview.11.1.redos7_3.x86_64.rpm) | [SHA-256 для RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.11/kinetra-0.8.0-0.preview.11.1.redos7_3.x86_64.rpm.sha256) |
+| Arch Linux x86_64 | [Скачать пакет](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.11/kinetra-0.8.0preview11-1-x86_64.pkg.tar.zst) | [SHA-256 для pacman](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.11/kinetra-0.8.0preview11-1-x86_64.pkg.tar.zst.sha256) |
 
 Сборки предварительные, без цифровой подписи. Перед обновлением сохраните копии важных проектов.
 
-Если у вас установлена предварительная версия для Windows или RPM preview.9 редакции 2, откройте **Справка → Проверить обновления → Скачать обновление**. Для более ранних RPM [обновите пакет через DNF](../docs/redos.md).
+Если у вас установлена preview.10, откройте **Справка → Проверить обновления → Скачать обновление**. Для RPM до preview.9 редакции 2 [обновите пакет через DNF](../docs/redos.md).
 
 ### Windows x64
 
@@ -47,6 +47,10 @@ kinetra
 
 | Задача | Пример | Руководство |
 | --- | --- | --- |
+| Настроить движение сборки | [Связанный механизм](../examples/linked-motion.sldrcad) | [Работа со сборками](../docs/assembly-tools.md) |
+| Построить массив деталей | [Круговой массив](../examples/array-circular.sldrcad) | [Массивы в 3D](../docs/arrays-3d.md) |
+| Создать семейство деталей | [Варианты детали](../examples/configuration-family.sldrcad) | [Конфигурации](../docs/configurations.md) |
+| Проверить датчики робота | [Движение по линии](../examples/LineRover) и [объезд препятствий](../examples/SonarRover) | [Симуляция](../docs/robot-simulation.md) |
 | Разместить электронику и запустить сервопривод | [Стенд ServoBench](../examples/ServoBench) | [Симуляция](../docs/robot-simulation.md) |
 | Изменить геометрию детали | [Фланец](../examples/flange.sldrcad) | [Построения](../docs/construction-3d.md) и [изменения в 3D](../docs/modify-3d.md) |
 | Преобразовать STL в твёрдое тело | [Г-образная деталь](../examples/step-stl-block.stl) | [Импорт STEP и STL](../docs/step-stl.md) |

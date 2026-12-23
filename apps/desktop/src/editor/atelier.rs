@@ -18,6 +18,7 @@ pub(super) mod configurations;
 mod journal;
 pub(super) mod parameters;
 mod placement;
+mod projection;
 mod references;
 mod regions;
 mod sources;
@@ -57,6 +58,10 @@ pub(super) struct Book {
     variables: Vec<Variable>,
     #[serde(default)]
     pub(super) depth_expr: String,
+    // Frozen model contours are kept as trimmed analytic curves. They do not
+    // create an extra sketch or depend on a mutable tessellation face number.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) face_regions: Vec<cad_values::Region2>,
     #[serde(default)]
     pub(super) offset_expr: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -94,6 +99,9 @@ pub(super) struct Book {
 }
 impl Book {
     pub(super) fn pull_regions(&self) -> Result<Vec<sketch::Profile>> {
+        if !self.face_regions.is_empty() {
+            return extrusion::face_profiles(&self.face_regions);
+        }
         let session = self.replay()?;
         let st = session.model.state();
         let ss = st
@@ -235,6 +243,10 @@ impl Book {
         Ok(s)
     }
     pub(super) fn validate(&self) -> Result<()> {
+        if !self.face_regions.is_empty() {
+            self.pull_regions()?;
+            return Ok(());
+        }
         let s = self.replay()?;
         let st = s.model.state();
         let ss = st
@@ -270,6 +282,21 @@ impl Book {
         h: f64,
         params: Option<&extrusion::Params>,
     ) -> Result<(solidarcad_step::Body, f64)> {
+        if !self.face_regions.is_empty() {
+            let ps = self.pull_regions()?;
+            let mut regions: Vec<_> = self
+                .resolve(&ps)?
+                .into_iter()
+                .map(|i| ps[i].region.clone())
+                .collect();
+            if regions.len() > 1 {
+                regions = sketch::merge_regions(&regions);
+            }
+            if let Some(p) = params {
+                return solidarcad_step::drafted_prisms(plane, &regions, z, h, p.start, p.taper);
+            }
+            return solidarcad_step::prisms(plane, &regions, z, h);
+        }
         let s = self.replay()?;
         let state = s.model.state();
         let ss = state
@@ -1109,6 +1136,7 @@ pub(super) struct Studio2 {
     guide_distance: String,
     solution: usize,
     projections: Vec<Vec<Pt>>,
+    projection_picker: Option<projection::Picker>,
     source: usize,
     associative: bool,
     projected_from: Option<usize>,
@@ -1215,6 +1243,7 @@ impl Studio2 {
             guide_distance: String::new(),
             solution: 0,
             projections: vec![],
+            projection_picker: None,
             source: 0,
             associative: true,
             projected_from: None,
@@ -1278,8 +1307,7 @@ impl Studio2 {
             "10"
         }
         .into();
-        self.projections.clear();
-        self.projected_from = None;
+        self.reset_projection_preview();
         self.reset_fields();
         self.init_form(k);
         self.xy.clear();
@@ -2075,21 +2103,9 @@ impl Studio2 {
 }
 impl Studio2 {
     fn project(&mut self, doc: &Document, plane: usize, face: Option<&FaceDraft>) -> Result<()> {
-        self.projections.clear();
-        self.projected_from = None;
+        self.reset_projection_preview();
         if let Some(fd) = face {
-            let mut edges = std::collections::BTreeMap::new();
-            for tri in &fd.support.patches {
-                for i in 0..3 {
-                    let (a, b) = (tri[i], tri[(i + 1) % 3]);
-                    let mut key = [a, b].map(|p| p.map(|x| (x * 1e6).round() as i64));
-                    key.sort();
-                    if edges.remove(&key).is_none() {
-                        edges.insert(key, vec![a, b]);
-                    }
-                }
-            }
-            self.projections.extend(edges.into_values());
+            self.projections = projection::face_paths(&fd.support);
         } else {
             let body = doc
                 .parts
@@ -2118,37 +2134,8 @@ impl Studio2 {
         Ok(())
     }
     fn project_op(p: &[Pt], guide: bool) -> Op {
-        let (a, b, c) = (p[0], p[p.len() / 2], p[p.len() - 1]);
-        if p.len() > 3 {
-            if dist(a, c) < 1e-6 {
-                let m = [(a[0] + b[0]) / 2., (a[1] + b[1]) / 2.];
-                let r = dist(a, m);
-                if p.iter().all(|&x| (dist(x, m) - r).abs() < 1e-5) {
-                    return (
-                        "circle.center".into(),
-                        json!({"center":m,"radius":r,"construction":guide}),
-                    );
-                }
-            }
-            let u = [b[0] - a[0], b[1] - a[1]];
-            let v = [c[0] - a[0], c[1] - a[1]];
-            let t = 2. * (u[0] * v[1] - u[1] * v[0]);
-            if t.abs() > 1e-9 {
-                let x = dist(a, b).powi(2);
-                let y = dist(a, c).powi(2);
-                let m = [
-                    a[0] + (x * v[1] - y * u[1]) / t,
-                    a[1] + (y * u[0] - x * v[0]) / t,
-                ];
-                if p.iter().all(|&q| (dist(q, m) - dist(a, m)).abs() < 1e-5) {
-                    return (
-                        "arc.three_point".into(),
-                        json!({"start":a,"through":b,"end":c,"construction":guide}),
-                    );
-                }
-            }
-        }
-        ("line".into(), json!({"points":p,"construction":guide}))
+        projection::primitive(p, guide)
+            .unwrap_or_else(|| ("line".into(), json!({"points":p,"construction":guide})))
     }
     fn fit(&self, z: &mut f32, pan: &mut Vec2, face: Option<&FaceDraft>) {
         let mut lo = [f64::INFINITY; 2];
@@ -2584,6 +2571,10 @@ impl Studio2 {
                     );
                 });
         }
+        if key == "@project" && self.projection_picker.is_some() {
+            self.projection_panel(ui, b);
+            return;
+        }
         if matches!(key, "@project" | "@intersect") {
             ui.label("Щёлкните по ребру или нажмите Enter, чтобы добавить все показанные рёбра.");
             workbench::line_types(ui,self,b,34.);
@@ -2617,7 +2608,9 @@ impl Studio2 {
                 });
             }
             if face.is_none() {
-                ui.checkbox(&mut self.associative, "Следовать за телом");
+                ui.checkbox(&mut self.associative, if key == "@project" {
+                    projection::LINK_LABEL
+                } else { "Следовать за телом" });
             }
             if ui.button("Показать рёбра").clicked() {
                 if let Err(e) = self.project(doc, plane, face) {
@@ -3520,7 +3513,7 @@ impl Studio2 {
                 }
             } else if quick.is_none() && res.clicked() {
                 let add = ui.input(|i| i.modifiers.shift || i.modifiers.command);
-                let repeat = !picking_axis && !self.pattern.picking_center && !self.picking_pivot
+                let repeat = !project && !picking_axis && !self.pattern.picking_center && !self.picking_pivot
                     && self.repeat_edge(ui.ctx(), hit.as_deref(), mouse);
                 if self.picking_pivot || self.pattern.picking_center {
                     self.pick_center(hit.as_deref(), p);
@@ -3549,6 +3542,9 @@ impl Studio2 {
                         self.at=p;
                     }
                     self.measurement.push(p);
+                } else if project && let Some(picker) = &mut self.projection_picker {
+                    picker.pick(add || ui.input(|i| i.modifiers.ctrl), res.double_clicked(), mouse, raw);
+                    self.report.clear();
                 } else if project {
                     if let Some((i, _)) = self
                         .projections
@@ -3665,7 +3661,16 @@ impl Studio2 {
                 ));
             }
         };
-        if project {
+        if project && let Some(picker) = &self.projection_picker {
+            if picker.hover.is_some() && res.hovered() {
+                res.clone().on_hover_cursor(CursorIcon::PointingHand);
+            }
+            for (i, path) in self.projections.iter().enumerate() {
+                if let Some(stroke) = picker.stroke(i) {
+                    draw(path, stroke);
+                }
+            }
+        } else if project {
             for line in &self.projections {
                 draw(line, Stroke::new(3., Color32::from_rgb(151, 95, 193)))
             }
@@ -4587,6 +4592,13 @@ fn roles(k: &str) -> &'static [&'static str] {
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Link {
+    // Sketch links use the persistent model ID and curve ID. Body row
+    // remapping, visibility and tessellation indices do not identify them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sketch_curve: Option<String>,
+    // Older projects index the hidden-line drawing, not the model edge list.
+    #[serde(default)]
+    model_edge: bool,
     #[serde(default)]
     source_id: u64,
     #[serde(default)]
@@ -4656,12 +4668,17 @@ impl Studio2 {
         }
     }
     fn reset_projection_preview(&mut self) {
+        self.projection_picker = None;
         self.projections.clear();
         self.projected_from = None;
         self.report.clear();
     }
 
     fn confirm_projection(&mut self, b:&mut Book) {
+        if self.projection_picker.is_some() {
+            self.commit_picks(b, false);
+            return;
+        }
         if self.projections.is_empty() {
             if self.report.is_empty(){ self.report="Нет рёбер для проецирования".into(); }
             return;
@@ -4677,7 +4694,7 @@ impl Studio2 {
             // The same edge may occur both in a single pick and in "project all".
             // Separate bodies, section levels and independent copies stay distinct.
             let mut used = std::collections::BTreeSet::new();
-            for link in &b.links {
+            for link in b.links.iter().filter(|l| l.sketch_curve.is_none()) {
                 let same_source = if self.source_id != 0 && link.source_id != 0 {
                     self.source_id == link.source_id
                 } else {
@@ -4714,6 +4731,8 @@ impl Studio2 {
         {
             for (j, edge) in indices.into_iter().enumerate() {
                 b.links.push(Link {
+                    sketch_curve: None,
+                    model_edge: false,
                     source_id: self.source_id,
                     frozen: false,
                     level,
@@ -4747,7 +4766,7 @@ impl Profile {
             .book
             .iter()
             .flat_map(|b| &b.links)
-            .filter(|l| !l.frozen)
+            .filter(|l| !l.frozen && l.sketch_curve.is_none())
         {
             if !done
                 .get(l.source)
@@ -4774,7 +4793,7 @@ impl Profile {
             if let Some(j) = b.reference.as_mut().and_then(|r| r.source.as_mut()) {
                 apply(j)?;
             }
-            for link in &mut b.links {
+            for link in b.links.iter_mut().filter(|l| l.sketch_curve.is_none()) {
                 if link.frozen && link.source == usize::MAX {
                     continue;
                 }
@@ -4812,7 +4831,8 @@ impl Profile {
                 changed = true
             }
         }
-        for link in self.book.iter_mut().flat_map(|b| &mut b.links) {
+        for link in self.book.iter_mut().flat_map(|b| &mut b.links)
+            .filter(|l| l.sketch_curve.is_none()) {
             if link.frozen && link.source == i {
                 link.source = usize::MAX;
                 changed = true;
@@ -4830,18 +4850,21 @@ impl Profile {
     }
     pub(super) fn update_links(&mut self, doc: &Document) -> Result<bool> {
         let mut next = self.clone();
-        let changed = next.update_links_inner(doc)?;
+        let changed = next.update_links_inner(doc, self.shared.is_none())?;
         if changed {
             *self = next;
         }
         Ok(changed)
     }
-    fn update_links_inner(&mut self, doc: &Document) -> Result<bool> {
+    fn update_links_inner(&mut self, doc: &Document, own_sketch: bool) -> Result<bool> {
+        let frame = self.sketch_frame();
         let mut changed = false;
         let n = self.active_counts()?.0;
         for f in &mut self.features[..n] {
             let mut p = f.profile();
-            if p.update_links_inner(doc)? {
+            p.mount = Some(f.frame);
+            p.component.pose = self.component.pose;
+            if p.update_links_inner(doc, f.pull.as_ref().and_then(|v| v.source).is_none())? {
                 f.book = p.book;
                 changed = true
             }
@@ -4863,8 +4886,15 @@ impl Profile {
                 changed = true
             }
         }
+        // A shared extrusion already inherited its evaluated sketch. Projecting
+        // it a second time in the component frame would displace its edges.
+        if own_sketch {
+            let world = self.component.pose.compose(assembly::Pose::from_frame(frame)).frame();
+            changed |= b.update_sketch_projections(doc, &preview3d::canvas_frame(world, b.frame, self.offset))?;
+        }
+        let frame = preview3d::canvas_frame(frame, b.frame, self.offset);
         let mut sources = std::collections::BTreeMap::new();
-        for l in b.links.iter_mut().filter(|l| !l.frozen) {
+        for l in b.links.iter_mut().filter(|l| !l.frozen && l.sketch_curve.is_none()) {
             if l.source_id != 0
                 && doc
                     .parts
@@ -4873,20 +4903,24 @@ impl Profile {
             {
                 return Err("Изменился идентификатор источника проекции".into());
             }
-            if let std::collections::btree_map::Entry::Vacant(e) =
-                sources.entry((l.source, l.level.map(f64::to_bits)))
-            {
-                let mut a = Studio2::new(Tool::Poly);
-                a.source = l.source;
-                if let Some(h) = l.level {
-                    a.choose("@intersect");
-                    a.level = h
+            let key = (l.source, l.level.map(f64::to_bits), l.model_edge);
+            if let std::collections::btree_map::Entry::Vacant(e) = sources.entry(key) {
+                if l.model_edge {
+                    let paths = projection::linked_paths(doc, l.source, &frame)?;
+                    e.insert((paths, references::Matches::default()));
+                } else {
+                    let mut a = Studio2::new(Tool::Poly);
+                    a.source = l.source;
+                    if let Some(h) = l.level {
+                        a.choose("@intersect");
+                        a.level = h
+                    }
+                    a.project(doc, self.plane, None)?;
+                    e.insert((a.projections, references::Matches::default()));
                 }
-                a.project(doc, self.plane, None)?;
-                e.insert((a.projections, references::Matches::default()));
             }
             let (paths, matches) = sources
-                .get_mut(&(l.source, l.level.map(f64::to_bits)))
+                .get_mut(&key)
                 .ok_or("Нет проекции")?;
             let op = b.ops.get_mut(l.op).ok_or("Повреждена ссылка проекции")?;
             changed |= matches.rebind(l, op, paths)?;

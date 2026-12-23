@@ -8,17 +8,22 @@ pub mod nano;
 pub mod scope;
 mod serial;
 mod servo;
+mod sonar;
 pub use nano::Controller;
+pub use sonar::{Beam, OBSTACLE_HEIGHT};
 mod pixels;
 pub mod uno;
 mod world;
 pub use circuit::{
-    AssemblyLink, Board, GND, Kind, MAX_PARTS, MAX_WIRES, Mode, Part, Pin, Scene, Signals, VCC, Wire,
+    AssemblyLink, Board, GND, Kind, MAX_PARTS, MAX_WIRES, Mode, Part, Pin, Scene, Signals, VCC,
+    Wire,
 };
 use compiler::{Op, Var};
 pub use compiler::{Sketch, compile};
 pub use motor::Motor;
-pub use world::{Chassis, FIELD, Point, Robot, World, distance};
+pub use world::{
+    Chassis, FIELD, LineProbe, Point, Robot, SensorPose, Traction, Wheel, World, distance,
+};
 type Res<T> = Result<T, String>;
 
 pub fn inspect(scene: &Scene) -> Res<Signals> {
@@ -26,7 +31,7 @@ pub fn inspect(scene: &Scene) -> Res<Signals> {
     circuit::solve(
         scene,
         &Board::default(),
-        Robot::at_start(&scene.world).sensors,
+        &Robot::at_start(&scene.world),
         &mut [0.; MAX_PARTS],
         false,
     )
@@ -37,6 +42,7 @@ struct Frame {
 }
 pub struct Simulation {
     pub board: Board,
+    sonars: Vec<sonar::Channel>,
     pub robot: Robot,
     pub motors: [Motor; MAX_PARTS],
     /// Signed shaft position in sixteenths of a full step.
@@ -73,7 +79,17 @@ impl Simulation {
             globals: vec![0; sketch.globals],
             strips: vec![],
             sketch,
-            board: Board::default(),
+            board: Board {
+                echo: vec![false; scene.parts.len()],
+                ..Board::default()
+            },
+            sonars: scene
+                .parts
+                .iter()
+                .enumerate()
+                .filter(|(_, part)| part.kind == Kind::HcSr04)
+                .map(|(i, _)| sonar::Channel::new(i))
+                .collect(),
             signals: inspect(scene)?,
             traces: scene
                 .parts
@@ -120,13 +136,8 @@ impl Simulation {
     }
     fn sync(&mut self, scene: &Scene) -> Res<()> {
         if self.dirty_io {
-            self.signals = circuit::solve(
-                scene,
-                &self.board,
-                self.robot.sensors,
-                &mut self.charge,
-                false,
-            )?;
+            self.signals =
+                circuit::solve(scene, &self.board, &self.robot, &mut self.charge, false)?;
             self.dirty_io = false;
         }
         Ok(())
@@ -161,6 +172,7 @@ impl Simulation {
             .filter(|(_, part)| part.kind.dc() || part.kind.servo())
             .map(|(i, _)| i);
         for _ in 0..ms {
+            self.echo_levels(self.millis * 1000);
             if scene.has_board && self.millis >= self.wake_us / 1000 {
                 self.wake_us = self.wake_us.max(self.millis * 1000);
                 if let Err(e) = self.execute(scene) {
@@ -169,13 +181,8 @@ impl Simulation {
                 }
             }
             if dynamic {
-                self.signals = circuit::solve(
-                    scene,
-                    &self.board,
-                    self.robot.sensors,
-                    &mut self.charge,
-                    true,
-                )?;
+                self.signals =
+                    circuit::solve(scene, &self.board, &self.robot, &mut self.charge, true)?;
             } else {
                 self.sync(scene)?;
             }
@@ -209,7 +216,13 @@ impl Simulation {
                 }
             }
             let sensors = self.robot.sensors;
-            if let Some(chassis) = &scene.world.chassis {
+            let readings = self.robot.readings;
+            if let Some(chassis) = &scene.world.chassis
+                && let Some(contact) = &chassis.traction
+            {
+                self.robot
+                    .step_contact(scene, chassis, contact, &self.motors);
+            } else if let Some(chassis) = &scene.world.chassis {
                 let mut rpm = [0.; 2];
                 let mut count = [0u32; 2];
                 for i in actuators.clone() {
@@ -227,9 +240,10 @@ impl Simulation {
             } else if self.signals.drive != [0; 2] || self.robot.velocity != [0.; 2] {
                 self.robot.step(&scene.world, self.signals.drive);
             }
-            self.dirty_io = sensors != self.robot.sensors;
+            self.dirty_io = sensors != self.robot.sensors || readings != self.robot.readings;
             self.millis += 1;
         }
+        self.echo_levels(self.millis * 1000);
         self.sync(scene)
     }
     fn get(&mut self, v: Var) -> &mut i32 {
@@ -359,9 +373,12 @@ impl Simulation {
         Ok(())
     }
     fn builtin(&mut self, f: &str, scene: &Scene) -> Res<i32> {
+        // A sketch can sample the leading/trailing edge within a single physics tick.
+        self.echo_levels(self.wake_us);
         match f {
             "millis" => return Ok(self.millis as i32),
             "micros" => return Ok(self.wake_us as i32),
+            "pulseIn" => return self.pulse_in(scene),
             "Serial.available" => return Ok(self.serial_pending() as i32),
             "Serial.read" => return Ok(self.port.rx.pop_front().map_or(-1, i32::from)),
             "Serial.peek" => return Ok(self.port.rx.front().copied().map_or(-1, i32::from)),
@@ -455,9 +472,10 @@ impl Simulation {
                 }
                 self.dirty_io = true;
                 // Two STEP writes may occur in the same millisecond.
-                if !self.signals.steppers.is_empty() {
+                if !self.signals.steppers.is_empty() || !self.sonars.is_empty() {
                     self.sync(scene)?;
                     self.sample_steps(scene);
+                    self.sample_triggers(scene);
                 }
             }
         }

@@ -33,10 +33,17 @@ for key, group in [
 retired = {
     ("Создание", "Отверстие"), ("Создание", "Создать форму"),
     ("Создание", "Производная модель"), ("Вставка", "Вставить производную модель"),
+    ("Сборка", "Копировать с соединениями"), ("Сборка", "Начало координат соединения"),
 }
 assert len(reference) == 119
-reference = [row for row in reference if (row[0], row[2]) not in retired]
-assert len(actual) == len(reference) == 115
+expected = [(group, name, hint) for group, _, name, hint in reference if (group, name) not in retired]
+assert len(expected) == 113
+# The desktop adds conversion after Revolve and both imports at the top of Insert.
+at = expected.index(("Создание", "Вращение", "")) + 1
+expected.insert(at, ("Создание", "STL в твёрдое тело…", ""))
+at = next(i for i, row in enumerate(expected) if row[0] == "Вставка")
+expected[at:at] = [("Вставка", "Импорт STEP…", ""), ("Вставка", "Импорт STL…", "")]
+assert len(actual) == len(expected) == 116
 assert not {"hole", "form", "derive"}.intersection(shortcuts)
 assert "derive3" not in icons
 assert not any((group, name) in retired for group, name, _ in actual)
@@ -49,15 +56,15 @@ assert '$hole' not in classic
 solid_rows = classic.split('"solid" => &[', 1)[1].split('],', 1)[0]
 solid_pins = re.search(r'const MODEL_QUICK:.*?= \[\s*&\[([^\]]+)\]', classic)
 assert solid_pins and max(map(int, re.findall(r'\d+', solid_pins[1]))) < solid_rows.count('("')
-for row, expected in zip(actual, reference):
-    assert row == (expected[0], expected[2], expected[3]), (row, expected)
+for row, want in zip(actual, expected):
+    assert row == want, (row, want)
 extensions = (src / "solid.rs").read_text(encoding="utf-8").split("const KINEMATIC_PAIRS:")[1].split("];")[0]
 pairs = re.findall(r'\("%([^"]+)", "([^"]+)", "([^"]+)"\)', extensions)
 assert [(key, name) for key, _, name in pairs] == [
     ("revolute", "Вращательная пара"), ("prismatic", "Поступательная пара")
 ]
 assert all(icon in icons for _, icon, _ in pairs)
-print(f"Verified {len(actual)} visible reference entries and 2 native assembly commands including icons.")
+print(f"Verified {len(actual)} menu entries and 2 joint commands in search including icons.")
 
 release = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
 sample = (release or root / "examples") / "Манипулятор.sldrcad"

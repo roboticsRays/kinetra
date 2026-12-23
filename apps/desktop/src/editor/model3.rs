@@ -1,5 +1,7 @@
 //! Parametric 3D features. Each operation is evaluated on the *local* B-rep
 //! before the assembly pose. Only a successful, closed result can enter history.
+mod advanced;
+pub(super) mod arrays;
 mod chain;
 mod derived;
 mod handles;
@@ -75,6 +77,8 @@ pub(super) struct Op {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tool: Option<Operand>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    array: Option<Rc<arrays::Link>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     chain: Option<Rc<chain::Chain>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     sections: Vec<Rc<chain::Chain>>,
@@ -139,6 +143,7 @@ impl Profile {
         Ok(())
     }
     pub(super) fn sync_combine(&mut self, doc: Option<&Document>) -> Result<()> {
+        self.refresh_pattern(doc)?;
         self.refresh_output(doc)?;
         if let Some(op) = &mut self.base {
             op.sync_inputs(doc)?;
@@ -160,7 +165,7 @@ impl Profile {
                         .iter()
                         .find(|p| p.spec.model_id == tool.id)
                         .ok_or("Удалён инструмент булевой операции")?;
-                    if op.key == "split_body" && op.args["plane"] == "face" {
+                    if matches!(op.key.as_str(), "split_body" | "replace_face" | "split_face") && op.args["plane"] == "face" {
                         op.sync_cutter(src, self.component.pose)?;
                     } else {
                         *tool = Operand::new(src, self.component.pose)?;
@@ -191,12 +196,15 @@ impl Op {
             .iter()
             .map(|t| t.id)
             .chain(self.input_ids())
+            .chain(self.array.as_ref().and_then(|a| a.master()))
+            .chain(self.pattern_bindings().filter_map(|b| b.body()))
             .filter(|&id| id != 0)
     }
     pub(super) fn title(&self) -> String {
         match self.key.as_str() {
             "split_result" => "Зависимая часть".into(),
             "snapshot" if self.args["repaired"] == true => "Восстановлено из STEP".into(),
+            "pattern_instance" => "Экземпляр массива".into(),
             "snapshot" => "Независимое тело".into(),
             "repair_step" => "Восстановить STEP".into(),
             _ => label(&self.key).into(),
@@ -267,6 +275,7 @@ impl Op {
             chain: None,
             sections: vec![],
             derived: derived::creates(k).then(Box::default),
+            array: None,
             anchor: None,
         }
     }
@@ -280,7 +289,7 @@ impl Op {
             || derived::creates(k)
             || sections::uses_sketch(k)
             || stored_modifier(k)
-            || matches!(k, "revolve" | "snapshot" | "split_result"))
+            || matches!(k, "revolve" | "snapshot" | "split_result" | "pattern_instance"))
             || !self.args.is_object()
             || atelier::unsafe_input(&self.args)
             || self.args.to_string().len() > 65536
@@ -299,15 +308,22 @@ impl Op {
         if k == "pipe" && self.args.get("section").is_some() {
             return self.build_pipe(p, body);
         }
+        if (k == "draft" && (self.args.get("_absolute").is_some() || self.args["_sides"].as_u64().unwrap_or(0) != 0
+            || self.args["_level"].as_f64().unwrap_or(0.) != 0.))
+            || (matches!(k, "split_face" | "replace_face") && self.tool.is_some())
+            || (k == "replace_face" && (self.args["_trim"] == true || (self.args["_fit_plane"]==true && self.args["faces"].as_array().is_some_and(|v|v.len()==1))))
+        {
+            return self.advanced(body.ok_or("Выберите тело")?);
+        }
         if k == "split_body" {
             return self.partition(body.ok_or("Выберите тело")?, false);
         }
-        if matches!(k, "snapshot" | "split_result") {
+        if matches!(k, "snapshot" | "split_result" | "pattern_instance") {
             if body.is_some() {
                 return Err("Операция доступна только в основе".into());
             }
             let raw = self.snapshot()?;
-            return if k == "snapshot"
+            return if k == "snapshot" || k == "pattern_instance"
                 || self.args["plane"] == "face"
                 || self.args["plane"] == "chain"
             {
@@ -589,7 +605,11 @@ impl Panel {
         }
         let pose = match self.target {
             Target::Append(i) | Target::Edit(i, Some(_)) => {
-                d.parts.get(i).ok_or("Тело удалено")?.spec.component.pose
+                let part = d.parts.get(i).ok_or("Тело удалено")?;
+                if matches!(self.op.key.as_str(), "move" | "align") && d.grounded(i) {
+                    return Err("Компонент закреплён. Сначала открепите его в дереве построений.".into());
+                }
+                part.spec.component.pose
             }
             _ => assembly::Pose::default(),
         };
@@ -664,6 +684,12 @@ impl Editor {
         }
     }
     pub(super) fn edit_model(&mut self, i: usize, slot: Option<usize>, op: Op) {
+        if let Some(link) = &op.array {
+            if let Err(err) = self.edit_pattern(link.owner) {
+                self.message = err.to_string();
+            }
+            return;
+        }
         if let Some(owner) = op.owner() {
             if let Some((j, master)) = self
                 .doc
@@ -1049,7 +1075,8 @@ impl Panel {
             return;
         }
         let before = (self.op.clone(), self.raw.clone(), self.target);
-        let guided = self.guided();
+        let guided = self.guided()
+            || self.key() == "transform_face" && !matches!(self.target, Target::Edit(..));
         let has_position = self
             .op
             .args
@@ -1429,6 +1456,7 @@ impl Op {
             key,
             args,
             anchor,
+            array: None,
             tool: None,
             chain: None,
             sections: vec![],
@@ -1496,6 +1524,7 @@ mod tests {
                 chain: None,
                 sections: vec![],
                 derived: None,
+                array: None,
                 anchor: None,
             }),
         }
@@ -2436,11 +2465,11 @@ mod tests {
             e.texture = Some((
                 e.camera,
                 [2, 2],
-                ctx.load_texture(
+                gpu::SceneTexture::Cpu(ctx.load_texture(
                     "old selection",
                     ColorImage::new([2, 2], Color32::BLUE),
                     TextureOptions::NEAREST,
-                ),
+                )),
             ));
             e.edit(Some(i), Tool::Poly);
             assert!(
@@ -2460,11 +2489,11 @@ mod tests {
         e.texture = Some((
             e.camera,
             [2, 2],
-            ctx.load_texture(
+            gpu::SceneTexture::Cpu(ctx.load_texture(
                 "old part",
                 ColorImage::new([2, 2], Color32::BLUE),
                 TextureOptions::NEAREST,
-            ),
+            )),
         ));
         e.detail_action(2, 0, false)?;
         assert!(e.texture.is_none());
@@ -3038,11 +3067,38 @@ impl Profile {
 }
 
 impl Editor {
-    pub(in crate::editor) fn direct_trial(&self,key:&str,v:f64,direction:usize,chain:bool,round:bool)->Result<Document>{
-        let hit=self.current_hit().ok_or("Выберите грань")?;
-        let i=hit.body;
-        let mut op=Op::new(key,self.face.as_ref());
-        op.attach(self,i);
+    pub(in crate::editor) fn direct_trial(
+        &self,
+        key: &str,
+        v: f64,
+        direction: usize,
+        chain: bool,
+        round: bool,
+    ) -> Result<Document> {
+        let hit = self.current_hit().ok_or("Выберите грань")?;
+        self.direct_faces(key, v, direction, chain, round, &[hit])
+    }
+    pub(in crate::editor) fn direct_faces(
+        &self,
+        key: &str,
+        v: f64,
+        direction: usize,
+        chain: bool,
+        round: bool,
+        hits: &[viewport::Hit],
+    ) -> Result<Document> {
+        let hit = self.current_hit().ok_or("Выберите грань")?;
+        let i = hit.body;
+        let mut op = Op::new(key, self.face.as_ref());
+        if hits.len() == 1 {
+            op.attach(self, i);
+        } else {
+            if hits.iter().any(|h| h.body != i || h.is_cut()) {
+                return Err("Укажите грани одного тела".into());
+            }
+            let inv = assembly::Pose::default().relative(self.doc.parts[i].spec.component.pose);
+            op.args["faces"] = json!(hits.iter().map(|h| inv.point(h.point)).collect::<Vec<_>>());
+        }
         if key=="shell"{
             op.args["thickness"]=json!(v);
             op.args["direction"]=json!(["inside","outside","both"][direction]);

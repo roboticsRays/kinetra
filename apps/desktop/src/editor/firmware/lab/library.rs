@@ -8,7 +8,7 @@ pub(super) struct Entry {
     detail: &'static str,
     keywords: &'static str,
 }
-const CATALOG: [Entry; 21] = [
+const CATALOG: [Entry; 23] = [
     Entry {
         kind: Item::Board(Controller::Uno),
         title: "Arduino Uno",
@@ -58,6 +58,12 @@ const CATALOG: [Entry; 21] = [
         keywords: "potentiometer pot регулятор переменный резистор",
     },
     Entry {
+        kind: Item::Device(Component::LineSensor),
+        title: "Датчик линии",
+        detail: "ИК · аналоговый AO",
+        keywords: "line sensor follower отражение оптический ик датчик черной чёрной линии трек робот",
+    },
+    Entry {
         kind: Item::Device(Component::L298N),
         title: "L298N",
         detail: "Драйвер моторов",
@@ -74,6 +80,12 @@ const CATALOG: [Entry; 21] = [
         title: "Адресная лента",
         detail: "WS2812B · 8 RGB",
         keywords: "лента светодиодная светодиоды neopixel led strip rgb ws2812b",
+    },
+    Entry {
+        kind: Item::Device(Component::HcSr04),
+        title: "HC-SR04",
+        detail: "УЗ · 2–400 см",
+        keywords: "датчик расстояния ультразвуковой дальномер расстояние sonar hc sr04 hcsr04 ultrasonic distance trig echo препятствия",
     },
     Entry {
         kind: Item::Device(Component::Nema17),
@@ -239,6 +251,8 @@ impl Lab {
             Component::Sg90 => ("SV", "Серво SG90".into()),
             Component::Mg996 => ("SV", "Серво MG996".into()),
             Component::TtMotor => ("M", "Мотор TT".into()),
+            Component::LineSensor => ("LS", "Датчик линии".into()),
+            Component::HcSr04 => ("US", "HC-SR04".into()),
             _ => ("X", "Компонент".into()),
         };
         (format!("{prefix}{n}"), caption)

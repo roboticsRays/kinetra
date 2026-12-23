@@ -662,6 +662,11 @@ impl Editor {
                             .auto_shrink([false, true])
                             .show(ui, |ui| {
                                 for (id, g, t) in rows {
+                                    let t = match id {
+                                        "%contact_all" if self.doc.views.mechanism.all => "Отключить все контакты",
+                                        "%contacts" if self.doc.views.mechanism.enabled => "Настроить группы контактов",
+                                        _ => t,
+                                    };
                                     if id == "-" {
                                         let (r, _) = ui.allocate_exact_size(
                                             vec2(ui.available_width(), 11.),

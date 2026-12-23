@@ -38,6 +38,8 @@ pub enum Kind {
     Ammeter,
     Oscilloscope,
     LeftSensor,
+    LineSensor,
+    HcSr04,
     RightSensor,
     LeftMotor,
     RightMotor,
@@ -50,7 +52,7 @@ impl Kind {
             Led | Resistor | Button | Ceramic | Electrolytic | TtMotor | N20 | Supply
             | Voltmeter | Ammeter => 2,
             L298N => 13,
-            Nema17 => 4,
+            Nema17 | HcSr04 => 4,
             A4988 => 16,
             CncShield => cnc::PORTS,
             Ws2812b => 6,
@@ -65,6 +67,7 @@ impl Kind {
             Electrolytic => [52., 89.],
             Pot => [70., 89.],
             L298N => [300., 240.],
+            HcSr04 => [184., 104.],
             TtMotor => [256., 112.],
             N20 => [231., 88.],
             Nema17 => [226., 186.],
@@ -186,6 +189,7 @@ impl Part {
         }
         match self.kind {
             Breadboard => breadboard::socket(k),
+            HcSr04 => [32. + 40. * f32::from(k), 94.],
             Pot => [16., 81.],
             Oscilloscope => [24., 60. + 76. * f32::from(k)],
             Voltmeter | Ammeter => [if k == 0 { 28. } else { 156. }, 97.],
@@ -303,7 +307,8 @@ impl Scene {
         let mut mounted = false;
         for p in &self.parts {
             if p.device.is_some_and(|id| id == 0 || !devices.insert(id))
-                || p.shaft.is_some_and(|(body, axis)| !(1..=5000).contains(&body) || axis >= 3)
+                || p.shaft
+                    .is_some_and(|(body, axis)| !(1..=5000).contains(&body) || axis >= 3)
                 || (p.drive != 0 && (!p.kind.dc() || p.drive.unsigned_abs() > 2))
             {
                 return Err("Проверьте привязки устройств и приводов".into());
@@ -363,7 +368,17 @@ impl Scene {
         if id > self.parts.len() {
             return;
         }
-        self.parts.remove(id - 1);
+        let removed = self.parts.remove(id - 1);
+        if removed.kind == HcSr04 {
+            self.world
+                .sonars
+                .retain(|probe| Some(probe.device) != removed.device);
+        }
+        if removed.kind == LineSensor {
+            self.world
+                .line_sensors
+                .retain(|probe| Some(probe.device) != removed.device);
+        }
         self.wires.retain(|w| w.a.0 != id && w.b.0 != id);
         for w in &mut self.wires {
             for p in [&mut w.a, &mut w.b] {
@@ -439,6 +454,7 @@ pub enum Mode {
 }
 #[derive(Default)]
 pub struct Board {
+    pub(crate) echo: Vec<bool>,
     pub modes: [Mode; 20],
     pub pwm: [u8; 20],
     pub servo: [Option<u8>; 20],
@@ -546,6 +562,7 @@ impl Nets {
 
 /// A floating node is distinct from a driven zero (important for LED polarity).
 pub struct Signals {
+    pub(crate) echo_pins: [Option<usize>; 20],
     layout: Layout,
     pub voltage: [Option<u16>; N],
     pub drive: [u8; 2],
@@ -570,7 +587,7 @@ impl Signals {
 pub fn solve(
     scene: &Scene,
     board: &Board,
-    sensors: [u16; 2],
+    sensors: &crate::Robot,
     charge: &mut [f64; MAX_PARTS],
     step: bool,
 ) -> Result<Signals, String> {
@@ -588,7 +605,7 @@ pub fn solve(
 fn solve_once(
     scene: &Scene,
     board: &Board,
-    sensors: [u16; 2],
+    sensors: &crate::Robot,
     charge: &mut [f64; MAX_PARTS],
     step: bool,
     disabled: &[bool; MAX_PARTS],
@@ -656,6 +673,7 @@ fn solve_once(
         }
     }
     let mut out = Signals {
+        echo_pins: [None; 20],
         steppers: Vec::new(),
         servo_target: [None; MAX_PARTS],
         meter: [None; MAX_PARTS],
@@ -707,6 +725,8 @@ fn solve_once(
                         .is_none_or(|s| nets.root(Pin(s + 1, 1)) == nets.root(pin(1)))
             }
             Ws2812b => rail(0) && same(2, GND),
+            LineSensor => rail(1) && same(2, GND),
+            HcSr04 => rail(0) && same(3, GND),
             k if k.motor() || k.sensor() => same(1, VCC) && same(2, GND),
             _ => continue,
         };
@@ -714,8 +734,25 @@ fn solve_once(
         if !powered {
             continue;
         }
+        if p.kind == HcSr04 {
+            let high = board.echo.get(i).copied().unwrap_or(false);
+            set(&mut strong, pin(2), if high { 1023 } else { 0 })?;
+            if scene.has_board {
+                for (n, device) in out.echo_pins.iter_mut().enumerate() {
+                    if nets.root(Pin(0, n as u8)) == nets.root(pin(2)) {
+                        *device = Some(i);
+                    }
+                }
+            }
+        }
         if p.kind.sensor() {
-            set(&mut strong, pin(0), sensors[p.kind.side()])?;
+            set(&mut strong, pin(0), sensors.sensors[p.kind.side()])?;
+        } else if p.kind == LineSensor {
+            set(
+                &mut strong,
+                pin(0),
+                sensors.line_reading(&scene.world, p.device),
+            )?;
         }
         if p.kind == L298N {
             let vs = u64::from(strong[nets.root(pin(0))].unwrap_or(0));

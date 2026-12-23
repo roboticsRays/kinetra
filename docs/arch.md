@@ -6,7 +6,7 @@
 терминал и проверьте контрольную сумму.
 
 ```bash
-sha256sum -c kinetra-0.8.0preview10-1-x86_64.pkg.tar.zst.sha256
+sha256sum -c kinetra-0.8.0preview11-1-x86_64.pkg.tar.zst.sha256
 ```
 
 Это предварительная сборка без цифровой подписи. Используйте пакет из доверенного
@@ -14,7 +14,7 @@ sha256sum -c kinetra-0.8.0preview10-1-x86_64.pkg.tar.zst.sha256
 [pacman](https://man.archlinux.org/man/pacman.8.en).
 
 ```bash
-sudo pacman -U ./kinetra-0.8.0preview10-1-x86_64.pkg.tar.zst
+sudo pacman -U ./kinetra-0.8.0preview11-1-x86_64.pkg.tar.zst
 ```
 
 Pacman покажет список зависимостей до подтверждения установки. Для загрузки
@@ -23,7 +23,7 @@ Pacman покажет список зависимостей до подтвер�
 
 Запустите **Кинетру** из меню приложений или командой `kinetra` от обычного
 пользователя в сеансе X11 или Wayland. В окне **О программе** указаны
-версия `0.8.0-preview.10` и строка «Arch Linux · pacman, редакция 1».
+версия `0.8.0-preview.11` и строка «Arch Linux · pacman, редакция 1».
 
 ## Следующие обновления
 

@@ -3,6 +3,7 @@ use solidarcad_cad_api::{PlateProbe, Reference};
 use solidarcad_contracts::Plate;
 pub use solidcore_ops::{BooleanOp, boolean::boolean};
 use solidcore_ops::{make_box, make_cylinder};
+pub use solidcore_ops::make_cone;
 use solidcore_step_export::{brep_to_model, write};
 
 pub fn build(p: Plate) -> Result<(solidcore_ops::Body, f64), Box<dyn std::error::Error>> {
@@ -23,20 +24,71 @@ pub fn build(p: Plate) -> Result<(solidcore_ops::Body, f64), Box<dyn std::error:
     Ok((body, volume))
 }
 pub fn step(body: &solidcore_ops::Body) -> Result<String, Box<dyn std::error::Error>> {
-    use solidcore_record::step::model::Surface;
-    let mut model = brep_to_model(&body.kernel())?;
+    use solidcore_record::step::model::{Curve, Surface};
+    // Drop the kernel guard before obtaining a record from the same body.
+    let direct = brep_to_model(&body.kernel());
+    let mut uncertainty = 1e-6_f64;
+    let mut model = match direct {
+        Ok(model) => model,
+        Err(err) if err.message.contains("unsupported surface kind ProceduralBlend") => {
+            // STEP has no SolidCore blend definition. Its certified spline net
+            // already uses the face UV coordinates, including the trim curves.
+            // Substitute that net on an export-only copy, without resampling.
+            let (mut record, _) = body.to_record()?;
+            // The edges were fitted to the blend within per-entity tolerances.
+            // Transfer those actual tolerances to the STEP representation context.
+            uncertainty = record
+                .edges
+                .iter()
+                .map(|edge| edge.tolerance)
+                .chain(record.vertices.iter().map(|vertex| vertex.tolerance))
+                .fold(uncertainty, f64::max);
+            for face in &mut record.faces {
+                if matches!(face.surface, solidcore_record::brep::Surface::Blend { .. }) {
+                    face.surface = face.nurbs.take().ok_or("У скругления нет сплайновой поверхности")?;
+                }
+            }
+            let (export, _) = Body::from_record(&record, true)?;
+            brep_to_model(&export.kernel())?
+        }
+        Err(err) => return Err(err.into()),
+    };
+    // Imported and trimmed spline patches also take the direct path. Keep
+    // the model's real precision when a spline is no longer a procedural blend.
+    // A fitted trim on an analytic surface (e.g. a cone) needs the
+    // same treatment even when the surface itself was canonicalized.
+    if model.bodies.iter().any(|b| {
+        b.faces.iter().any(|f| matches!(&f.surface, Surface::BSpline(_)))
+            || b.edges.iter().any(|e| matches!(&e.curve, Curve::BSpline(_)))
+    }) {
+        let brep = body.kernel();
+        uncertainty = uncertainty.max(brep.tolerance());
+        for &id in brep.edge_list() {
+            uncertainty = uncertainty.max(brep.edge(id)?.tolerance);
+        }
+        for &id in brep.vertex_list() {
+            uncertainty = uncertainty.max(brep.vertex(id)?.tolerance);
+        }
+    }
     // STEP cones open along positive Z. A narrowing revolved section uses
     // a signed angle in the kernel. Reverse the axis and both UV parameters
     // together, preserving the 3D surface, its normal and the trimmed edges.
     for face in model.bodies.iter_mut().flat_map(|b| &mut b.faces) {
-        if let Surface::Cone { frame, semi_angle_deg, .. } = &mut face.surface
+        if let Surface::Cone {
+            frame,
+            semi_angle_deg,
+            ..
+        } = &mut face.surface
             && *semi_angle_deg < -1e-12
         {
             frame.z = frame.z.map(|v| -v);
             frame.y = frame.y.map(|v| -v);
             *semi_angle_deg = -*semi_angle_deg;
             let id = face.step_id;
-            for (_, curves) in model.pcurves.range_mut((id, 0, 0)..=(id, usize::MAX, usize::MAX)) {
+            for (_, curves) in model
+                .pcurves
+                .range_mut((id, 0, 0)..=(id, usize::MAX, usize::MAX))
+            {
                 for [u, v] in curves.iter_mut().flatten() {
                     *u = -*u;
                     *v = -*v;
@@ -44,7 +96,19 @@ pub fn step(body: &solidcore_ops::Body) -> Result<String, Box<dyn std::error::Er
             }
         }
     }
-    Ok(write(&model)?)
+    let mut text = write(&model)?;
+    if uncertainty > 1e-6 {
+        // The current writer hardcodes the context even when the model declares
+        // uncertainty_mm. Only touch the numeric argument of that entity.
+        const PREFIX: &str = "UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(";
+        if let Some(at) = text.find(PREFIX) {
+            let from = at + PREFIX.len();
+            if text[from..].starts_with("1.E-6),#") {
+                text.replace_range(from..from + "1.E-6".len(), &format!("{uncertainty:.16E}"));
+            }
+        }
+    }
+    Ok(text)
 }
 
 use solidcore_record::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
@@ -325,27 +389,219 @@ pub fn finish_edges(
     size: f64,
     round: bool,
 ) -> Result<f64, Box<dyn std::error::Error>> {
-    use solidcore_ops::{Blend, BlendOptions, Corners, blend_ordered};
+    finish_contour(
+        body,
+        ids,
+        size,
+        EdgeTreatment::Constant {
+            round,
+            corner: false,
+        },
+        false,
+    )
+}
+
+pub enum EdgeTreatment {
+    Constant {
+        round: bool,
+        corner: bool,
+    },
+    TwoDistances {
+        second: f64,
+        flip: bool,
+    },
+    DistanceAngle {
+        degrees: f64,
+        flip: bool,
+    },
+    Variable {
+        start: [f64; 3],
+        end_radius: f64,
+        stations: [[f64; 2]; 5],
+    },
+    Advanced {
+        g2: bool,
+        chord: bool,
+        setback: f64,
+        smooth: bool,
+        radii: Option<[f64; 7]>,
+    },
+}
+
+pub fn finish_contour(
+    body: &Body,
+    ids: &[usize],
+    size: f64,
+    treatment: EdgeTreatment,
+    tangent: bool,
+) -> Result<f64, Box<dyn std::error::Error>> {
+    use solidcore_ops::{Blend, BlendOptions, ChamferSecond, Corners, blend, blend_ordered};
     if !size.is_finite() || !(0.001..=10000.).contains(&size) || ids.is_empty() || ids.len() > 64 {
         return Err("Проверьте размер и выберите от 1 до 64 рёбер".into());
     }
-    let (_, order) = body.to_record()?;
-    let operation = if round { Blend::Round } else { Blend::Chamfer };
-    let result = blend_ordered(
-        body,
-        &order,
-        operation,
-        ids,
-        &vec![size; ids.len()],
-        &[],
-        Corners::Filled,
-        BlendOptions::default(),
-    )
-    .map_err(|e| {
-        format!("Не удалось обработать рёбра. Уменьшите размер или измените выбор ({e})")
-    })?;
-    if result.dropped.iter().any(|d| *d) || result.made.is_empty() {
-        return Err("Обработаны не все рёбра".into());
+    let (record, order) = body.to_record()?;
+    let expanded;
+    let ids = if tangent && !matches!(treatment, EdgeTreatment::Variable { .. }) {
+        expanded =
+            solidcore_ops::tangent_chain(body, Some(&order), ids, &[], 0.5_f64.to_radians())?
+                .members;
+        if expanded.len() > 64 {
+            return Err("Цепочка длиннее 64 рёбер. Отключите выбор по касательной".into());
+        }
+        expanded.as_slice()
+    } else {
+        ids
+    };
+    match treatment {
+        EdgeTreatment::Advanced {
+            g2,
+            chord,
+            setback,
+            smooth,
+            radii,
+        } => {
+            let mut sizes = vec![size; ids.len()];
+            if let Some(per_edge) = radii {
+                if tangent || ids.len() > 8 {
+                    return Err(
+                        "Для отдельных радиусов выберите до восьми рёбер без цепочки".into(),
+                    );
+                }
+                for (value, r) in sizes.iter_mut().skip(1).zip(per_edge) {
+                    if !(0.001..=10000.).contains(&r) {
+                        return Err("Проверьте радиусы рёбер".into());
+                    }
+                    *value = r;
+                }
+            }
+            let kind = if g2 {
+                Blend::Curvature
+            } else if chord {
+                Blend::Chord
+            } else {
+                Blend::Round
+            };
+            let mut corners = Vec::new();
+            if setback > 0. {
+                let mut counts = std::collections::BTreeMap::new();
+                for &id in ids {
+                    let [a, b] = record.edges.get(id).ok_or("Не найдено ребро")?.vertices;
+                    if a != b {
+                        for v in [a, b] {
+                            *counts.entry(v as usize).or_insert(0) += 1;
+                        }
+                    }
+                }
+                for (vertex, n) in counts {
+                    if n >= 3 {
+                        corners.push(solidcore_ops::SetBack {
+                            vertex,
+                            distance: setback,
+                        });
+                    }
+                }
+                if corners.is_empty() {
+                    return Err("Выберите не менее трёх рёбер с общей вершиной".into());
+                }
+            }
+            let mut opts = BlendOptions::default();
+            if smooth && !g2 && !chord {
+                opts.turn = solidcore_ops::Turn::Auto;
+            }
+            let result = blend_ordered(
+                body,
+                &order,
+                kind,
+                ids,
+                &sizes,
+                &corners,
+                Corners::Filled,
+                opts,
+            )
+            .map_err(|e| format!("Измените размер, отступ или набор рёбер ({e})"))?;
+            if result.made.is_empty() || result.dropped.iter().any(|d| *d) {
+                return Err("Обработаны не все рёбра".into());
+            }
+        }
+        EdgeTreatment::Variable {
+            start,
+            end_radius,
+            stations,
+        } => {
+            if ids.len() != 1 {
+                return Err("Для переменного радиуса выберите одно незамкнутое ребро".into());
+            }
+            let mut knots = vec![0., 0.];
+            let mut radii = vec![size];
+            for [t, r] in stations {
+                if t == 0. && r == 0. {
+                    continue;
+                }
+                if !(t > *knots.last().unwrap() && t < 1.) || !(0.001..=10000.).contains(&r) {
+                    return Err("Расположите точки по порядку между началом и концом ребра".into());
+                }
+                knots.push(t);
+                radii.push(r);
+            }
+            knots.extend([1., 1.]);
+            radii.push(end_radius);
+            solidcore_ops::fillet_variable_ordered(body, &order, ids[0], start, 1, &knots, &radii)
+                .map_err(|e| format!("Проверьте радиусы в начале и конце ребра ({e})"))?;
+        }
+        EdgeTreatment::TwoDistances { second, flip }
+        | EdgeTreatment::DistanceAngle {
+            degrees: second,
+            flip,
+        } => {
+            let other = if matches!(treatment, EdgeTreatment::DistanceAngle { .. }) {
+                ChamferSecond::Angle(second.to_radians())
+            } else {
+                ChamferSecond::Distance(second)
+            };
+            let axis = [0., 0., 1.];
+            let first = blend::chamfer_first_faces_ordered(body, &order, ids, axis)?;
+            let mut sides = Vec::new();
+            for (&edge, (face, _)) in ids.iter().zip(first) {
+                let face = if flip {
+                    blend::edge_faces_along_ordered(body, &order, edge, axis)?
+                        .into_iter()
+                        .find(|(i, _)| *i != face)
+                        .ok_or("У ребра нет второй грани")?
+                        .0
+                } else {
+                    face
+                };
+                sides.push(face);
+            }
+            solidcore_ops::chamfer_sides_ordered(body, &order, ids, &sides, size, other)
+                .map_err(|e| format!("Измените отступы фаски или направление ({e})"))?;
+        }
+        EdgeTreatment::Constant { round, corner } => {
+            let mut opts = BlendOptions::default();
+            if corner && round {
+                opts.turn = solidcore_ops::Turn::Auto;
+            }
+            if corner && !round {
+                opts.chamfer_corner = solidcore_ops::ChamferCorner::Facet;
+            }
+            let operation = if round { Blend::Round } else { Blend::Chamfer };
+            let result = blend_ordered(
+                body,
+                &order,
+                operation,
+                ids,
+                &vec![size; ids.len()],
+                &[],
+                Corners::Filled,
+                opts,
+            )
+            .map_err(|e| {
+                format!("Не удалось обработать рёбра. Уменьшите размер или измените выбор ({e})")
+            })?;
+            if result.dropped.iter().any(|d| *d) || result.made.is_empty() {
+                return Err("Обработаны не все рёбра".into());
+            }
+        }
     }
     let v = body.volume(1e-8)?;
     if !v.is_finite() || v <= 0. {
@@ -353,6 +609,40 @@ pub fn finish_edges(
     }
     Ok(v)
 }
+#[test]
+fn step_rounds_preserve_procedural_model() -> Result<(), Box<dyn std::error::Error>> {
+    let start = [0., 0., 10.];
+    for treatment in [
+        EdgeTreatment::Variable {
+            start,
+            end_radius: 1.8,
+            stations: [[0.35, 3.8], [0.65, 2.4], [0.; 2], [0.; 2], [0.; 2]],
+        },
+        EdgeTreatment::Advanced {
+            g2: true,
+            chord: false,
+            setback: 0.,
+            smooth: false,
+            radii: None,
+        },
+    ] {
+        let b = make_box([0.; 3], [40., 20., 10.])?;
+        let (r, _) = b.to_record()?;
+        let id = r.edges.iter().position(|edge| {
+            let ends = edge.vertices.map(|i| r.vertices[i as usize].point);
+            ends.contains(&start) && ends.contains(&[40., 0., 10.])
+        }).unwrap();
+        let v = finish_contour(&b, &[id], 1.2, treatment, false)?;
+        let before = b.to_record()?.0;
+        let text = step(&b)?;
+        assert!(text.contains("MANIFOLD_SOLID_BREP"));
+        assert!(text.contains("B_SPLINE_SURFACE_WITH_KNOTS"));
+        assert!(before == b.to_record()?.0);
+        assert!((b.volume(1e-8)? - v).abs() < 1e-6);
+    }
+    Ok(())
+}
+
 #[test]
 fn edge_finishing() {
     for round in [true, false] {

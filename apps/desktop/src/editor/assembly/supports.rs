@@ -17,7 +17,7 @@ fn axis_point(p: V, r: Ref) -> V {
     add(r.p, mul(r.n, dot(sub(p, r.p), r.n)))
 }
 impl SupportKey {
-    fn capture(part: &Part, id: u32, axis: bool) -> Result<Self> {
+    pub(super) fn capture(part: &Part, id: u32, axis: bool) -> Result<Self> {
         let mesh = part.local();
         if !axis {
             return Ok(Self::Plane(super::super::face::PlaneAnchor::capture(
@@ -64,7 +64,7 @@ impl SupportKey {
         })
     }
 
-    fn resolve(&self, part: &Part, axis_mode: bool) -> Result<u32> {
+    pub(super) fn resolve(&self, part: &Part, axis_mode: bool) -> Result<u32> {
         let mesh = part.local();
         match self {
             Self::Plane(s) if !axis_mode => s.resolve(mesh),
@@ -121,7 +121,7 @@ impl Mate {
     pub(super) fn axis_support(&self, index: usize) -> bool {
         match self.kind {
             Axis => true,
-            Tangency => index == 0,
+            Tangency => self.supports.as_ref().map_or(index == 0, |keys| matches!(keys[index], SupportKey::Cylinder { .. })),
             Revolute | Prismatic => self
                 .supports
                 .as_ref()
@@ -145,7 +145,7 @@ impl Mate {
     pub(super) fn anchored(mut self, a: &Part, b: &Part) -> Result<Self> {
         if !matches!(self.kind, Parent | Rigid) {
             let capture = |part: &Part, face, index| {
-                if self.kind.is_pair() {
+                if self.kind.is_pair() || self.kind == Tangency {
                     if part.reference(face, false).is_ok() {
                         return SupportKey::capture(part, face, false);
                     }
@@ -164,9 +164,20 @@ impl Mate {
             ]));
         }
         if self.kind == Tangency {
-            self.value = a.cylinder_radius(self.a)?;
+            self.value = self.tangent_radius(a,b)?;
         }
         Ok(self)
+    }
+    fn tangent_radius(&self,a:&Part,b:&Part)->Result<f64>{
+        match (self.axis_support(0),self.axis_support(1)) {
+            (true,false)=>a.cylinder_radius(self.a),
+            (false,true)=>b.cylinder_radius(self.b),
+            (true,true)=>{
+                let (x,y)=(a.cylinder_radius(self.a)?,b.cylinder_radius(self.b)?);
+                Ok(if self.flip {(x-y).abs()} else {x+y})
+            }
+            _=>Err("Для касания выберите цилиндр и плоскость или два цилиндра".into())
+        }
     }
     pub(super) fn refresh_faces(&mut self, a: &Part, b: &Part) -> Result<()> {
         if let Some(axis) = &self.info.mount {
@@ -195,7 +206,7 @@ impl Mate {
             (self.a, self.b) = ids;
         }
         if self.kind == Tangency {
-            self.value = a.cylinder_radius(self.a)?;
+            self.value = self.tangent_radius(a,b)?;
         }
         Ok(())
     }

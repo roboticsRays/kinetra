@@ -142,6 +142,16 @@ impl Default for Params {
     }
 }
 impl Params {
+    pub(super) fn configuration_length(&self) -> Option<f64> {
+        (self.revolution.is_none() && self.limits[0].is_none()).then_some(self.distance[0])
+    }
+    pub(super) fn set_configuration_length(&mut self, length: f64) -> Result<()> {
+        if self.configuration_length().is_none() || !length.is_finite() || length <= 0. {
+            return Err("Проверьте длину выдавливания и ограничение по грани".into());
+        }
+        self.distance[0] = length;
+        Ok(())
+    }
     fn sides(&self) -> usize {
         if self.direction == Direction::Two {
             2
@@ -510,6 +520,10 @@ enum Pick {
 }
 pub(super) struct Command {
     sketch: Option<usize>,
+    // Live indices only. Persist the boundary instead of a self-reference.
+    face_ids: Vec<(usize, u32)>,
+    faces_only: bool,
+    pick_message: String,
     edit: Option<(usize, Option<usize>)>,
     edited_slots: BTreeMap<usize, usize>,
     targets: Vec<usize>,
@@ -555,7 +569,11 @@ impl Command {
             .map(|&i| self.profiles[i].area)
             .sum();
         if n == 0 {
-            "Выберите контур".into()
+            if self.is_revolve() {
+                "Выберите контур".into()
+            } else {
+                "Выберите контур или плоскую грань".into()
+            }
         } else if !include_area {
             format!("Профили · {n}")
         } else {
@@ -610,11 +628,22 @@ impl Command {
             s.details.clear();
             s.suppressed.clear();
             s
+        } else if let Some(k) = index {
+            doc.sketches.get(k).ok_or("Не найден эскиз")?.clone()
+        } else if doc
+            .parts
+            .iter()
+            .enumerate()
+            .any(|(i, _)| !doc.hidden.contains(&i))
+        {
+            linked = false;
+            Profile {
+                tool: Tool::Poly,
+                book: Some(Default::default()),
+                ..Default::default()
+            }
         } else {
-            doc.sketches
-                .get(index.ok_or("Завершите эскиз перед выдавливанием")?)
-                .ok_or("Не найден эскиз")?
-                .clone()
+            return Err("Создайте замкнутый контур или выберите плоскую грань тела".into());
         };
         let old = source.book.is_none();
         source = raw_profile(source)?;
@@ -622,7 +651,11 @@ impl Command {
             .book
             .as_ref()
             .ok_or("Эскиз не содержит замкнутых областей")?;
-        let profiles = b.pull_regions()?;
+        let profiles = if index.is_none() && edit.is_none() {
+            vec![]
+        } else {
+            b.pull_regions()?
+        };
         let frame = pose
             .compose(Pose::from_frame(source.sketch_frame()))
             .frame();
@@ -632,21 +665,7 @@ impl Command {
             vec![]
         };
         let expressions = [b.depth_expr.clone(), b.offset_expr.clone()];
-        let paths: Vec<Vec<Vec<Pt>>> = profiles
-            .iter()
-            .map(|p| {
-                std::iter::once(&p.region.outer)
-                    .chain(&p.region.holes)
-                    .map(|ring| {
-                        ring.segs
-                            .iter()
-                            .flat_map(|edge| edge.polyline(0.035))
-                            .map(|q| b.placed([q.x, q.y]))
-                            .collect()
-                    })
-                    .collect()
-            })
-            .collect();
+        let paths = Self::profile_paths(b, &profiles);
         let to = std::array::from_fn(|i| params.limits[i].is_some());
         let bounds = scene::bounds(doc, &paths, frame);
         let mut edited_slots = BTreeMap::new();
@@ -679,6 +698,9 @@ impl Command {
         };
         Ok(Self {
             sketch,
+            faces_only: sketch.is_none() && edit.is_none(),
+            face_ids: vec![],
+            pick_message: String::new(),
             source,
             profiles,
             frame,
@@ -703,6 +725,23 @@ impl Command {
             preview: None,
             render: None,
         })
+    }
+    fn profile_paths(b: &atelier::Book, profiles: &[sketch::Profile]) -> Vec<Vec<Vec<Pt>>> {
+        profiles
+            .iter()
+            .map(|p| {
+                std::iter::once(&p.region.outer)
+                    .chain(&p.region.holes)
+                    .map(|ring| {
+                        ring.segs
+                            .iter()
+                            .flat_map(|edge| edge.polyline(0.035))
+                            .map(|q| b.placed([q.x, q.y]))
+                            .collect()
+                    })
+                    .collect()
+            })
+            .collect()
     }
     fn toggle(&mut self, i: usize) {
         if let Some(k) = self.input.selected.iter().position(|&id| id == i) {
@@ -953,7 +992,36 @@ impl Editor {
             .last_sketch
             .and_then(|id| self.doc.sketches.iter().position(|s| s.model_id == id))
             .or_else(|| self.doc.sketches.len().checked_sub(1));
+        let hit = self.current_hit().filter(|_| edit.is_none());
+        let index = if hit.is_some() {
+            None
+        } else if edit.is_none()
+            && self
+                .doc
+                .parts
+                .iter()
+                .enumerate()
+                .any(|(i, _)| !self.doc.hidden.contains(&i))
+        {
+            // A hidden profile must not intercept clicks on a solid built from it.
+            let visible = |i: usize| {
+                self.sketch_overlay
+                    .visible(&self.doc, self.doc.sketches[i].model_id)
+            };
+            index
+                .filter(|&i| visible(i))
+                .or_else(|| (0..self.doc.sketches.len()).rev().find(|&i| visible(i)))
+        } else {
+            index
+        };
         self.open_pull(index, edit);
+        if let Some(hit) = hit
+            && let Some(cmd) = &mut self.pull
+        {
+            if let Err(err) = cmd.select_face(&self.doc, hit.body, hit.id) {
+                self.message = err.to_string();
+            }
+        }
     }
     pub(super) fn begin_revolve(&mut self, index: usize) {
         self.cancel_model_tool();
@@ -969,7 +1037,7 @@ impl Editor {
         if self
             .pull
             .as_ref()
-            .is_some_and(|p| p.edit.is_none() && p.sketch != Some(index))
+            .is_some_and(|p| p.edit.is_none() && (p.faces_only || p.sketch != Some(index)))
         {
             if self.pull.as_ref().is_some_and(Command::is_revolve) {
                 self.begin_revolve(index);
@@ -978,7 +1046,7 @@ impl Editor {
             }
         }
     }
-    fn open_pull(&mut self, index: Option<usize>, edit: Option<(usize, Option<usize>)>) {
+    pub(super) fn open_pull(&mut self, index: Option<usize>, edit: Option<(usize, Option<usize>)>) {
         match Command::new(&self.doc, index, edit) {
             Ok(command) => {
                 self.controls = Default::default();
@@ -998,6 +1066,8 @@ impl Editor {
     }
 }
 mod automatic;
+mod planar;
+pub(super) use planar::face_profiles;
 mod join;
 mod panel;
 mod scene;

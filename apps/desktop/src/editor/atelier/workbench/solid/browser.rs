@@ -15,6 +15,7 @@ enum Kind {
     Joint(usize, usize),
     Sketch(usize),
     Body(usize),
+    Pattern(u64),
 }
 use self::Kind::{Body, Branch, Datum, Group, Image, Joint, Params, Plane, Sketch};
 #[derive(Clone)]
@@ -24,6 +25,7 @@ struct Entry {
     title: String,
     glyph: &'static str,
     shown: bool,
+    grounded: bool,
     children: Vec<Entry>,
 }
 impl Entry {
@@ -40,13 +42,14 @@ impl Entry {
             kind,
             title: t.title(&key, title),
             shown: t.visible(&key, visible),
+            grounded: matches!(kind, Body(i) if e.doc.grounded(i)),
             key,
             glyph,
             children: vec![],
         }
     }
     fn walk(&self, out: &mut Vec<(Kind, String)>) {
-        if self.children.is_empty() {
+        if self.children.is_empty() || matches!(self.kind, Branch(Scope::Component(_))) {
             out.push((self.kind, self.key.clone()));
         }
         for v in &self.children {
@@ -70,6 +73,9 @@ impl Entry {
         self.children.push(g)
     }
     fn matches(&self, q: &str, filter: usize) -> bool {
+        if q.is_empty() && filter == 0 {
+            return true;
+        }
         let ok = match filter {
             1 => self.shown,
             2 => !self.shown,
@@ -86,6 +92,7 @@ struct Objects {
     joints: Vec<Entry>,
     sketches: Vec<Entry>,
     bodies: Vec<Entry>,
+    patterns: Vec<Entry>,
     children: Vec<Scope>,
 }
 impl Editor {
@@ -94,11 +101,39 @@ impl Editor {
         let mut map: BTreeMap<Scope, Objects> = BTreeMap::new();
         let mut seen = BTreeSet::new();
         let joined = d.joined_stock();
+        let scopes = d.body_scopes();
+        for &id in d.views.tree.containers.keys() {
+            for scope in d.path_to(Scope::Component(id)).into_iter().rev().skip(1) {
+                if seen.insert(scope){map.entry(d.scope_parent(scope)).or_default().children.push(scope);}
+            }
+        }
+        let patterns = d.parts.iter().filter_map(|p| {
+            let id = p.spec.pattern_owner()?;
+            if let Some(link) = p.spec.array_link() {
+                Some((id, Some(link.definition.as_ref()?)))
+            } else {
+                (id == p.spec.model_id).then_some((id, None))
+            }
+        }).chain(d.views.empty_patterns.iter().map(|(&id, def)| (id, Some(def))));
+        for (id, definition) in patterns {
+            let group = &mut map.entry(Scope::Root).or_default().patterns;
+            let (title, glyph) = match definition {
+                Some(def) => (def.title(), match def.kind.as_str() {
+                    "radial" => "radial",
+                    "pattern.path" => "arrayPath",
+                    _ => "array",
+                }),
+                None => ("По эскизу", "arrayPath"),
+            };
+            let name = format!("{} {}", title, group.len() + 1);
+            let shown = d.pattern_rows(id).iter().any(|i| !d.hidden.contains(i));
+            group.push(Entry::new(self, Kind::Pattern(id), format!("pattern-{id}"), &name, glyph, shown));
+        }
         for (i, p) in d.parts.iter().enumerate() {
             if joined.contains(&p.spec.model_id) {
                 continue;
             }
-            let scope = d.body_scope(i);
+            let scope = scopes[i];
             for s in d.path_to(scope).into_iter().rev().skip(1) {
                 if seen.insert(s) {
                     map.entry(d.scope_parent(s)).or_default().children.push(s);
@@ -117,7 +152,7 @@ impl Editor {
                 if m.is_internal() {
                     continue;
                 }
-                let owner = d.common_scope(scope, d.body_scope(m.target));
+                let owner = d.common_scope(scope, scopes[m.target]);
                 let key = format!("mate-{}-{k}", p.spec.model_id);
                 map.entry(owner).or_default().joints.push(Entry::new(
                     self,
@@ -133,7 +168,7 @@ impl Editor {
             let scope = img
                 .body
                 .and_then(|id| d.row_id(id))
-                .map_or(Scope::Root, |j| d.body_scope(j));
+                .map_or(Scope::Root, |j| scopes[j]);
             let name = if img.body.is_some() {
                 "Декаль"
             } else {
@@ -167,8 +202,8 @@ impl Editor {
                 for name in d.views.related_datums(&ids, None) {
                     owners
                         .entry(name)
-                        .and_modify(|s| *s = d.common_scope(*s, d.body_scope(i)))
-                        .or_insert(d.body_scope(i));
+                        .and_modify(|s| *s = d.common_scope(*s, scopes[i]))
+                        .or_insert(scopes[i]);
                 }
             }
             for (i, name) in d
@@ -204,7 +239,15 @@ impl Editor {
             } else {
                 e.doc.scope_title(s)
             };
-            let mut result = Entry::new(e, Branch(s), key.clone(), &title, "Boxes", true);
+            let active=matches!(s, Scope::Component(id) if e.doc.views.tree.active==Some(id));
+            let mut result = Entry::new(e, Branch(s), key.clone(), &title, if active{"Check"}else{"Boxes"}, true);
+            if let Scope::Component(id) = s {
+                result.grounded = if e.doc.views.tree.containers.contains_key(&id) {
+                    e.doc.views.tree.grounded.contains(&id)
+                } else {
+                    objects.bodies.iter().any(|b| b.grounded)
+                };
+            }
             let params = format!("{key}-params");
             if !e.doc.views.tree.removed.contains(&params) {
                 result.children.push(Entry::new(
@@ -234,6 +277,7 @@ impl Editor {
                 ).collect();
                 result.group(e, "stl", "Сетки STL", "mesh", meshes);
             }
+            result.group(e, "patterns", "Массивы", "array", objects.patterns);
             result.group(e, "bodies", "Тела", "box", objects.bodies);
             let nested = objects
                 .children
@@ -264,6 +308,7 @@ pub(super) struct Dialog {
     error: String,
 }
 enum Action {
+    Ground(bool),
     Select(bool),
     SketchOnPlane,
     Edit,
@@ -275,9 +320,11 @@ enum Action {
     Restore,
     Convert,
     JointStart,
+    Activate(Option<u64>),
 }
 impl Editor {
     pub(super) fn model_outline(&mut self, ui: &mut Ui, h: f32) {
+        self.configuration_switch(ui);
         let q = self.sk_ui.query.trim().to_lowercase();
         let list = self.outline();
         self.outline_row(ui, h, &list, 0, &q);
@@ -313,6 +360,7 @@ impl Editor {
                     (row.kind == Group).then_some(row.children.len()),
                     Some(row.shown),
                     active,
+                    row.grounded,
                     h,
                 )
             })
@@ -341,7 +389,9 @@ impl Editor {
                     .as_ref()
                     .is_some_and(|(key, t)| *key == row.key && time - *t <= 0.35);
             *last = (name_click && !again).then(|| (row.key.clone(), time));
-            act = Some(if again {
+            act = Some(if again && matches!(row.kind, Kind::Pattern(_)) {
+                Action::Edit
+            } else if again {
                 Action::Rename
             } else if branch && (arrow || row.kind == Group) {
                 Action::Expand(!open)
@@ -371,9 +421,19 @@ impl Editor {
             if !matches!(row.kind, Group) {
                 cmd(ui, "Выбрать", Action::Select(false));
             }
+            if matches!(row.kind, Branch(Scope::Component(_)))
+                || matches!(row.kind, Body(i) if !matches!(self.doc.body_scope(i), Scope::Component(_)))
+            {
+                cmd(ui, if row.grounded { "Открепить" } else { "Закрепить" }, Action::Ground(!row.grounded));
+            }
             match row.kind {
+                Kind::Pattern(_) => cmd(ui, "Редактировать массив", Action::Edit),
                 Body(i) => {
+                    if self.doc.parts[i].spec.pattern_owner().is_some() {
+                        cmd(ui, "Редактировать массив", Action::Edit);
+                    }
                     cmd(ui, "Свойства", Action::Command("properties"));
+                    cmd(ui, "Настроить конфигурации", Action::Command("variants"));
                     if let Some(pull) = &self.doc.parts[i].spec.pull {
                         cmd(ui, if pull.is_revolve() { "Изменить вращение" } else { "Изменить выдавливание" }, Action::Edit);
                     }
@@ -386,17 +446,25 @@ impl Editor {
                     cmd(ui, "История операций", Action::Command("history"));
                 }
                 Branch(s) => {
+                    if let Scope::Component(id)=s && self.doc.views.tree.containers.contains_key(&id){
+                        cmd(ui,"Активировать компонент",Action::Activate(Some(id)));
+                    }
+                    if self.doc.views.tree.active.is_some(){cmd(ui,"Активировать документ",Action::Activate(None));}
                     if s != Scope::Root {
                         cmd(ui, "Соединение по месту", Action::JointStart);
                     }
                     cmd(ui, "Параметры документа", Action::Command("params"));
+                    cmd(ui, "Таблица конфигураций", Action::Command("config"));
                     if !self.doc.views.tree.removed.is_empty() {
                         cmd(ui, "Восстановить системные узлы", Action::Restore);
                     }
                 }
                 Joint(i, k) => {
                     cmd(ui, "Изменить соединение", Action::Edit);
-                    if self.doc.parts[i].spec.component.mates[k].draggable() {
+                    if !self.doc.grounded(i) && self.doc.parts[i].spec.component.mates[k].has_angle() {
+                        cmd(ui, "Задать угол поворота", Action::Command("joint_angle"));
+                    }
+                    if !self.doc.grounded(i) && self.doc.parts[i].spec.component.mates[k].draggable() {
                         cmd(ui, "Привод соединений", Action::Command("drive"));
                     }
                 }
@@ -443,7 +511,7 @@ impl Editor {
             });
         }
         if open {
-            let child_q = if row.title.to_lowercase().contains(q) {
+            let child_q = if q.is_empty() || row.title.to_lowercase().contains(q) {
                 ""
             } else {
                 q
@@ -455,6 +523,21 @@ impl Editor {
     }
     fn tree_action(&mut self, row: &Entry, action: Action, collapsed: bool) -> Result<()> {
         match action {
+            Action::Ground(fixed) => {
+                let mut d = self.doc.clone();
+                match row.kind {
+                    Branch(s @ Scope::Component(_)) => d.set_grounded(s, None, fixed)?,
+                    Body(i) => d.set_grounded(Scope::Root, Some(i), fixed)?,
+                    _ => return Err("Выберите компонент".into()),
+                }
+                self.message.clear();
+                self.change(d);
+            }
+            Action::Activate(id)=>{
+                let mut d=self.doc.clone();
+                d.views.tree.active=id;
+                self.change(d);
+            }
             Action::Expand(show) => {
                 let set = if collapsed {
                     &mut self.sk_ui.solid.browser.expanded
@@ -486,6 +569,11 @@ impl Editor {
                 });
             }
             Action::Select(add) => match row.kind {
+                Kind::Pattern(id) => {
+                    let mut rows = self.doc.pattern_rows(id);
+                    rows.retain(|i| !self.doc.hidden.contains(i));
+                    self.pick_group(rows);
+                }
                 Body(i) => {
                     if self.placing() {
                         self.choose_member(i);
@@ -518,6 +606,7 @@ impl Editor {
                 _ => {}
             },
             Action::Edit => match row.kind {
+                Kind::Pattern(id) => self.edit_pattern(id)?,
                 Joint(i, k) => self.select_mate(i, k, true),
                 Sketch(i) => self.edit_saved_sketch(i),
                 Datum(i) => self.edit_tree_datum(i),
@@ -525,7 +614,13 @@ impl Editor {
                     let (p, axes) = self.doc.tree_frame(s);
                     self.focus_normal(p.map(|x| x as f32), axes[[2, 1, 0][k]].map(|x| x as f32));
                 }
-                Body(i) => self.begin_pull(Some((i, None))),
+                Body(i) => {
+                    if let Some(owner) = self.doc.parts[i].spec.pattern_owner() {
+                        self.edit_pattern(owner)?;
+                    } else {
+                        self.begin_pull(Some((i, None)));
+                    }
+                }
                 Params => self.solid_action("params"),
                 _ => {}
             },
@@ -553,10 +648,15 @@ impl Editor {
                     self.choose_member(i);
                 }
             }
-            Action::Command("drive") if matches!(row.kind,Joint(..)) => {
+            Action::Command(key @ ("drive" | "joint_angle")) if matches!(row.kind,Joint(..)) => {
                 if let Joint(i,k)=row.kind {
                     self.select_mate(i,k,false);
-                    self.solid_action("drive");
+                    self.solid_action(key);
+                }
+            }
+            Action::Command("variants") => {
+                if let Body(i) = row.kind {
+                    self.open_configuration("variants",Some(self.doc.parts[i].spec.model_id));
                 }
             }
             Action::Command("meshbody") => {
@@ -583,6 +683,13 @@ impl Editor {
         let mut touched = false;
         for (kind, key) in leaves {
             match kind {
+                Branch(_) => {}
+                Kind::Pattern(id) => {
+                    for i in d.pattern_rows(id) {
+                        d.hidden.retain(|&j| j != i);
+                        if !show { d.hidden.push(i); }
+                    }
+                }
                 Body(i) => {
                     d.hidden.retain(|&j| j != i);
                     if !show {
@@ -656,6 +763,16 @@ impl Editor {
         for (kind, key) in leaves {
             d.views.tree.forget(&key);
             match kind {
+                Branch(Scope::Component(id)) if d.views.tree.containers.contains_key(&id)=>{
+                    d.views.tree.containers.remove(&id);
+                    d.views.tree.grounded.remove(&id);
+                    d.views.tree.owners.retain(|_,owner| *owner!=id);
+                    if d.views.tree.active==Some(id){d.views.tree.active=None;}
+                }
+                Kind::Pattern(id) => {
+                    d.views.empty_patterns.remove(&id);
+                    bodies.extend(d.pattern_rows(id));
+                }
                 Body(i) => {
                     bodies.insert(i);
                 }
@@ -842,5 +959,40 @@ fn tree_browser_recursive_sections_and_commands() -> Result<()> {
     assert_eq!(sections(&e.outline()), ["Параметры документа", "Плоскости"]);
     e.travel(false);
     assert_eq!(e.doc.parts.len(), 1);
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn tree_browser_recursive_pattern_commands() -> Result<()> {
+    let mut e = Editor::new(Studio::new(crate::build(crate::Plate::SAMPLE)?));
+    e.draft = None;
+    e.doc = Document::default();
+    for key in ["base", "array"] {
+        e.solid_action(key);
+        e.sk_ui.solid.extra.take().unwrap().run(&mut e)?;
+    }
+    let tree = e.outline();
+    let group = tree.children.iter().find(|r| r.title == "Массивы").unwrap();
+    assert_eq!(group.children.len(), 1);
+    let entry = &group.children[0];
+    e.rename_entry(entry, "Опоры")?;
+    e.set_tree_visibility(entry, false)?;
+    assert_eq!(e.doc.hidden, vec![1, 2]);
+    e.set_tree_visibility(entry, true)?;
+    assert!(e.doc.hidden.is_empty());
+    let owner = e.doc.parts[1].spec.model_id;
+    let item = tree.children.iter().find(|r| r.title == "Тела").unwrap()
+        .children.iter().find(|r| r.kind == Body(2)).unwrap();
+    e.tree_action(item, Action::Edit, false)?;
+    assert_eq!(e.editing_pattern(), Some(owner));
+    e.cancel_body_command();
+    e.delete_entry(entry)?;
+    assert_eq!(e.doc.parts.len(), 1);
+    assert!(!e.outline().children.iter().any(|r| r.title == "Массивы"));
+    e.travel(false);
+    assert_eq!(e.doc.parts.len(), 3);
+    let group = e.outline().children.into_iter().find(|r| r.title == "Массивы").unwrap();
+    assert_eq!(group.children[0].title, "Опоры");
     Ok(())
 }

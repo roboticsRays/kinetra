@@ -1046,6 +1046,7 @@ impl Editor {
                 chain: None,
                 sections: vec![],
                 derived: None,
+                array: None,
                 anchor: None,
             }),
             ..Default::default()
@@ -1078,12 +1079,20 @@ impl Editor {
 impl Document {
     // Keep a split result out of the active assembly, the picker, the BOM
     // and exports while its source operation lies beyond the history cursor.
-    // Serialized files keep the complete profiles, including cached operands.
+    // Instance geometry is recovered from the seed, including for saved versions.
     pub(in crate::editor) fn stored_profiles(&self) -> Vec<Profile> {
         self.parts
             .iter()
             .chain(self.deferred.iter().map(|(p, _)| p))
-            .map(|p| p.spec.clone())
+            .map(|p| {
+                let mut spec = p.spec.clone();
+                if let Some(op) = spec.base.as_mut().filter(|op| op.array.is_some())
+                    && let Some(src) = op.tool.as_mut()
+                {
+                    src.record = "".into();
+                }
+                spec
+            })
             .collect()
     }
     pub(in crate::editor) fn stored_hidden(&self) -> Vec<usize> {
@@ -1285,6 +1294,8 @@ enum Cutter {
         witness: Option<Point>,
     },
     Round(RoundSupport),
+    Lathe(LatheSupport),
+    Patch { witness: Point, normal: Point },
 }
 
 impl Cutter {
@@ -1295,6 +1306,8 @@ impl Cutter {
         for (i, face) in b.try_record()?.faces.iter().enumerate() {
             if let Some(round) = RoundSupport::new(&face.surface, local) {
                 available.push((i, Self::Round(round)));
+            } else if let Some(lathe) = LatheSupport::new(&face.surface, local) {
+                available.push((i, Self::Lathe(lathe)));
             } else if matches!(
                 face.surface,
                 Surface::Plane { .. } | Surface::PlaneThrough { .. }
@@ -1336,6 +1349,10 @@ impl Cutter {
                     ..
                 },
             ) => length(minus(*a, *b)) < 1e-7 && (z - w).abs() < 1e-6,
+            (Self::Lathe(a), Self::Lathe(b)) => {
+                length(minus(a.origin,b.origin)) < 1e-6 && dot(a.axis,b.axis)>0.99999999
+                    && std::mem::discriminant(&a.kind)==std::mem::discriminant(&b.kind)
+            }
             (Self::Round(a), Self::Round(b)) => {
                 length(minus(a.centre, b.centre)) < 1e-6
                     && match (a.axis, b.axis) {
@@ -1375,6 +1392,16 @@ impl Cutter {
         Ok(key)
     }
     fn resolve(&self, src: &Part, available: &[(usize, Self)]) -> Result<(usize, Self)> {
+        if let Self::Patch{witness,normal}=self{
+            let pose=src.spec.component.pose;
+            let q=pose.point(*witness);
+            let b=src.pick_geometry()?;
+            let i=b.face_at(q.into(),1e-6).ok_or("Поверхность изменилась. Выберите её заново")?;
+            if b.face_normal_at(i,q.into())?.is_some_and(|n|dot([n.x,n.y,n.z],pose.dir(*normal))>0.999999){
+                return Ok((i,self.clone()));
+            }
+            return Err("Исходный участок поверхности изменился".into());
+        }
         let mut found = None;
         let point = match self {
             Self::Plane {
@@ -1422,6 +1449,8 @@ impl Cutter {
                 level,
                 ..
             } => format!("Плоскость ({x:.2}, {y:.2}, {z:.2}), d = {level:.3}"),
+            Self::Patch{..} => "Криволинейная поверхность".into(),
+            Self::Lathe(r) => match r.kind { LatheKind::Cone(_) => "Конус", LatheKind::Torus(_) => "Тор" }.into(),
             Self::Round(r) => format!(
                 "{} R {:.3}",
                 if r.axis.is_some() {
@@ -1436,6 +1465,29 @@ impl Cutter {
 }
 
 impl Op {
+    pub(super) fn set_surface_cutter(&mut self,src:&Part,pose:assembly::Pose,index:usize,q:Point,n:Point)->Result<()> {
+        // On sculpted patches and multiple trims of the same analytic support,
+        // re-find the picked patch by an interior point and normal in part space.
+        let key=Self::surface_key(src,index,q,n)?;
+        self.tool=Some(Operand::new(src,pose)?);
+        self.chain=None;
+        self.args=json!({"plane":"face","surface_key":key,"tool_face":index});
+        Ok(())
+    }
+    fn surface_key(src:&Part,index:usize,q:Point,n:Point)->Result<Cutter>{
+        let key=if let Ok(k)=Cutter::bind(src,index){k}else{
+            let inv=assembly::Pose::default().relative(src.spec.component.pose);
+            let k=Cutter::Patch{witness:inv.point(q),normal:inv.dir(n)};
+            if k.resolve(src,&[])?.0!=index{return Err("Укажите внутреннюю точку грани".into());}
+            k
+        };
+        Ok(key)
+    }
+    pub(super) fn target_patches(&self)->Result<Vec<usize>> {
+        let mut ids=self.patches()?.into_iter().map(|(i,_)|i).collect::<Vec<_>>();
+        ids.sort_unstable();
+        Ok(ids)
+    }
     pub(super) fn set_cutter(
         &mut self,
         src: &Part,
@@ -1483,6 +1535,9 @@ impl Op {
         Ok(patches)
     }
     pub(super) fn toggle_patch(&mut self, src: &Part, id: usize) -> Result<()> {
+        self.patch_at(src,id,None)
+    }
+    pub(super) fn patch_at(&mut self,src:&Part,id:usize,at:Option<Point>)->Result<()> {
         if self.args["bounded"] != true
             || !self
                 .tool
@@ -1501,7 +1556,11 @@ impl Op {
             if patches.len() >= 63 {
                 return Err("До 64 секущих граней".into());
             }
-            patches.push((id, Cutter::bind(src, id)?));
+            let key=if let Some(q)=at {
+                let n=src.pick_geometry()?.face_normal_at(id,q.into())?.ok_or("Не определена нормаль участка")?;
+                Self::surface_key(src,id,q,[n.x,n.y,n.z])?
+            }else{ Cutter::bind(src,id)? };
+            patches.push((id,key));
         }
         if patches.is_empty() {
             if let Some(fields) = self.args.as_object_mut() {

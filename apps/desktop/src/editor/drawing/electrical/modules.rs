@@ -22,6 +22,8 @@ pub(super) fn circuit(kind: Option<Kind>, k: u8) -> &'static str {
         Some(kind) => match kind {
             Sg90 | Mg996 | LeftMotor | RightMotor => ["Управление", "Питание", "Общий"][k as usize],
             LeftSensor | RightSensor => ["Выход", "Питание", "Общий"][k as usize],
+            LineSensor => ["AO", "VCC", "GND"][k as usize],
+            HcSr04 => ["Питание","Запуск","Эхо","Общий"][k as usize],
             L298N => match k {
                 0 => "Питание мот.",
                 1 => "Общий",

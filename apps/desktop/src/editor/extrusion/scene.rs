@@ -160,7 +160,7 @@ impl Editor {
             (lo, hi) = grip.bounds;
         }
         let mut cam = self.camera;
-        if contours || cmd.pick == Pick::Axis {
+        if (contours || cmd.pick == Pick::Axis) && !cmd.faces_only && !cmd.using_faces() {
             cam.zoom *= 1.32;
         }
         let projection = crate::view::Projection::new(cam, [r.width(), r.height()], lo, hi);
@@ -237,12 +237,48 @@ impl Editor {
         }
         let mut hover = None;
         if contours {
-            if let Some(pos) = res.hover_pos() {
+            let faces = cmd.using_faces();
+            let show_sketch = !cmd.faces_only || faces || cmd.is_revolve();
+            let pos = res.hover_pos().filter(|_| !cmd.dragging());
+            if show_sketch && let Some(pos) = pos {
                 hover = cmd.profile_at(&projection, (pos - r.min).into(), 0.);
+            }
+            // Ray-cast in the pull camera, not the normal viewport. A selected
+            // face's profile remains clickable on top of its preview.
+            if let Some(pos) = pos
+                && hover.is_none()
+                && !cmd.is_revolve()
+                && cmd.edit.is_none()
+                && (faces || cmd.input.selected.is_empty() || cmd.faces_only)
+                && let Ok(hits) =
+                    self.doc
+                        .projected_hits(&projection, cam.style, (pos - r.min).into(), |i| {
+                            !self.doc.hidden.contains(&i)
+                        })
+                && let Some(hit) = hits.first().filter(|h| !h.is_cut())
+            {
+                let flat = self.doc.parts[hit.body]
+                    .pick_geometry()
+                    .is_ok_and(|b| b.planar_face(hit.id as usize).is_some());
+                if flat {
+                    self.doc.preview_projected_hit(res, *hit, projection);
+                    ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                } else {
+                    ui.ctx().set_cursor_icon(CursorIcon::NotAllowed);
+                }
+                if res.clicked() {
+                    let result = cmd.select_face(&self.doc, hit.body, hit.id);
+                    cmd.pick_message = result.err().map(|err| err.to_string()).unwrap_or_default();
+                    self.message = cmd.pick_message.clone();
+                    ui.ctx().request_repaint();
+                    return;
+                }
             }
             if let Some(i) = hover {
                 ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                 if res.clicked() {
+                    cmd.pick_message.clear();
+                    self.message.clear();
                     cmd.toggle(i);
                     ui.ctx().request_repaint();
                 }
@@ -259,6 +295,9 @@ impl Editor {
             ui.ctx().request_repaint();
         }
         for (i, area) in cmd.paths.iter().enumerate() {
+            if cmd.faces_only && !cmd.using_faces() {
+                continue;
+            }
             let selected = cmd.input.selected.contains(&i);
             let hot = hover == Some(i);
             let rings: Vec<Vec<_>> = area
@@ -315,10 +354,19 @@ impl Editor {
         if contours && !cmd.input.selected.is_empty() {
             return;
         }
-        let label = match cmd.pick {
+        let label: String = match cmd.pick {
             Pick::Axis => "Выберите прямое ребро или ось в плоскости эскиза".into(),
             Pick::Target => "Укажите целевое тело".to_owned(),
             Pick::End(_) => "Выберите плоскую грань окончания".to_owned(),
+            Pick::Contours
+                if !cmd.is_revolve() && cmd.edit.is_none() && !self.doc.parts.is_empty() =>
+            {
+                if cmd.faces_only || cmd.using_faces() {
+                    "Выберите плоскую грань".into()
+                } else {
+                    "Выберите контур эскиза или плоскую грань".into()
+                }
+            }
             Pick::Contours if cmd.profiles.is_empty() => "Нет замкнутых областей".into(),
             Pick::Contours if cmd.input.selected.is_empty() => "Выберите замкнутые области".into(),
             _ => return,

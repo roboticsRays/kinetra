@@ -10,6 +10,12 @@ pub(super) struct Tools {
     pub(super) handle: modify::Handle,
     pub(super) axis_pick: bool,
     neutral_pick: bool,
+    level_pick: bool,
+    line_pick: u8,
+    last_node: Option<Point>,
+    patches: bool,
+    second: modify::Handle,
+    level: modify::Handle,
     pub(super) add_face: bool,
     faces: Vec<Hit>,
     along: Option<String>,
@@ -180,6 +186,9 @@ impl Panel {
         {
             self.live.tools.source_ready = true;
             if let Some(h) = e.current_hit() {
+                if self.key() == "replace_face" && e.face.is_none() {
+                    self.op.args["_trim"] = json!(true);
+                }
                 self.live.tools.faces.push(h);
             }
         }
@@ -207,11 +216,27 @@ impl Panel {
                     .ok_or("Поверните вид поперёк оси цилиндра")?;
                 (frame.origin, z, n)
             }
+            Some(Surface::Cone {
+                frame,
+                radius_at_origin,
+                half_angle,
+            }) => {
+                let z = unit(cross(frame.x_axis, frame.y_axis)).ok_or("Не найдена ось конуса")?;
+                let slope = half_angle.tan();
+                let axial = dot(z, view);
+                let lateral = add(view, z, -axial);
+                if dot(lateral, lateral) <= (axial * slope).powi(2) || slope.abs() < 1e-10 {
+                    return Err("Поверните вид поперёк оси конуса".into());
+                }
+                let n = unit(add(lateral, z, -slope * slope * axial))
+                    .ok_or("Не найден силуэт конуса")?;
+                (add(frame.origin, z, -radius_at_origin / slope), z, n)
+            }
             Some(Surface::Sphere { frame, .. }) => {
                 let up = e.camera.project_axes().map(|v| v[1] as f64);
                 (frame.origin, up, view)
             }
-            _ => return Err("Выберите цилиндрическую или сферическую грань".into()),
+            _ => return Err("Выберите цилиндрическую, коническую или сферическую грань".into()),
         };
         let inv = Pose::default().relative(part.spec.component.pose);
         let (o, z, n) = (inv.point(origin), inv.dir(z), inv.dir(n));
@@ -240,7 +265,23 @@ impl Panel {
     pub(super) fn modify_hint(&self) -> Option<&'static str> {
         let t = &self.live.tools;
         if t.silhouette && self.live.reference == Reference::Source {
-            return Some("Выберите цилиндрическую или сферическую грань");
+            return Some("Выберите цилиндрическую, коническую или сферическую грань");
+        }
+        if t.patches {
+            return Some("Выберите смежные грани на том же теле и нажмите «Готово»");
+        }
+        if t.line_pick != 0 {
+            return Some("Задайте линию разъёма и нажмите «Готово»");
+        }
+        if self.key() == "draft"
+            && self.op.args["_parting"]
+                .as_array()
+                .is_some_and(|p| p.is_empty())
+        {
+            return Some("Укажите участки линии разъёма");
+        }
+        if t.level_pick {
+            return Some("Укажите ребро, параллельное плоскости разъёма");
         }
         if t.neutral_pick {
             return Some("Укажите неподвижную плоскость или плоскую грань");
@@ -264,6 +305,9 @@ impl Panel {
         if self.key() == "draft"
             && !self.live.need_face
             && self.op.args["angle"].as_f64() == Some(0.)
+            && !(self.op.args["_sides"] == 3
+                && self.op.args["_angle2"].as_f64().is_some_and(|x| x != 0.))
+            && !(self.op.args["_sides"] == 0 && self.op.args["_absolute"] == true)
         {
             return Some("Задайте ненулевой угол уклона");
         }
@@ -309,7 +353,16 @@ impl Panel {
                     json!({"plane":"custom","normal":local[2],"offset":dot(local[2],local[3])});
                 self.live.tools.plane_pick = false;
             }
-            _ => self.set_reference_plane(e, frame),
+            _ => {
+                if self.op.tool.take().is_some() {
+                    let old = std::mem::take(&mut self.op.args);
+                    self.op.args = json!({"faces":old["faces"],"_trim":old["_trim"]});
+                }
+                self.set_reference_plane(e, frame);
+                if self.key() == "replace_face" && self.op.args["_trim"] != true {
+                    self.op.args["_fit_plane"] = json!(true);
+                }
+            }
         }
         self.live.tools.along = Some(label);
         self.live.tools.shift = 0.;
@@ -318,9 +371,6 @@ impl Panel {
 
     fn source_face(&mut self, e: &mut Editor, h: Hit) -> Result<()> {
         let i = h.body;
-        if self.key() == "replace_face" && Support::pick(e.doc.parts[i].local(), h.id).is_err() {
-            return Err("Заменить можно плоскую грань".into());
-        }
         if self.active != Some(i) {
             if let Some(old) = self.active {
                 let pose = e.doc.parts[old]
@@ -357,6 +407,13 @@ impl Panel {
             self.op.args["faces"] =
                 json!(faces.iter().map(|h| inv.point(h.point)).collect::<Vec<_>>());
         }
+        if self.op.key == "replace_face" {
+            self.op.args["_trim"] = json!(
+                faces
+                    .iter()
+                    .any(|f| Support::pick(e.doc.parts[i].local(), f.id).is_err())
+            );
+        }
         let ready = !faces.is_empty();
         self.live.tools.source_ready = ready;
         if self.key() == "draft" {
@@ -377,7 +434,12 @@ impl Panel {
         Ok(())
     }
     pub(super) fn modify_click(&mut self, e: &mut Editor, r: Rect, q: Pos2) -> Result<bool> {
-        if !self.guided() && !matches!(self.key(), "split_body" | "move" | "scale") {
+        if !self.guided()
+            && !matches!(
+                self.key(),
+                "split_body" | "move" | "transform_face" | "scale"
+            )
+        {
             return Ok(false);
         }
         let Some(proj) = e.scene_projection(r) else {
@@ -385,7 +447,7 @@ impl Panel {
         };
         let edit = matches!(self.target, Target::Edit(..));
         let axis = self.live.tools.axis_pick;
-        let pivot = self.live.transform.pivot;
+        let pivot = self.live.transform.pivot || self.live.transform.between;
         let waiting = self.wants_plane();
         let split = self.key() == "split_body" && !self.live.need_body && !edit;
         if !waiting && !axis && !pivot && !self.guided() && !split {
@@ -407,6 +469,74 @@ impl Panel {
         };
         let i = h.body;
         let part = &e.doc.parts[i];
+        if self.live.tools.patches {
+            self.op.patch_at(part, h.id as usize, Some(h.point))?;
+            return Ok(true);
+        }
+        if self.live.tools.line_pick != 0 {
+            let src = self.active.ok_or("Выберите стенку")?;
+            let inv = Pose::default().relative(e.doc.parts[src].spec.component.pose);
+            let path = self.op.args["_parting"]
+                .as_array_mut()
+                .ok_or("Задайте линию разъёма")?;
+            if self.live.tools.line_pick == 2 {
+                let v = inv.point(snap(part, h, q, proj, r));
+                if let Some(last) = self.live.tools.last_node {
+                    if path.len() >= 64 {
+                        return Err("Допускается до 64 участков".into());
+                    }
+                    if unit(add(last, v, -1.)).is_none() {
+                        return Err("Укажите другую точку".into());
+                    }
+                    path.push(json!([last, v]));
+                }
+                self.live.tools.last_node = Some(v);
+            } else {
+                let j = edge_at(&part.mesh, h.id, q, r, proj).ok_or("Укажите ребро разъёма")?;
+                let key = detail::EdgeKey::from(&part.mesh, j)?;
+                let [a, b] = key.ends.map(|v| inv.point(v));
+                let d =
+                    unit(add(b, a, -1.)).ok_or("Для замкнутого ребра задайте линию по точкам")?;
+                let mut pts = vec![a];
+                for v in &part.mesh.edges[j] {
+                    let p = inv.point([v.x, v.y, v.z]);
+                    let off = cross(add(p, a, -1.), d);
+                    if dot(off, off) > 1e-10 {
+                        pts.push(p);
+                    }
+                }
+                pts.push(b);
+                let pieces = pts.windows(2).map(|p| json!(p)).collect::<Vec<_>>();
+                if let Some(i) = path.windows(pieces.len()).position(|v| v == pieces) {
+                    path.drain(i..i + pieces.len());
+                } else {
+                    if path.len() + pieces.len() > 64 {
+                        return Err("Слишком много участков. Задайте линию по точкам".into());
+                    }
+                    path.extend(pieces);
+                }
+            }
+            return Ok(true);
+        }
+        if self.live.tools.level_pick {
+            let (o, n) = plane(&self.op.args["neutral"]).ok_or("Укажите исходную плоскость")?;
+            let src = self.active.ok_or("Выберите тело")?;
+            let inv = Pose::default().relative(e.doc.parts[src].spec.component.pose);
+            let j = edge_at(&part.mesh, h.id, q, r, proj).ok_or("Укажите ребро разъёма")?;
+            let key = detail::EdgeKey::from(&part.mesh, j)?;
+            let d = dot(add(inv.point(key.mid), o, -1.), n);
+            if part.mesh.edges[j]
+                .iter()
+                .any(|q| (dot(add(inv.point([q.x, q.y, q.z]), o, -1.), n) - d).abs() > 1e-5)
+            {
+                return Err(
+                    "Ребро должно лежать на одном уровне относительно плоскости разъёма".into(),
+                );
+            }
+            self.op.args["_level"] = json!(d);
+            self.live.tools.level_pick = false;
+            return Ok(true);
+        }
         if pivot {
             self.pick_pivot(e, snap(part, h, q, proj, r))?;
             return Ok(true);
@@ -447,6 +577,43 @@ impl Panel {
             return Ok(true);
         }
         if waiting || split && Some(i) == self.active {
+            if matches!(self.key(), "split_face" | "replace_face")
+                && (Support::pick(&part.mesh, h.id).is_err()
+                    || self.key() == "replace_face" && self.op.args["bounded"] == true)
+            {
+                let src = self.active.ok_or("Выберите исходную грань")?;
+                if src == i {
+                    return Err("Выберите поверхность другого тела".into());
+                }
+                let pose = e.doc.parts[src].spec.component.pose;
+                let inv = Pose::default().relative(pose);
+                let normal = part
+                    .pick_geometry()?
+                    .face_normal_at(h.id as usize, h.point.into())?
+                    .ok_or("Не определена нормаль поверхности")?;
+                let old = self.op.args.clone();
+                self.op.set_surface_cutter(
+                    part,
+                    pose,
+                    h.id as usize,
+                    h.point,
+                    [normal.x, normal.y, normal.z],
+                )?;
+                self.op.args["faces"] = old["faces"].clone();
+                self.op.args["_trim"] = old["_trim"].clone();
+                self.op.args["_dir"] = json!(inv.dir([normal.x, normal.y, normal.z]));
+                self.op.args["_at"] = json!(inv.point(h.point));
+                self.op.args["_shift"] = json!(0.);
+                self.op.args["_extend"] = json!(0.);
+                if self.key() == "replace_face" {
+                    self.op.args["bounded"] = json!(old["bounded"] == true);
+                    self.op.args["_auto_extend"] = json!(true);
+                }
+                self.live.reference = Reference::None;
+                self.live.tools.along = Some(format!("Поверхность {}", h.id + 1));
+                self.error.clear();
+                return Ok(true);
+            }
             let mut frame = Support::pick(&part.mesh, h.id)
                 .map_err(|_| "Выберите плоскую грань или рабочую плоскость")?
                 .frame;
@@ -563,6 +730,9 @@ impl Panel {
                     )
                     .clicked()
                 {
+                    self.live.tools.level_pick = false;
+                    self.live.tools.line_pick = 0;
+                    self.live.tools.last_node = None;
                     self.live.tools.neutral_pick = true;
                 }
             });
@@ -638,6 +808,11 @@ impl Panel {
                 }
                 if n > 0 && ui.small_button("×").on_hover_text("Снять выбор").clicked() {
                     self.live.tools.faces.clear();
+                    self.live.tools.patches = false;
+                    self.live.tools.line_pick = 0;
+                    self.live.tools.last_node = None;
+                    self.live.tools.level_pick = false;
+                    self.op.args.as_object_mut().unwrap().remove("_parting");
                     self.live.tools.source_ready = false;
                     self.live.tools.along = None;
                     self.live.tools.add_face = false;
@@ -675,6 +850,7 @@ impl Panel {
                             .clicked()
                         {
                             self.live.reference = Reference::Destination;
+                            self.live.tools.patches = false;
                             self.live.tools.add_face = false;
                         }
                     },
@@ -684,6 +860,36 @@ impl Panel {
                         "Для добавления грани нажмите на счётчик выбора или удерживайте Ctrl.",
                     );
                 }
+            }
+        }
+        if k == "replace_face"
+            && (self.live.reference == Reference::Destination || self.op.tool.is_some())
+        {
+            let mut bounded = self.op.args["bounded"] == true;
+            if ui.checkbox(&mut bounded, "Составная поверхность").changed() {
+                self.op.args["bounded"] = json!(bounded);
+                if !bounded {
+                    self.live.tools.patches = false;
+                    self.op.args.as_object_mut().unwrap().remove("patches");
+                }
+            }
+            if bounded && self.op.tool.is_some() && self.live.reference == Reference::None {
+                let n = 1 + self.op.args["patches"].as_array().map_or(0, Vec::len);
+                ui.horizontal(|ui| {
+                    let name = if self.live.tools.patches {
+                        "Готово"
+                    } else {
+                        "Добавить грани"
+                    };
+                    if ui.selectable_label(self.live.tools.patches, name).clicked() {
+                        self.live.tools.patches ^= true;
+                    }
+                    ui.label(format!("Выбрано · {n}"));
+                    if n > 1 && ui.small_button("Сбросить").clicked() {
+                        self.op.args.as_object_mut().unwrap().remove("patches");
+                    }
+                });
+                ui.small("Укажите смежные грани одного тела. Используются их фактические границы.");
             }
         }
         if self.wants_plane() && k != "mirror" {
@@ -769,7 +975,158 @@ impl Panel {
         }
         let edit = matches!(self.target, Target::Edit(..));
         match self.key() {
-            "draft" => input(ui, "angle", &mut self.op.args["angle"]),
+            "draft" => {
+                let a = &mut self.op.args;
+                let mut mode = a["_sides"].as_u64().unwrap_or_default();
+                settings::field(ui, "Разъём", |ui| {
+                    settings::combo(
+                        ui,
+                        "draft-sides",
+                        &mut mode,
+                        &[
+                            (0, "Без разъёма", true),
+                            (1, "Одна сторона", true),
+                            (2, "Симметрично", true),
+                            (3, "Две стороны", true),
+                        ],
+                    )
+                });
+                a["_sides"] = json!(mode);
+                if mode == 0 {
+                    let mut absolute = a["_absolute"] == true;
+                    settings::field(ui, "Отсчёт угла", |ui| {
+                        settings::combo(
+                            ui,
+                            "draft-angle",
+                            &mut absolute,
+                            &[(false, "От грани", true), (true, "От направления", true)],
+                        )
+                    });
+                    a["_absolute"] = json!(absolute);
+                }
+                let mut level = a["_level"].as_f64().unwrap_or_default();
+                settings::field(ui, "Смещение", |ui| {
+                    settings::measure(ui, ui.max_rect(), &mut level, true, "мм", 1., -1e6..=1e6)
+                });
+                a["_level"] = json!(level);
+                let mut spatial = a.get("_parting").is_some();
+                if (mode != 0 && ui.checkbox(&mut spatial, "Линия разъёма в 3D").changed())
+                    || mode == 0 && spatial
+                {
+                    let t = &mut self.live.tools;
+                    t.level_pick = false;
+                    t.last_node = None;
+                    a["_level"] = json!(0.);
+                    if mode != 0 && spatial {
+                        a["_parting"] = json!([]);
+                        t.line_pick = 1;
+                    } else {
+                        a.as_object_mut().unwrap().remove("_parting");
+                        spatial = false;
+                        t.line_pick = 0;
+                    }
+                }
+                if spatial {
+                    let t = &mut self.live.tools;
+                    ui.horizontal_wrapped(|ui| {
+                        for (id, label) in [(1, "По рёбрам"), (2, "По точкам"), (0, "Готово")]
+                        {
+                            if ui.selectable_value(&mut t.line_pick, id, label).changed() {
+                                t.last_node = None;
+                            }
+                        }
+                    });
+                    if let Some(path) = a["_parting"].as_array_mut() {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(format!("Участков · {}", path.len()));
+                            if ui.small_button("Назад").clicked() {
+                                path.pop();
+                                t.last_node = if t.line_pick == 2 {
+                                    path.last().and_then(|v| point(&v[1]))
+                                } else {
+                                    None
+                                };
+                            }
+                            if ui.small_button("Очистить").clicked() {
+                                path.clear();
+                                t.last_node = None;
+                                if t.line_pick == 0 {
+                                    t.line_pick = 1
+                                }
+                            }
+                        });
+                    }
+                    ui.small("Выберите линию на каждой плоской стенке. Кривые рёбра разбиваются на прямые участки.");
+                } else if !self.live.tools.neutral_pick
+                    && ui
+                        .selectable_label(self.live.tools.level_pick, "Задать уровень по ребру")
+                        .clicked()
+                {
+                    self.live.tools.level_pick ^= true;
+                }
+                input(ui, "angle", &mut a["angle"]);
+                if mode == 3 {
+                    let mut angle = a["_angle2"]
+                        .as_f64()
+                        .or_else(|| a["angle"].as_f64())
+                        .unwrap_or(3.);
+                    settings::field(ui, "Угол 2", |ui| {
+                        settings::measure(
+                            ui,
+                            ui.max_rect(),
+                            &mut angle,
+                            true,
+                            "°",
+                            1.,
+                            -89.9..=89.9,
+                        )
+                    });
+                    a["_angle2"] = json!(angle);
+                }
+                if mode != 0 && !spatial {
+                    ui.small("Плоскость разъёма должна пересечь выбранные стенки.");
+                }
+            }
+            "replace_face" | "split_face"
+                if self.op.tool.is_some() && self.live.reference == Reference::None =>
+            {
+                let a = &mut self.op.args;
+                let mut d = a["_shift"].as_f64().unwrap_or_default();
+                settings::field(ui, "Сдвиг", |ui| {
+                    settings::measure(ui, ui.max_rect(), &mut d, true, "мм", 1., -1e6..=1e6)
+                });
+                a["_shift"] = json!(d);
+                ui.small("Сдвиг поверхности вдоль нормали в точке выбора.");
+                if self.op.key == "replace_face" {
+                    if a["_trim"] != true && a["faces"].as_array().is_some_and(|v| v.len() == 1) {
+                        let mut auto = a["_auto_extend"] == true;
+                        if ui.checkbox(&mut auto, "Продлить автоматически").changed()
+                        {
+                            a["_auto_extend"] = json!(auto);
+                            a["_extend"] = json!(0.);
+                        }
+                        if !auto {
+                            let mut stock = a["_extend"].as_f64().unwrap_or_default();
+                            settings::field(ui, "Продление", |ui| {
+                                settings::measure(
+                                    ui,
+                                    ui.max_rect(),
+                                    &mut stock,
+                                    true,
+                                    "мм",
+                                    1.,
+                                    0. ..=1e6,
+                                )
+                            });
+                            a["_extend"] = json!(stock);
+                            ui.small("Если поверхность за пределами тела, продлите исходную грань до пересечения.");
+                        }
+                    }
+                    let mut flip = a["_reverse"] == true;
+                    ui.checkbox(&mut flip, "Оставить другую сторону");
+                    a["_reverse"] = json!(flip);
+                }
+            }
             "align" => {
                 let args = &mut self.op.args;
                 if args.get("to_plane").is_some() {
@@ -837,6 +1194,7 @@ impl Panel {
                 "split_body"
                     | "press_pull"
                     | "move"
+                    | "transform_face"
                     | "scale"
                     | "combine"
                     | "bounding_solid"
@@ -852,11 +1210,71 @@ impl Panel {
         let t = &self.live.tools;
         let waiting = self.wants_plane();
         let edit = matches!(self.target, Target::Edit(..));
-        let aim = self.live.transform.pivot
+        if let Some(first) = self.live.transform.first {
+            p.circle(xy(first), 5., BLUE, Stroke::new(1.7, Color32::WHITE));
+            if let Some(q) = res.hover_pos() {
+                p.line_segment([xy(first), q], Stroke::new(1.6, BLUE));
+            }
+        }
+        let mut seam_mid = None;
+        if k == "draft"
+            && let Some(path) = self.op.args["_parting"].as_array()
+            && let Some(part) = self.active.and_then(|i| e.doc.parts.get(i))
+            && let Some((_, n)) = plane(&self.op.args["neutral"])
+        {
+            let pose = part.spec.component.pose;
+            let offset = self.op.args["_level"].as_f64().unwrap_or_default();
+            for edge in path.iter().take(64) {
+                if let (Some(a), Some(b)) = (point(&edge[0]), point(&edge[1])) {
+                    let ends = [a, b].map(|v| add(v, n, offset));
+                    let line = ends.map(|v| xy(pose.point(v)));
+                    seam_mid.get_or_insert(add(ends[0], add(b, a, -1.), 0.5));
+                    p.line_segment(line, Stroke::new(5., Color32::WHITE));
+                    p.line_segment(line, Stroke::new(3., BLUE));
+                    for v in line {
+                        p.circle(v, 4., BLUE, Stroke::new(1.5, Color32::WHITE));
+                    }
+                }
+            }
+            if let Some(first) = t.last_node {
+                let start = xy(pose.point(first));
+                p.circle(start, 5., BLUE, Stroke::new(1.7, Color32::WHITE));
+                if let Some(q) = res.hover_pos() {
+                    p.line_segment([start, q], Stroke::new(1.5, BLUE));
+                }
+            }
+        }
+        if k == "replace_face"
+            && self.op.args["bounded"] == true
+            && let Some(tool) = self.op.tool.as_ref()
+            && let Some(part) = e.doc.parts.iter().find(|p| p.spec.model_id == tool.id)
+            && let Ok(mut ids) = self.op.target_patches()
+        {
+            if let Some(i) = self.op.args["tool_face"].as_u64() {
+                ids.push(i as usize);
+            }
+            for (edge, faces) in part.mesh.edges.iter().zip(&part.mesh.edge_faces) {
+                if faces.iter().any(|id| ids.contains(&(*id as usize))) {
+                    p.add(Shape::line(
+                        edge.iter().map(|q| xy([q.x, q.y, q.z])).collect(),
+                        Stroke::new(2.4, BLUE),
+                    ));
+                }
+            }
+        }
+        let aim = t.line_pick == 2
+            || self.live.transform.pivot
+            || self.live.transform.between
             || k == "align" && !t.align_planes && self.live.reference != Reference::None;
         if !self.is_dragging()
             && !ui.input(|s| s.pointer.any_down())
-            && (!edit || waiting || t.axis_pick || aim)
+            && (!edit
+                || waiting
+                || t.axis_pick
+                || t.level_pick
+                || t.line_pick == 1
+                || t.patches
+                || aim)
             && let Some(q) = res.hover_pos()
             && let Ok(hits) = e.hits_at(r, q)
             && let Some(&h) = hits.iter().find(|h| !h.is_cut())
@@ -869,7 +1287,7 @@ impl Panel {
                     BLUE,
                     Stroke::new(1.7, Color32::WHITE),
                 );
-            } else if (t.axis_pick || k == "press_pull")
+            } else if (t.axis_pick || t.level_pick || t.line_pick == 1 || k == "press_pull")
                 && let Some(j) = edge_at(&part.mesh, h.id, q, r, proj)
             {
                 let pts = part.mesh.edges[j]
@@ -879,10 +1297,14 @@ impl Panel {
                 p.add(Shape::line(pts, Stroke::new(3., BLUE)));
             } else if !t.axis_pick
                 && (waiting
+                    || t.patches
                     || self.live.need_body
                     || self.live.need_face
                     || self.live.reference != Reference::None
-                    || matches!(k, "press_pull" | "combine" | "bounding_solid")
+                    || matches!(
+                        k,
+                        "press_pull" | "combine" | "bounding_solid" | "transform_face"
+                    )
                     || (k == "draft" && !t.faces.iter().any(|a| a.body == h.body && a.id == h.id))
                     || k == "split_body" && Some(h.body) != self.active)
             {
@@ -897,6 +1319,9 @@ impl Panel {
         if waiting
             || aim
             || t.axis_pick
+            || t.level_pick
+            || t.line_pick != 0
+            || t.patches
             || self.live.need_body
             || self.live.need_face
             || self.live.reference != Reference::None
@@ -933,6 +1358,7 @@ impl Panel {
                 let Some((o, n)) = plane(&a["neutral"]) else {
                     return false;
                 };
+                let o = add(o, n, a["_level"].as_f64().unwrap_or_default());
                 guide = Some((o, n));
                 location = point(&a["faces"][0]).unwrap_or(mid);
                 let pull = point(&a["pull"]).unwrap_or(n);
@@ -1001,6 +1427,13 @@ impl Panel {
                 field = "offset";
                 Some(dist)
             }
+            "replace_face" | "split_face" if self.op.tool.is_some() => {
+                field = "_shift";
+                direction = point(&a["_dir"]).unwrap_or(direction);
+                let d = a[field].as_f64().unwrap_or_default();
+                location = add(point(&a["_at"]).unwrap_or(mid), direction, d);
+                Some(d)
+            }
             "replace_face" | "split_face" => {
                 let Some((o, n)) = plane(
                     &a[if k == "replace_face" {
@@ -1033,7 +1466,9 @@ impl Panel {
         let Some(mut number) = value else {
             return false;
         };
-        if let Some((o, n)) = guide {
+        if let Some((o, n)) = guide
+            && seam_mid.is_none()
+        {
             let u = unit(cross(
                 n,
                 if n[2].abs() > 0.9 {
@@ -1060,9 +1495,90 @@ impl Panel {
                 .map(|(x, y)| xy(pose.point(add(add(c, u, x * d), v, y * d))));
             p.add(Shape::convex_polygon(
                 pts.to_vec(),
-                Color32::from_rgba_unmultiplied(255, 172, 46, 43),
+                Color32::from_rgba_unmultiplied(242, 165, 48, 23),
                 Stroke::new(1.6, Color32::from_rgb(234, 145, 28)),
             ));
+        }
+        let mut extra = false;
+        let mut angle_offset = Vec2::ZERO;
+        if k == "draft"
+            && let Some((o, n)) = guide
+        {
+            let mut level = a["_level"].as_f64().unwrap_or_default();
+            let before = level;
+            let root = seam_mid.unwrap_or_else(|| project(mid, o, n));
+            let dir = point(&a["pull"]).unwrap_or(n);
+            let mut second = a["_angle2"].as_f64().unwrap_or(3.);
+            let original = second;
+            let mode = a["_sides"].as_u64().unwrap_or_default();
+            let at = xy(pose.point(root));
+            let axis = xy(pose.point(add(root, n, 1.))) - at;
+            extra |= ui
+                .push_id("draft-plane", |ui| {
+                    self.live
+                        .tools
+                        .level
+                        .show(ui, res, at, axis, &mut level, "мм", -1e6..=1e6)
+                })
+                .inner;
+            if mode != 0 {
+                let base = seam_mid.unwrap_or_else(|| project(location, o, n));
+                let span = part
+                    .local_box
+                    .map(|(l, h)| dot(add(h, l, -1.), dir).abs() * 0.32)
+                    .unwrap_or(3.);
+                location = add(base, dir, span);
+                direction = dir;
+                // Keep both angle arcs and their fields clear of the linear
+                // dimension even at a low zoom or on a short wall.
+                let pivot = xy(pose.point(location));
+                let sep = pivot - at;
+                if sep.length() < 130. {
+                    let unit = if sep.length() > 0.01 {
+                        sep.normalized()
+                    } else {
+                        vec2(0., -1.)
+                    };
+                    angle_offset = unit * (130. - sep.length());
+                    p.line_segment([pivot, pivot + angle_offset], Stroke::new(1.2, BLUE));
+                }
+                if mode == 3 {
+                    let root = xy(pose.point(add(base, dir, -span)));
+                    let primary = pivot + angle_offset;
+                    let sep = root - primary;
+                    let shift = if sep.length() < 218. {
+                        if sep.length() > 0.01 {
+                            sep.normalized()
+                        } else {
+                            vec2(0., 1.)
+                        }
+                    } else {
+                        Vec2::ZERO
+                    };
+                    let at = root + shift * (218. - sep.length()).max(0.);
+                    p.line_segment([root, at], Stroke::new(1.2, BLUE));
+                    let axis = xy(pose.point(add(base, dir, -span - 1.))) - root;
+                    extra |= ui
+                        .push_id("draft-second", |ui| {
+                            self.live.tools.second.show(
+                                ui,
+                                res,
+                                at,
+                                axis,
+                                &mut second,
+                                "°",
+                                -89.9..=89.9,
+                            )
+                        })
+                        .inner;
+                }
+            }
+            if before != level {
+                self.op.args["_level"] = json!(level);
+            }
+            if original != second {
+                self.op.args["_angle2"] = json!(second);
+            }
         }
         let at = xy(pose.point(location));
         let axis = xy(pose.point(add(location, direction, 1.))) - at;
@@ -1070,11 +1586,15 @@ impl Panel {
             unit_text = "°";
         }
         let before = number;
-        let captured =
-            self.live
-                .tools
-                .handle
-                .show(ui, res, at, axis, &mut number, unit_text, range);
+        let captured = self.live.tools.handle.show(
+            ui,
+            res,
+            at + angle_offset,
+            axis,
+            &mut number,
+            unit_text,
+            range,
+        );
         if number != before {
             if !field.is_empty() {
                 self.op.args[field] = json!(number);
@@ -1087,6 +1607,6 @@ impl Panel {
             }
             self.error.clear();
         }
-        captured
+        captured || extra
     }
 }

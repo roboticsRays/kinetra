@@ -632,6 +632,7 @@ fn base_pocket_fillet_resize_rebuild_and_lost_edge() {
         after: 1,
         expressions: Default::default(),
         kind: Kind::Finish {
+            options: Default::default(),
             round: true,
             size: 0.5,
             edges: vec![key],

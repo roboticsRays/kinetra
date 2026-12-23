@@ -123,12 +123,24 @@ impl Camera {
         self.roll = 0.;
         self
     }
-    pub fn project(&self, [x, y, z]: [f32; 3]) -> [f32; 3] {
-        let (s, c) = self.yaw.sin_cos();
-        let (a, b) = self.tilt.sin_cos();
+    pub fn project(&self, point: [f32; 3]) -> [f32; 3] {
+        Rotation::new(*self).project(point)
+    }
+}
+
+// Keep the arithmetic order identical for drawing and picking. A scene can
+// project hundreds of thousands of positions and normals at the same angles.
+#[derive(Clone, Copy)]
+struct Rotation([(f32, f32); 3]);
+impl Rotation {
+    fn new(camera: Camera) -> Self {
+        Self([camera.yaw, camera.tilt, camera.roll].map(f32::sin_cos))
+    }
+    #[inline]
+    fn project(&self, [x, y, z]: [f32; 3]) -> [f32; 3] {
+        let [(s, c), (a, b), (sr, cr)] = self.0;
         let v = s * x + c * y;
         let (u, w) = (c * x - s * y, -b * v - a * z);
-        let (sr, cr) = self.roll.sin_cos();
         [cr * u - sr * w, sr * u + cr * w, b * z - a * v]
     }
 }
@@ -141,8 +153,9 @@ pub struct Projection {
     pub scale: f32,
     pub origin: [f32; 2],
     camera: Camera,
-    inv_eye: f32,
-    diameter: f32,
+    rotation: Rotation,
+    pub(crate) inv_eye: f32,
+    pub(crate) diameter: f32,
     pub clip: Option<(usize, f64, bool)>,
 }
 impl Projection {
@@ -157,6 +170,7 @@ impl Projection {
             scale: cam.zoom * 0.78 * m / d,
             origin: [w * 0.5 + cam.pan[0] * m, h * 0.5 + cam.pan[1] * m],
             camera: cam,
+            rotation: Rotation::new(cam),
             diameter: d,
             clip: cam
                 .section
@@ -193,16 +207,17 @@ impl Projection {
         }
         let divisor = |q: [f64; 3]| {
             let z = self
-                .camera
+                .rotation
                 .project(std::array::from_fn(|i| q[i] as f32 - self.center[i]))[2];
             (1. - z * self.inv_eye).max(0.01) as f64
         };
         let w = t * divisor(a);
         w / (w + (1. - t) * divisor(b))
     }
+    #[inline]
     pub fn point(&self, point: [f32; 3]) -> [f32; 3] {
         let [x, y, z] = self
-            .camera
+            .rotation
             .project(std::array::from_fn(|i| point[i] - self.center[i]));
         let k = self.scale / (1. - z * self.inv_eye).max(0.01);
         [self.origin[0] + x * k, self.origin[1] + y * k, z * k]
@@ -405,7 +420,7 @@ pub fn sketch_model(
     [u, _, normal, center]: [[f64; 3]; 4],
     origin: [f32; 2],
     scale: f32,
-) -> ColorImage {
+) -> (ColorImage, Vec<(u32, u32)>) {
     let mut camera = Camera {
         occlusion: false,
         ..Default::default()
@@ -431,7 +446,6 @@ pub fn sketch_model(
         (lo, hi),
         &vec![neutral; parts.len()],
     )
-    .0
 }
 
 fn rasterize(
@@ -543,7 +557,7 @@ fn rasterize(
             .normals
             .iter()
             .map(|q| {
-                let [x, y, z] = cam.project([q.x as f32, q.y as f32, q.z as f32]);
+                let [x, y, z] = projection.rotation.project([q.x as f32, q.y as f32, q.z as f32]);
                 let diffuse = (-0.36 * x - 0.64 * y + 0.69 * z).max(0.);
                 let sheen = (-0.5 * x + 0.41 * y + 0.76 * z).max(0.).powi(24);
                 (0.50 + 0.53 * diffuse + 0.36 * sheen).min(1.14)
@@ -555,7 +569,7 @@ fn rasterize(
                 tri.map(|i| {
                     let q = mesh.positions[i as usize];
                     let p = [q.x as f32, q.y as f32, q.z as f32];
-                    let z = cam.project(std::array::from_fn(|k| p[k] - projection.center[k]))[2];
+                    let z = projection.rotation.project(std::array::from_fn(|k| p[k] - projection.center[k]))[2];
                     sign * (p[axis] - plane) / (1. - z * projection.inv_eye).max(0.01)
                 })
             });
@@ -563,18 +577,27 @@ fn rasterize(
                 continue;
             }
             let [a, b, c] = tri.map(|i| vertices[i as usize]);
+            let y0 = a[1].min(b[1]).min(c[1]) as usize;
+            let y1 = (a[1].max(b[1]).max(c[1]).ceil() as usize).min(h);
+            if y0 >= y1 || a[0].min(b[0]).min(c[0]) >= w as f32 || a[0].max(b[0]).max(c[0]) <= 0. {
+                continue;
+            }
             let [dx, dy, dz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
             let [ex, ey, ez] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
             let det = dx * ey - dy * ex;
             if det.abs() < 1e-6 {
                 continue;
             }
-            let nx = dy * ez - dz * ey;
-            let ny = dz * ex - dx * ez;
-            let n = nx.hypot(ny).hypot(det);
-            let flat = (0.55 + 0.52 * det.signum() * (-0.25 * nx - 0.60 * ny + 0.76 * det) / n)
-                .clamp(0.32, 1.05);
-            let [la, lb, lc] = tri.map(|i| lights.get(i as usize).copied().unwrap_or(flat));
+            let [la, lb, lc] = if lights.len() == vertices.len() {
+                tri.map(|i| lights[i as usize])
+            } else {
+                let nx = dy * ez - dz * ey;
+                let ny = dz * ex - dx * ez;
+                let n = nx.hypot(ny).hypot(det);
+                let flat = (0.55 + 0.52 * det.signum() * (-0.25 * nx - 0.60 * ny + 0.76 * det) / n)
+                    .clamp(0.32, 1.05);
+                tri.map(|i| lights.get(i as usize).copied().unwrap_or(flat))
+            };
             let analysis = finish
                 .analysis
                 .as_ref()
@@ -600,10 +623,8 @@ fn rasterize(
             } else {
                 [190., 210., 231.]
             };
-            let start = |i: usize| a[i].min(b[i]).min(c[i]) as usize;
-            let end = |i: usize| a[i].max(b[i]).max(c[i]).ceil() as usize;
             let spans = RowSpans::new([a,b,c],w);
-            for y in start(1)..end(1).min(h) {
+            for y in y0..y1 {
                 for x in spans.row(y) {
                     let u = x as f32 + 0.5 - a[0];
                     let v = y as f32 + 0.5 - a[1];

@@ -2,7 +2,7 @@
 
 ## Установка и запуск
 
-Сохраните [RPM, редакция 1](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.10/kinetra-0.8.0-0.preview.10.1.redos7_3.x86_64.rpm) и [файл контрольной суммы](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.10/kinetra-0.8.0-0.preview.10.1.redos7_3.x86_64.rpm.sha256) в отдельную пустую папку. Откройте в ней терминал и проверьте файл.
+Сохраните [RPM, редакция 1](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.11/kinetra-0.8.0-0.preview.11.1.redos7_3.x86_64.rpm) и [файл контрольной суммы](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.11/kinetra-0.8.0-0.preview.11.1.redos7_3.x86_64.rpm.sha256) в отдельную пустую папку. Откройте в ней терминал и проверьте файл.
 
 ```bash
 sha256sum -c kinetra-*.rpm.sha256
@@ -44,9 +44,9 @@ kinetra "$work/Робот/project.sldrproj"
 
 ## Обновление из программы
 
-Если у вас preview.9 редакции 2, сразу переходите к шагу 1. Для preview.9 редакции 1 и более ранних версий
+Если у вас preview.9 редакции 2 или более новая версия, сразу переходите к шагу 1. Для preview.9 редакции 1 и более ранних версий
 сохраните работу, закройте Кинетру и один раз установите скачанный RPM
-командой `sudo dnf upgrade ./kinetra-0.8.0-0.preview.10.1.redos7_3.x86_64.rpm`.
+командой `sudo dnf upgrade ./kinetra-0.8.0-0.preview.11.1.redos7_3.x86_64.rpm`.
 Удалять прежнюю версию не нужно. После запуска в окне «О программе» появится
 строка «РЕД ОС 7.3 · RPM, редакция 1».
 

@@ -27,6 +27,31 @@ pub(super) fn panel(ctx: &Context, title: &str) -> Window<'static> {
         .vscroll(screen.height() < 930.)
 }
 
+pub(super) fn tool_panel(
+    ctx: &Context,
+    title: &str,
+    open: &mut bool,
+    content: impl FnOnce(&mut Ui),
+) {
+    let screen = ctx.screen_rect();
+    let top = (screen.height() * 0.20).clamp(72., 194.);
+    let height = (screen.height() - top - 96.).max(165.);
+    Window::new(title.to_owned())
+        .default_size(vec2(WIDTH, height))
+        .default_pos(pos2((screen.right() - WIDTH - 45.).max(6.), top))
+        .collapsible(false)
+        .resizable(false)
+        .open(open)
+        .show(ctx, |ui| {
+            ScrollArea::vertical()
+                .max_height(height)
+                .auto_shrink([true, true])
+                .show(ui, |ui| {
+                    setup(ui);
+                    content(ui)
+                });
+        });
+}
 pub(super) fn setup(ui: &mut Ui) {
     ui.set_width(WIDTH);
     ui.spacing_mut().item_spacing = vec2(6., 6.);
@@ -150,7 +175,7 @@ fn play_button(ui: &mut Ui, active: bool, enabled: bool, title: &str) -> bool {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Plan {
     pub screw: Option<Lead>,
     pub values: [f64; 3],
@@ -222,14 +247,14 @@ impl Mate {
     }
 }
 impl Joint {
-    fn angular(self, j: usize) -> bool {
+    pub(super) fn angular(self, j: usize) -> bool {
         match self {
             Planar => j == 2,
             Cylindrical | Screw => j == 1,
             _ => self.unit() == Some("°"),
         }
     }
-    fn coordinate_count(self) -> usize {
+    pub(super) fn coordinate_count(self) -> usize {
         match self {
             Spherical | Planar => 3,
             Cylindrical | Screw => 2,
@@ -784,6 +809,7 @@ impl Motion {
 impl Editor {
     pub(super) fn show_motion_preview(&mut self, ctx: &Context, doc: Document) {
         self.assembly.preview = Some(Box::new(doc));
+        self.assembly.preview_texture = None;
         self.texture = None;
         ctx.request_repaint();
     }
@@ -983,6 +1009,7 @@ impl Editor {
         let old = editing.map(|(_, k)| &spec.component.mates[k]);
         let mut info = old.map(|m| m.info.clone()).unwrap_or_default();
         info.limits = limits;
+        if kind!=Center {info.midplanes=None;}
         let pending = Mate {
             disabled: old.is_some_and(|m| m.disabled),
             before: old.map_or(Some(spec.component.pose), |m| m.before),
@@ -1010,7 +1037,7 @@ impl Editor {
         let mut d = self.doc.clone();
         d.parts[i] = Rc::new(self.doc.parts[i].with_joint_spec(spec)?);
         d.selected = Some(i);
-        d.solve()?;
+        d.solve_movement(&self.doc)?;
         Ok(d)
     }
     #[cfg(test)]

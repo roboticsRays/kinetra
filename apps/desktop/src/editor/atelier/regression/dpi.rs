@@ -11,6 +11,9 @@ mod modify;
 mod movement;
 mod axes;
 mod plane_support;
+mod project_geometry;
+mod project_sketches;
+mod assembly_drag;
 
 #[derive(Default)]
 struct Atlas(HashMap<TextureId, ([usize; 2], Vec<Color32>)>);
@@ -382,7 +385,7 @@ impl Workbench {
                     self.a().scene.lines.iter().filter(|l| l.projected).count(),
                     4
                 );
-                tap(self, "Следовать за телом");
+                tap(self, projection::LINK_LABEL);
                 assert!(!self.a().associative);
                 assert_eq!(self.b().links.len(), 4);
             }
@@ -1742,6 +1745,7 @@ fn extrusion_grip_updates_body_and_undo() {
 }
 
 mod operations_bench;
+mod gpu_bench;
 
 #[test]
 fn automatic_extrusion_crosses_sketch_without_releasing_arrow() -> Result<()> {
@@ -2416,7 +2420,147 @@ fn palette_tree_and_measurement() {
 }
 
 #[test]
-fn assembly_pair_commands_open_the_corresponding_parameters() -> Result<()> {
+fn config_ribbon_series_from_parameter_values() -> Result<()> {
+    let size = [1440, 900];
+    let mut w = Workbench::new(1, 100, size);
+    w.editor.draft = None;
+    w.editor.doc = File::load(&home::sample_path("view3d-params.sldrcad"))?;
+    w.capture = std::env::var_os("SKETCH_INPUT_CAPTURE").map(|_| Atlas::default());
+    for _ in 0..3 {
+        w.frame(vec![]);
+    }
+    w.editor.solid_action("variants");
+    w.frame(vec![]);
+    let out = w.frame(vec![]);
+    w.click(w.visible(&out, "8; 12; 16"));
+    w.frame(vec![Event::Paste("7,5; 12; 16".into())]);
+    let out = w.frame(vec![]);
+    w.click(w.visible(&out, "Создать варианты"));
+    let out = w.frame(vec![]);
+    w.visible(&out, "Вариант 3");
+    w.click(w.visible(&out, "Проверить все"));
+    let out = w.frame(vec![]);
+    w.visible(&out, "с ошибками 0");
+    w.save_frame("config-series", 100, size);
+    assert!(w.editor.doc.views.configs.is_none());
+    w.click(w.visible(&out, "Применить"));
+    assert!(w.editor.config_panel.is_none(), "{}", w.editor.message);
+    let t = w.editor.doc.views.configs.as_ref().unwrap();
+    assert_eq!(t.rows.len(), 4);
+    assert_eq!(t.active.as_deref(), Some("Вариант 1"));
+    assert!((w.editor.doc.parts[0].volume - 6000.).abs() < 1e-5);
+    Ok(())
+}
+
+#[test]
+fn config_ribbon_commands_create_switch_and_cancel() -> Result<()> {
+    for (pct,size) in [(100,[1600,1000]),(125,[1440,900])] {
+        let mut w=Workbench::new(1,pct,size);
+        w.editor.draft=None;
+        w.editor.doc=crate::editor::atelier::configurations::family::sample_configurations()?;
+        w.capture=std::env::var_os("SKETCH_INPUT_CAPTURE").map(|_|Atlas::default());
+        for _ in 0..3{w.frame(vec![]);}
+        let original=w.editor.doc.bytes()?;
+        for (command,label,shot) in [
+            ("Создать конфигурацию","Вариант 1","config-new"),
+            ("Таблица конфигураций","Проверить все","config-table"),
+            ("Варианты параметров","Создать варианты","config-variants"),
+        ]{
+            let out=w.frame(vec![]);w.click(w.visible(&out,"КОНФИГУРАЦИИ"));
+            let out=w.frame(vec![]);w.click(w.visible(&out,command));
+            w.frame(vec![]);let out=w.frame(vec![]);
+            w.save_frame(shot,pct,size);w.visible(&out,label);
+            if command=="Таблица конфигураций"{
+                w.click(w.visible(&out,"Свойства"));
+                let out=w.frame(vec![]);
+                w.visible(&out,"КФ.02");
+                w.save_frame("config-properties",pct,size);
+            }
+            let out=w.frame(vec![]);
+            w.click(w.visible(&out,"Отмена"));
+            assert!(w.editor.config_panel.is_none());
+            assert_eq!(w.editor.doc.bytes()?,original);
+        }
+        let out=w.frame(vec![]);
+        w.click(w.visible(&out,"Стандарт"));
+        let out=w.frame(vec![]);
+        w.save_frame("config-switch",pct,size);
+        w.click(w.visible(&out,"Усиленный"));
+        assert!((w.editor.doc.parts[0].volume-17600.).abs()<1e-5,"{}",w.editor.message);
+        w.editor.travel(false);
+        assert_eq!(w.editor.doc.bytes()?,original);
+    }
+    Ok(())
+}
+
+#[test]
+fn assembly_position_ribbon_angle_preview_apply_and_revert() -> Result<()> {
+    let mut w = Workbench::new(1, 100, [1600, 1000]);
+    w.editor.draft = None;
+    w.editor.doc = File::load(&home::sample_path("kinematic-pairs.sldrcad"))?;
+    for _ in 0..3 { w.frame(vec![]); }
+    let tap = |w: &mut Workbench, label: &str| {
+        let out = w.frame(vec![]);
+        w.click(w.visible(&out, label));
+    };
+    let initial = w.editor.doc.bench_coordinates()[0];
+    let angle = initial - 22.5;
+    let input = angle.to_string().replace('.', ",");
+    for accept in [false, true] {
+        tap(&mut w, "СБОРКА");
+        tap(&mut w, "Задать угол поворота");
+        w.frame(vec![]);
+        w.frame(vec![]);
+        w.key(Key::A, true);
+        w.frame(vec![Event::Paste(input.clone())]);
+        w.frame(vec![]);
+        assert_eq!(w.editor.doc.bench_coordinates()[0], initial);
+        assert_eq!(w.editor.assembly.preview.as_ref().unwrap().bench_coordinates()[0], angle);
+        tap(&mut w, if accept { "Применить" } else { "Отмена" });
+        assert_eq!(w.editor.doc.bench_coordinates()[0], if accept { angle } else { initial });
+        assert!(w.editor.assembly.preview.is_none());
+    }
+    tap(&mut w, "СБОРКА");
+    tap(&mut w, "Вернуть изначальное положение");
+    assert_eq!(w.editor.doc.bench_coordinates()[0], initial);
+    Ok(())
+}
+
+#[test]
+fn assembly_flow_ribbon_panels_and_cancel() -> Result<()> {
+    let size = [1600, 1000];
+    let mut w=Workbench::new(1,100,size);
+    w.editor.draft=None;
+    w.editor.doc=File::load(&home::sample_path("kinematic-pairs.sldrcad"))?;
+    w.capture=std::env::var_os("SKETCH_INPUT_CAPTURE").map(|_|Atlas::default());
+    for _ in 0..3{w.frame(vec![]);}
+    for (command,label,shot) in [
+        ("Соединение","Начальный поворот","joint"),
+        ("Жёсткая группа","Включить дочерние компоненты","rigid"),
+        ("Новый компонент","Активировать компонент","new"),
+        ("Вставить компонент","Начальное положение","insert"),
+        ("Связь движений","Обратить направление","link"),
+        ("Исследование движения","Добавить движение","study"),
+        ("Включить группы контактов","Добавить группу","contacts"),
+    ]{
+        let out=w.frame(vec![]);w.click(w.visible(&out,"СБОРКА"));
+        let out=w.frame(vec![]);w.click(w.visible(&out,command));
+        w.frame(vec![]);let out=w.frame(vec![]);
+        w.save_frame(shot,100,size);w.visible(&out,label);
+        w.click(w.visible(&out,"Отмена"));
+        assert_eq!(w.editor.doc.parts.len(),3);
+        assert!(w.editor.assembly.picking.is_none());
+    }
+    let out=w.frame(vec![]);w.click(w.visible(&out,"СБОРКА"));
+    let out=w.frame(vec![]);w.click(w.visible(&out,"Включить все контакты"));
+    assert!(w.editor.doc.views.mechanism.all);
+    w.editor.travel(false);
+    assert!(!w.editor.doc.views.mechanism.all);
+    Ok(())
+}
+
+#[test]
+fn assembly_pair_search_opens_the_corresponding_parameters() -> Result<()> {
     let size = [1800,1080];
     let mut w = Workbench::new(1,100,size);
     w.editor.load_manipulator()?;
@@ -2427,7 +2571,9 @@ fn assembly_pair_commands_open_the_corresponding_parameters() -> Result<()> {
         ("Поступательная пара", "Ход", "13-prismatic"),
     ] {
         let out = w.frame(vec![]);
-        w.click(w.visible(&out, "СБОРКА"));
+        w.click(w.visible(&out, "Текстовые команды"));
+        w.frame(vec![]);
+        w.frame(vec![Event::Text(name.into())]);
         let out = w.frame(vec![]);
         w.click(w.visible(&out, name));
         w.frame(vec![]);
@@ -2510,7 +2656,16 @@ fn solid_native_reference() -> Result<()> {
             w.visible(&menu,"Автоматическое моделирование");
             w.visible(&menu,"Выдавливание");
             w.visible(&menu,"STL в твёрдое тело…");
+            w.visible(&menu,"Начало координат соединения");
+        } else if name=="03-assemble" {
+            for title in ["Соединение", "Соединение по месту", "Жёсткая группа", "Привод соединений"] {
+                w.visible(&menu, title);
+            }
+            assert!(!menu.shapes.iter().any(|s| matches!(&s.shape, Shape::Text(t)
+                if matches!(t.galley.text(), "Копировать с соединениями" | "Вращательная пара"
+                    | "Поступательная пара" | "Начало координат соединения"))));
         } else if name=="06-insert" {
+            w.visible(&menu,"Копировать с соединениями");
             w.visible(&menu,"Импорт STEP…");
             w.visible(&menu,"Импорт STL…");
             assert!(!menu.shapes.iter().any(|s| matches!(&s.shape, Shape::Text(t)

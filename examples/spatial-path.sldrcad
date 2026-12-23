@@ -1,0 +1,219 @@
+{
+  "views": {
+    "home": null,
+    "axes": null,
+    "notes": [],
+    "named": {}
+  },
+  "variables": [],
+  "selected": 0,
+  "drawing": {
+    "placement": {
+      "top_view": true,
+      "left_view": true,
+      "shift": [
+        0.0,
+        0.0
+      ],
+      "spacing": [
+        30.0,
+        30.0
+      ]
+    },
+    "diameters": true,
+    "axes": true,
+    "measurements": [],
+    "adjustments": [],
+    "font": "B",
+    "lines": [],
+    "marks": [],
+    "spec": false,
+    "arduino": true,
+    "model": true,
+    "cut": {
+      "mode": 0,
+      "view": 0,
+      "level": 0.0,
+      "gap": 0.0
+    },
+    "leaders": [],
+    "all": true,
+    "a4": false,
+    "hidden": true,
+    "dims": true,
+    "scale": 0,
+    "name": "",
+    "code": "",
+    "author": "",
+    "check": "",
+    "material": "",
+    "org": "",
+    "note": "",
+    "date": ""
+  },
+  "versions": [],
+  "sketches": [],
+  "hidden": [],
+  "format": "solidarcad.sketch/12",
+  "profiles": [
+    {
+      "base": {
+        "key": "box",
+        "args": {
+          "corner": [
+            0,
+            0,
+            0
+          ],
+          "height": 10,
+          "length": 40,
+          "width": 20
+        }
+      },
+      "next_stage": 1,
+      "model_id": 1,
+      "shared": null,
+      "suppressed": [],
+      "component": {
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "details": [
+        {
+          "id": 1,
+          "disabled": false,
+          "expressions": [
+            "",
+            "",
+            "",
+            ""
+          ],
+          "after": 0,
+          "kind": {
+            "Model": {
+              "key": "draft",
+              "args": {
+                "_absolute": false,
+                "_angle2": 8.0,
+                "_level": 0.0,
+                "_parting": [
+                  [
+                    [
+                      0,
+                      0,
+                      3
+                    ],
+                    [
+                      20,
+                      0,
+                      6
+                    ]
+                  ],
+                  [
+                    [
+                      20,
+                      0,
+                      6
+                    ],
+                    [
+                      40,
+                      0,
+                      4
+                    ]
+                  ],
+                  [
+                    [
+                      40,
+                      0,
+                      4
+                    ],
+                    [
+                      40,
+                      10,
+                      7
+                    ]
+                  ],
+                  [
+                    [
+                      40,
+                      10,
+                      7
+                    ],
+                    [
+                      40,
+                      20,
+                      4
+                    ]
+                  ]
+                ],
+                "_sides": 3,
+                "angle": 6.5,
+                "faces": [
+                  [
+                    18.00000113064173,
+                    0.0,
+                    6.0000006403694535
+                  ],
+                  [
+                    40.0,
+                    11.000002993524188,
+                    3.9999987659079608
+                  ]
+                ],
+                "neutral": {
+                  "normal": [
+                    0.0,
+                    0.0,
+                    1.0
+                  ],
+                  "origin": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ],
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 12.0,
+      "offset": 0.0
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 [package]
 name = "kinetra-desktop"
-version = "0.8.0-preview.10"
+version = "0.8.0-preview.11"
 edition = "2024"
 publish = false
 workspace = "../../crates/cad-solidcraft"
@@ -9,6 +9,7 @@ workspace = "../../crates/cad-solidcraft"
 manual-audit = []
 
 [dependencies]
+bytemuck = "1"
 base64 = "0.22.1"
 flate2 = "1"
 cad-values = { path = "../../tmp/sc/solidcore/crates/cad-values" }
@@ -33,6 +34,9 @@ semver = "1"
 sha2 = "0.10"
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[dev-dependencies]
+pollster = "0.4"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"

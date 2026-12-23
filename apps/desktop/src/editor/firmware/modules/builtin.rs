@@ -28,6 +28,8 @@ fn all_standard_parts_have_portable_geometry() -> Result<()> {
         "ammeter",
         "oscilloscope",
         "sensor",
+        "line",
+        "hc-sr04",
         "motor",
         "breadboard",
     ] {
@@ -232,6 +234,48 @@ pub(super) fn build(data: &str) -> Result<Geometry> {
     }
     let mut b = Kit::default();
     match kind {
+        "hc-sr04" => {
+            // Build face-up, then rotate the transducers toward local +Y.
+            b.block(BLUE, [0., 0., 0.], [45., 20., 1.6]);
+            for x in [-12.5, 12.5] {
+                b.round(DARK, [x, 0., 1.6], 16.2, 0.8);
+                b.round(STEEL, [x, 0., 2.4], 16., 12.);
+                b.round(WHITE, [x, 0., 14.4], 15.7, 0.56);
+                b.round(DARK, [x, 0., 14.96], 13.2, 0.01);
+                for i in -3..=3 {
+                    let a = i as f64 * 1.6;
+                    let width = 2. * (40. - a * a).sqrt();
+                    b.block([98, 112, 123], [x + a, 0., 14.97], [0.22, width, 0.03]);
+                    b.block([98, 112, 123], [x, a, 14.97], [width, 0.22, 0.03]);
+                }
+            }
+            b.block(DARK, [0., 7.5, 1.6], [10., 2.5, 2.4]);
+            for i in 0..4 {
+                b.block(GOLD, [(i as f64 - 1.5) * 2.54, 7.5, 4.], [0.65, 0.65, 5.]);
+            }
+            b.block(STEEL, [0., -4., 1.6], [6., 3., 1.6]);
+            let mut pose = assembly::Pose::default();
+            pose.rotate([1., 0., 0.], -std::f64::consts::FRAC_PI_2, [0.; 3]);
+            for p in &mut b.0 {
+                transform(&mut p.mesh, pose);
+                p.center = pose.point(p.center);
+            }
+        }
+        "line" => {
+            b.block(GREEN, [0., 0., 4.], [12., 32., 1.6]);
+            b.header(0., -13., 3, 5.6);
+            b.block(DARK, [0., -8., 5.6], [6., 3., 1.4]);
+            for x in [-4., 4.] {
+                b.block(STEEL, [x, -8., 5.6], [1.2, 2., 0.6]);
+            }
+            // The IR emitter and receiver look down through the front of the PCB.
+            b.block(DARK, [0., 10., 1.], [11., 7., 3.]);
+            for (x, color) in [(-2.6, BLUE), (2.6, [38, 33, 78])] {
+                b.round(color, [x, 10., 0.], 4.6, 1.);
+                b.round(GOLD, [x, 10., 5.6], 1.6, 0.3);
+            }
+            b.block(WHITE, [0., 14.5, 5.6], [9., 0.65, 0.15]);
+        }
         "sg90" | "mg996" | "nema17" | "tt" | "n20" | "motor" => b.motor(kind),
         "uno" | "nano" => {
             let small = kind == "nano";

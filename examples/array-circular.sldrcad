@@ -1,0 +1,439 @@
+{
+  "views": {
+    "home": null,
+    "axes": null,
+    "notes": [],
+    "named": {}
+  },
+  "variables": [],
+  "selected": 3,
+  "drawing": {
+    "placement": {
+      "top_view": true,
+      "left_view": true,
+      "shift": [
+        0.0,
+        0.0
+      ],
+      "spacing": [
+        30.0,
+        30.0
+      ]
+    },
+    "diameters": true,
+    "axes": true,
+    "measurements": [],
+    "adjustments": [],
+    "font": "B",
+    "lines": [],
+    "marks": [],
+    "spec": false,
+    "arduino": true,
+    "model": true,
+    "cut": {
+      "mode": 0,
+      "view": 0,
+      "level": 0.0,
+      "gap": 0.0
+    },
+    "leaders": [],
+    "all": true,
+    "a4": false,
+    "hidden": true,
+    "dims": true,
+    "scale": 0,
+    "name": "",
+    "code": "",
+    "author": "",
+    "check": "",
+    "material": "",
+    "org": "",
+    "note": "",
+    "date": ""
+  },
+  "versions": [],
+  "sketches": [],
+  "hidden": [],
+  "format": "solidarcad.sketch/50",
+  "profiles": [
+    {
+      "base": {
+        "key": "box",
+        "args": {
+          "corner": [
+            0,
+            0,
+            0
+          ],
+          "height": 10,
+          "length": 40,
+          "width": 20
+        }
+      },
+      "next_stage": 0,
+      "model_id": 1,
+      "shared": null,
+      "suppressed": [],
+      "component": {
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 12.0,
+      "offset": 0.0
+    },
+    {
+      "base": {
+        "key": "box",
+        "args": {
+          "corner": [
+            0,
+            0,
+            0
+          ],
+          "height": 10,
+          "length": 40,
+          "width": 20
+        }
+      },
+      "next_stage": 0,
+      "model_id": 2,
+      "shared": null,
+      "suppressed": [],
+      "component": {
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            54.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 12.0,
+      "offset": 0.0
+    },
+    {
+      "base": {
+        "key": "pattern_instance",
+        "args": {},
+        "tool": {
+          "id": 2,
+          "record": ""
+        },
+        "array": {
+          "owner": 3,
+          "cell": [
+            1,
+            0
+          ],
+          "delta": {
+            "r": [
+              [
+                -0.6755902076156602,
+                0.7372773368101241,
+                0.0
+              ],
+              [
+                -0.7372773368101241,
+                -0.6755902076156602,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                1.0
+              ]
+            ],
+            "t": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "definition": {
+            "kind": "radial",
+            "seeds": [
+              2
+            ],
+            "count": [
+              3,
+              1
+            ],
+            "values": [
+              265.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "axes": [
+              2,
+              0
+            ],
+            "guides": [
+              {
+                "binding": {
+                  "source": {
+                    "Edge": {
+                      "body": 1,
+                      "edge": 8,
+                      "faces": [
+                        2,
+                        3
+                      ],
+                      "kind": 0,
+                      "witness": [
+                        [
+                          0.0,
+                          0.0,
+                          0.0
+                        ],
+                        [
+                          0.0,
+                          0.0,
+                          0.5
+                        ],
+                        [
+                          0.0,
+                          0.0,
+                          1.0
+                        ]
+                      ]
+                    }
+                  },
+                  "reversed": false
+                },
+                "title": "Ребро · Тело 1",
+                "origin": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "dir": [
+                  0.0,
+                  0.0,
+                  1.0
+                ],
+                "line": [
+                  [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0,
+                    10.0
+                  ]
+                ],
+                "circle": null
+              },
+              null
+            ],
+            "both": [
+              false,
+              false
+            ],
+            "extent": false,
+            "start": 0.0,
+            "follow": false
+          }
+        }
+      },
+      "next_stage": 0,
+      "model_id": 3,
+      "shared": null,
+      "suppressed": [],
+      "component": {
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              -0.6755902076156602,
+              0.7372773368101241,
+              0.0
+            ],
+            [
+              -0.7372773368101241,
+              -0.6755902076156602,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            -36.481871211245654,
+            39.8129761877467,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "Тело 2 · 2",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 12.0,
+      "offset": 0.0
+    },
+    {
+      "base": {
+        "key": "pattern_instance",
+        "args": {},
+        "tool": {
+          "id": 2,
+          "record": ""
+        },
+        "array": {
+          "owner": 3,
+          "cell": [
+            2,
+            0
+          ],
+          "delta": {
+            "r": [
+              [
+                -0.08715574274765825,
+                -0.9961946980917455,
+                0.0
+              ],
+              [
+                0.9961946980917455,
+                -0.08715574274765825,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                0.9999999999999999
+              ]
+            ],
+            "t": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          }
+        }
+      },
+      "next_stage": 0,
+      "model_id": 4,
+      "shared": null,
+      "suppressed": [],
+      "component": {
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              -0.08715574274765825,
+              -0.9961946980917455,
+              0.0
+            ],
+            [
+              0.9961946980917455,
+              -0.08715574274765825,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.9999999999999999
+            ]
+          ],
+          "t": [
+            -4.706410108373546,
+            -53.79451369695426,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "Тело 2 · 3",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 12.0,
+      "offset": 0.0
+    }
+  ]
+}

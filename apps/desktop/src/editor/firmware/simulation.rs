@@ -87,6 +87,8 @@ impl Editor {
 
 #[derive(Default)]
 pub(super) struct Stage {
+    pub(super) footprint: Option<rover::Footprint>,
+    pub(super) road: rover::Road,
     model: Option<Document>,
     pub notice: String,
     pub(super) arena: bool,
@@ -101,6 +103,9 @@ pub(super) struct Stage {
 }
 impl Stage {
     pub fn set_model(&mut self, doc: Document) {
+        self.footprint = None;
+        self.road = Default::default();
+        self.trail.clear();
         self.model = Some(doc);
         self.preview = None;
         self.frame = None;
@@ -189,6 +194,10 @@ impl Stage {
         }
         let mut cam = Camera::default();
         cam.look([0., 0., 1.]);
+        if let Some(foot) = &self.footprint {
+            let x = foot.local.dir([1., 0., 0.]);
+            cam.yaw = x[1].atan2(x[0]) as f32;
+        }
         cam.occlusion = false;
         let img = render(doc, cam, [384; 2], None);
         let mut crop = Rect::NOTHING;
@@ -262,13 +271,26 @@ pub(super) fn draw(
     selection: Option<usize>,
     frame: Option<Bounds>,
 ) -> (ColorImage, Vec<(u32, u32)>, usize, Bounds) {
+    draw_at(doc, cam, size, live, selection, frame, None)
+}
+
+pub(super) fn draw_at(
+    doc: &Document,
+    cam: Camera,
+    size: [usize; 2],
+    live: Option<(&Scene, &Simulation)>,
+    selection: Option<usize>,
+    frame: Option<Bounds>,
+    track: Option<(assembly::Pose, &World)>,
+) -> (ColorImage, Vec<(u32, u32)>, usize, Bounds) {
     let electronics = doc.views.modules.meshes(live);
+    let moving = doc.driven_meshes(live);
     let mut meshes: Vec<_> = doc
         .parts
         .iter()
         .enumerate()
         .filter(|(i, p)| !doc.hidden.contains(i) && !doc.join_hidden.contains(&p.spec.model_id))
-        .map(|(_, p)| (&p.mesh, false))
+        .map(|(i, p)| (moving[i].as_ref().unwrap_or(&p.mesh), false))
         .collect();
     let mut finishes: Vec<_> = doc
         .parts
@@ -299,6 +321,24 @@ pub(super) fn draw(
     for (j, (mesh, f, _)) in electronics.iter().enumerate() {
         meshes.push((mesh, owners.get(j).is_some_and(|i| Some(*i) == selection)));
         finishes.push(f.clone());
+    }
+    let placed;
+    if let Some((pose, world)) = track {
+        let mut solids = Vec::with_capacity(meshes.len() + 1);
+        for (src, _) in &meshes {
+            let mut mesh = (**src).clone();
+            modules::transform(&mut mesh, pose);
+            solids.push(mesh);
+        }
+        if let Some(blocks) = rover::barriers(world) {
+            solids.push(blocks);
+            finishes.push(view::Finish {
+                base: Some([220, 114, 50, 255]),
+                ..Default::default()
+            });
+        }
+        placed = solids;
+        meshes = placed.iter().map(|m| (m, false)).collect();
     }
     let bounds = frame.unwrap_or_else(|| {
         if meshes.is_empty() {
@@ -382,7 +422,13 @@ fn devices(ui: &mut Ui, stage: &Stage, scene: &mut Scene, sim: Option<&Simulatio
             && !k.servo()
             && !matches!(
                 k,
-                Kind::Nema17 | Kind::Led | Kind::Ws2812b | Kind::Ammeter | Kind::Voltmeter
+                Kind::Nema17
+                    | Kind::Led
+                    | Kind::Ws2812b
+                    | Kind::Ammeter
+                    | Kind::Voltmeter
+                    | Kind::LineSensor
+                    | Kind::HcSr04
             )
         {
             continue;
@@ -427,7 +473,129 @@ fn devices(ui: &mut Ui, stage: &Stage, scene: &mut Scene, sim: Option<&Simulatio
                     ui.monospace(format!("{:.1}°", sim.map_or(0., |s| s.angles[i])));
                 }
             });
-            if k.dc() && stage.arena && scene.world.chassis.is_some() {
+            if k == Kind::HcSr04 {
+                if let Some(probe) = scene
+                    .world
+                    .sonars
+                    .iter()
+                    .find(|q| Some(q.device) == p.device)
+                {
+                    ui.small(format!(
+                        "Вперёд {:.1} · X {:+.1} · Z {:.1} мм",
+                        probe.forward, probe.right, probe.height
+                    ));
+                    if sim.is_some_and(|s| s.signals.unpowered[i]) {
+                        ui.colored_label(Color32::from_rgb(183, 83, 16), "Нет питания · VCC / GND");
+                    } else if let Some(beam) = sim.and_then(|s| s.sonar(i)) {
+                        if let Some(mm) = beam.mm {
+                            ui.colored_label(
+                                BLUE,
+                                format!("Эхо {:.1} см  ·  {:.0} мкс", mm / 10., mm * 5.8),
+                            );
+                        } else {
+                            ui.label("Нет эха · Вне диапазона");
+                        }
+                    } else {
+                        ui.small("Ожидание импульса TRIG ≥ 10 мкс");
+                    }
+                    ui.small("Сектор 15° · Дальность 2–400 см");
+                } else {
+                    ui.small("Разместите модуль в CAD.");
+                }
+            }
+            if k == Kind::LineSensor {
+                if let Some(probe) = scene
+                    .world
+                    .line_sensors
+                    .iter()
+                    .find(|q| Some(q.device) == p.device)
+                {
+                    let start;
+                    let bot = if let Some(sim) = sim {
+                        &sim.robot
+                    } else {
+                        start = Robot::at_start(&scene.world);
+                        &start
+                    };
+                    ui.small(format!(
+                        "Вперёд {:.1} · X {:+.1} · Z {:.1} мм",
+                        probe.forward, probe.right, probe.height
+                    ));
+                    if sim.is_some_and(|s| s.signals.unpowered[i]) {
+                        ui.colored_label(Color32::from_rgb(180, 77, 32), "Нет питания · VCC / GND");
+                    } else if probe.spot(bot).is_none() {
+                        ui.colored_label(
+                            Color32::from_rgb(180, 77, 32),
+                            "Вне зоны · Направьте вниз, до 15 мм",
+                        );
+                    } else {
+                        let v = bot.line_reading(&scene.world, p.device);
+                        ui.horizontal(|ui| {
+                            ui.monospace(format!("AO {v:4}"));
+                            ui.add(
+                                ProgressBar::new(v as f32 / 1023.)
+                                    .desired_width(90.)
+                                    .fill(INK),
+                            );
+                            ui.small(match v {
+                                0..=100 => "Белый",
+                                923.. => "Чёрный",
+                                _ => "Край",
+                            });
+                        });
+                    }
+                } else {
+                    ui.small("Разместите модуль в CAD над полигоном.");
+                }
+            }
+            if k.dc()
+                && stage.arena
+                && let Some(contact) = scene
+                    .world
+                    .chassis
+                    .as_ref()
+                    .and_then(|c| c.traction.as_ref())
+            {
+                if let Some(tire) = contact.wheels.iter().find(|t| Some(t.device) == p.device) {
+                    let label = if tire.right < 0. {
+                        "Левое"
+                    } else {
+                        "Правое"
+                    };
+                    let state = if tire.touches() {
+                        "На поверхности".to_string()
+                    } else {
+                        format!("Зазор {:.1} мм", tire.gap)
+                    };
+                    ui.colored_label(
+                        if tire.touches() {
+                            GREEN
+                        } else {
+                            Color32::from_rgb(180, 77, 32)
+                        },
+                        format!("{label} · Ø {:.1} мм · {state}", tire.radius * 2.),
+                    );
+                    if tire.touches()
+                        && let Some(sim) = sim
+                    {
+                        let [vx, vy, rate] = sim.robot.motion;
+                        let (sin, cos) = sim.robot.angle.sin_cos();
+                        let rim = sim.motors[i].rpm
+                            * (std::f32::consts::TAU / 60.)
+                            * tire.radius
+                            * f32::from(tire.sign);
+                        let slip = rim - (cos * vx + sin * vy - rate * tire.right);
+                        if slip.abs() > 15. {
+                            ui.colored_label(
+                                Color32::from_rgb(183, 83, 16),
+                                format!("Скольжение {:.0} мм/с", slip.abs()),
+                            );
+                        }
+                    }
+                } else {
+                    ui.small("Без ведущего колеса");
+                }
+            } else if k.dc() && stage.arena && scene.world.chassis.is_some() {
                 ui.horizontal_wrapped(|ui| {
                     let mut side = p.drive.abs();
                     let mut rev = p.drive < 0;
@@ -437,6 +605,34 @@ fn devices(ui: &mut Ui, stage: &Stage, scene: &mut Scene, sim: Option<&Simulatio
                     ui.checkbox(&mut rev, "Реверс");
                     p.drive = if rev { -side } else { side };
                 });
+            }
+            if !stage.arena
+                && let Some((m, _)) = mount
+                && m.motor()
+                && let Some(doc) = &stage.model
+            {
+                for d in doc.views.modules.drives.iter().filter(|d| d.matches(m)) {
+                    if let Some(i) = doc.parts.iter().position(|p| p.spec.model_id == d.part) {
+                        ui.label(RichText::new(format!("На валу · {}", doc.name(i))).color(BLUE));
+                    }
+                }
+                if k.dc()
+                    && let Some(sim) = sim
+                    && doc.views.modules.drives.iter().any(|d| d.matches(m))
+                {
+                    let rpm = sim.motors[i].rpm;
+                    let label = if rpm.abs() < 0.5 {
+                        "Остановка"
+                    } else if rpm > 0. {
+                        "Прямой ход"
+                    } else {
+                        "Обратный ход"
+                    };
+                    ui.monospace(format!(
+                        "{label}  ·  {:.0}°",
+                        sim.motors[i].angle.to_degrees().rem_euclid(360.)
+                    ));
+                }
             }
             if k == Kind::Ws2812b
                 && let Some(s) = sim
@@ -531,8 +727,47 @@ impl Lab {
                         *refresh = true;
                     }
                     ui.separator();
+                    let physical=self.scene.world.chassis.as_ref().is_some_and(|c|c.traction.is_some());
+                    if stage.footprint.is_none() && stage.model.as_ref().is_some_and(|d|d.views.modules.has_drives()) && !physical {
+                        ui.small("Для движения по полигону закрепите круглые колёса на горизонтальных валах TT или N20.");
+                    }
+                    if let Some(foot)=&stage.footprint && !physical {
+                        if ui.add(primary("Колёса из CAD")).clicked(){
+                            if foot.configure(&mut self.scene.world){
+                                stage.arena=true;stage.road.active=true;stage.notice.clear();
+                            }else{
+                                stage.notice="Проверьте габариты шасси и место на старте.".into();
+                            }
+                        }
+                        ui.small("Размеры, положение колёс и контакт с полом из сборки.");
+                    }
                     if stage.arena {
-                        setup(ui, &mut self.scene, &mut stage.tool);
+                        if physical {
+                            ui.horizontal(|ui|{
+                                ui.add_enabled_ui(stage.footprint.is_some(),|ui|{
+                                    ui.selectable_value(&mut stage.road.active,true,"Полигон 3D");
+                                });
+                                ui.selectable_value(&mut stage.road.active,false,"Карта и старт");
+                            });
+                            let w=&mut self.scene.world;
+                            let c=w.chassis.as_mut().unwrap();
+                            let ground=c.traction.as_mut().unwrap();
+                            ui.strong("Контакт колёс");
+                            ui.small(format!("Габариты {:.0} × {:.0} мм · Колея {:.0} мм",c.length,c.width,w.gauge));
+                            Grid::new("contact-settings").show(ui,|ui|{
+                                ui.label("Масса");
+                                ui.add(DragValue::new(&mut ground.mass_kg).speed(0.01).range(0.05..=100.).suffix(" кг"));
+                                ui.end_row();
+                                ui.label("Сцепление μ");
+                                ui.add(DragValue::new(&mut ground.friction).speed(0.01).range(0.0..=2.0));
+                                ui.end_row();
+                            });
+                            if ui.small_button("Ручное шасси").clicked(){
+                                c.traction=None;
+                                stage.road.active=false;
+                            }
+                        }
+                        if !stage.road.active {setup(ui, &mut self.scene, &mut stage.tool);}
                     } else {
                         ui.horizontal(|ui| {
                             if ui.button("Вписать").clicked() {
@@ -570,7 +805,20 @@ impl Lab {
         CentralPanel::default()
             .frame(Frame::new().fill(PAPER).inner_margin(12))
             .show(ctx, |ui| {
-                if stage.arena {
+                if stage.arena
+                    && stage.road.active
+                    && ready
+                    && let (Some(doc), Some(foot)) = (&stage.model, &stage.footprint)
+                {
+                    stage.road.show(
+                        ui,
+                        doc,
+                        foot,
+                        stage.preview.as_ref().unwrap_or(&self.scene),
+                        self.sim.as_ref(),
+                        &mut stage.trail,
+                    );
+                } else if stage.arena {
                     if ready {
                         stage.prepare_top(ctx);
                     }
@@ -587,7 +835,10 @@ impl Lab {
                 self.stage.notice = "Проверьте границы поля и свободное место на старте".into();
             } else {
                 self.stage.texture = None;
+                self.stage.road.invalidate();
+                self.stage.trail.clear();
                 if let Some(preview) = &mut self.stage.preview {
+                    preview.world = self.scene.world.clone();
                     for ((old, current), rendered) in before
                         .parts
                         .iter()
@@ -632,28 +883,32 @@ fn setup(ui: &mut Ui, scene: &mut Scene, tool: &mut usize) {
         return;
     }
     let c = w.chassis.as_mut().unwrap();
-    ui.horizontal(|ui| {
-        ui.selectable_value(&mut c.tracks, false, "Колёса");
-        ui.selectable_value(&mut c.tracks, true, "Гусеницы");
-    });
+    if c.traction.is_none() {
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut c.tracks, false, "Колёса");
+            ui.selectable_value(&mut c.tracks, true, "Гусеницы");
+        });
+    }
     Grid::new("drive-sizes").show(ui, |ui| {
-        for (label, v, range) in [
-            (
-                if c.tracks {
-                    "Ø звёздочки"
-                } else {
-                    "Ø колеса"
-                },
-                &mut c.diameter,
-                5.0..=250.,
-            ),
-            ("Колея", &mut w.gauge, 30.0..=300.),
-            ("Длина", &mut c.length, 10.0..=500.),
-            ("Ширина", &mut c.width, 10.0..=500.),
-        ] {
-            ui.label(label);
-            ui.add(DragValue::new(v).range(range).suffix(" мм"));
-            ui.end_row();
+        if c.traction.is_none() {
+            for (label, v, range) in [
+                (
+                    if c.tracks {
+                        "Ø звёздочки"
+                    } else {
+                        "Ø колеса"
+                    },
+                    &mut c.diameter,
+                    5.0..=250.,
+                ),
+                ("Колея", &mut w.gauge, 30.0..=300.),
+                ("Длина", &mut c.length, 10.0..=500.),
+                ("Ширина", &mut c.width, 10.0..=500.),
+            ] {
+                ui.label(label);
+                ui.add(DragValue::new(v).range(range).suffix(" мм"));
+                ui.end_row();
+            }
         }
         ui.label("Курс");
         ui.add(
@@ -670,6 +925,15 @@ fn setup(ui: &mut Ui, scene: &mut Scene, tool: &mut usize) {
     });
     ui.separator();
     ui.strong("Окружение");
+    ui.horizontal(|ui| {
+        ui.label("Ширина линии");
+        ui.add(
+            DragValue::new(&mut w.width)
+                .range(4.0..=80.)
+                .speed(0.25)
+                .suffix(" мм"),
+        );
+    });
     ui.horizontal_wrapped(|ui| {
         for (i, t) in ["Старт", "Блок", "Убрать", "Линия"].iter().enumerate() {
             ui.selectable_value(tool, i, *t);
@@ -738,7 +1002,7 @@ impl Stage {
         for line in &w.lines {
             paint.add(Shape::line(
                 line.iter().copied().map(pos).collect(),
-                Stroke::new(w.width * scale, INK),
+                Stroke::new(w.width * scale, Color32::from_rgb(22, 25, 30)),
             ));
         }
         if let Some(c) = &mut w.chassis {
@@ -833,27 +1097,31 @@ impl Stage {
                 Stroke::NONE,
             ));
         };
-        panel(
-            0.,
-            0.,
-            a,
-            b,
-            if bot.blocked {
-                Color32::from_rgb(194, 74, 45)
-            } else {
-                BLUE
-            },
-        );
-        for sign in [-1., 1.] {
-            let y = sign * b * 0.84;
-            if tracks {
-                panel(0., y, a, b * 0.16, INK);
-                for i in 0..12 {
-                    panel((i as f32 - 5.5) * a / 6., y, 1.5, b * 0.14, MUTED);
-                }
-            } else {
-                for x in [-0.62, 0.62] {
-                    panel(x * a, y, a * 0.25, b * 0.16, INK);
+        let measured =
+            self.top.is_some() && w.chassis.as_ref().is_some_and(|c| c.traction.is_some());
+        if !measured {
+            panel(
+                0.,
+                0.,
+                a,
+                b,
+                if bot.blocked {
+                    Color32::from_rgb(194, 74, 45)
+                } else {
+                    BLUE
+                },
+            );
+            for sign in [-1., 1.] {
+                let y = sign * b * 0.84;
+                if tracks {
+                    panel(0., y, a, b * 0.16, INK);
+                    for i in 0..12 {
+                        panel((i as f32 - 5.5) * a / 6., y, 1.5, b * 0.14, MUTED);
+                    }
+                } else {
+                    for x in [-0.62, 0.62] {
+                        panel(x * a, y, a * 0.25, b * 0.16, INK);
+                    }
                 }
             }
         }
@@ -861,7 +1129,11 @@ impl Stage {
             // +Y in the CAD top view points forward. The collision footprint
             // remains the one set in the chassis panel, independent of framing.
             let [width, height] = top.size().map(|n| n as f32);
-            let factor = (1.34 * b / width).min(1.64 * a / height);
+            let factor = if measured {
+                (2. * b / width).min(2. * a / height)
+            } else {
+                (1.34 * b / width).min(1.64 * a / height)
+            };
             let mut image = eframe::egui::Mesh::with_texture(top.id());
             image.add_rect_with_uv(
                 Rect::from_center_size(Pos2::ZERO, vec2(width, height) * factor),
@@ -882,8 +1154,13 @@ impl Stage {
             WHITE,
             Stroke::NONE,
         ));
-        for (probe, v) in bot.probes(w).into_iter().zip(bot.sensors) {
-            paint.circle_filled(pos(probe), 3., if v > 511 { GREEN } else { WHITE });
+        if w.line_sensors.is_empty() && w.sonars.is_empty() {
+            for (probe, v) in bot.probes(w).into_iter().zip(bot.sensors) {
+                paint.circle_filled(pos(probe), 3., if v > 511 { GREEN } else { WHITE });
+            }
+        } else {
+            rover::draw_probes(&paint, w, bot, pos);
+            rover::draw_sonars(&paint, w, bot, |[x, y, _]| pos([x, y]));
         }
         paint.rect_stroke(rect, 4., Stroke::new(1., LINE), StrokeKind::Inside);
     }

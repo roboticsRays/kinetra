@@ -595,8 +595,7 @@ impl Editor {
                             if mode == Model && ui.button("Конфигурации модели…").clicked()
                             {
                                 self.parameter_panel = None;
-                                self.config_panel =
-                                    Some(atelier::configurations::ConfigPanel::new(&self.doc));
+                                self.open_configuration("config", None);
                                 ui.close_menu()
                             }
                             if mode != Sketch && ui.button("История и версии").clicked()

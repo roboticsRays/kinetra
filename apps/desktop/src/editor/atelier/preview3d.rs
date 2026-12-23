@@ -8,6 +8,7 @@ struct BackdropView {
     pan: Vec2,
     pixels_per_point: f32,
     visible: Vec<usize>,
+    picking: bool,
     extras: bool,
 }
 
@@ -16,6 +17,9 @@ struct BackdropView {
 pub(in crate::editor) struct Backdrop {
     view: BackdropView,
     pub(super) image: TextureHandle,
+    hits: Vec<(u32, u32)>,
+    highlighted: std::collections::BTreeSet<(usize, u32)>,
+    mask: Option<TextureHandle>,
 }
 
 impl Draft {
@@ -56,25 +60,32 @@ impl Draft {
     }
 
     fn canvas_frame(&self, doc: &Document) -> extrusion::Frame {
-        let pose = assembly::Pose::from_frame(self.world_frame(doc));
-        let [o, u, v] = self
-            .spec
-            .book
-            .as_ref()
-            .and_then(|b| b.frame)
-            .unwrap_or(BASIS);
-        let axis = |p: Pt| pose.dir([p[0] - o[0], p[1] - o[1], 0.]);
-        let (u, v) = (axis(u), axis(v));
-        // A mirrored instance reverses the viewing direction as well.
-        let n = std::array::from_fn(|i| {
-            let (j, k) = ((i + 1) % 3, (i + 2) % 3);
-            u[j] * v[k] - u[k] * v[j]
-        });
-        [u, v, n, pose.point([o[0], o[1], self.spec.offset])]
+        canvas_frame(
+            self.world_frame(doc),
+            self.spec.book.as_ref().and_then(|b| b.frame),
+            self.spec.offset,
+        )
     }
 }
 
-fn plane_point([u, v, _, o]: &extrusion::Frame, q: [f64; 3]) -> Pt {
+pub(super) fn canvas_frame(
+    frame: extrusion::Frame,
+    basis: Option<[Pt; 3]>,
+    offset: f64,
+) -> extrusion::Frame {
+    let pose = assembly::Pose::from_frame(frame);
+    let [o, u, v] = basis.unwrap_or(BASIS);
+    let axis = |p: Pt| pose.dir([p[0] - o[0], p[1] - o[1], 0.]);
+    let (u, v) = (axis(u), axis(v));
+    // A mirrored instance reverses the viewing direction as well.
+    let n = std::array::from_fn(|i| {
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+        u[j] * v[k] - u[k] * v[j]
+    });
+    [u, v, n, pose.point([o[0], o[1], offset])]
+}
+
+pub(super) fn plane_point([u, v, _, o]: &extrusion::Frame, q: [f64; 3]) -> Pt {
     [u, v].map(|a| (0..3).map(|k| a[k] * (q[k] - o[k])).sum())
 }
 
@@ -104,11 +115,58 @@ impl BackdropView {
             .min(2560. / self.size.max_elem());
         let size = [self.size.x, self.size.y].map(|s| (s * scale).ceil().max(3.) as usize);
         let origin = (self.size * 0.5 + self.pan) * scale;
-        let image =
+        let (image, hits) =
             crate::view::sketch_model(parts, size, self.frame, origin.into(), self.zoom * scale);
         Backdrop {
+            hits: if self.picking { hits } else { Vec::new() },
+            highlighted: Default::default(),
+            mask: None,
             view: self,
             image: ctx.load_texture("sketch-model", image, TextureOptions::LINEAR),
+        }
+    }
+}
+
+impl Backdrop {
+    fn preview_projection(&mut self, paint: &Painter, r: Rect, a: &mut Studio2) {
+        let Some(picker) = &mut a.projection_picker else { return };
+        let [w, h] = self.image.size();
+        let visible = &self.view.visible;
+        let face = |(i, f): (u32, u32)| visible.get(i as usize).map(|&s| (s, f));
+        if picker.hover.is_none()
+            && let Some(mouse) = paint.ctx().pointer_hover_pos().filter(|p| r.contains(*p)) {
+            let factor = vec2(w as f32, h as f32) / r.size();
+            let pixel = (mouse - r.min) * factor;
+            let x = (pixel.x as usize).min(w - 1);
+            let y = (pixel.y as usize).min(h - 1);
+            let radius = (factor.max_elem() * 7.).ceil() as usize;
+            let mut nearby = std::collections::BTreeSet::new();
+            for j in y.saturating_sub(radius)..=(y + radius).min(h - 1) {
+                for i in x.saturating_sub(radius)..=(x + radius).min(w - 1) {
+                    if let Some(f) = face(self.hits[j * w + i]) {
+                        nearby.insert(f);
+                    }
+                }
+            }
+            let p = (mouse - r.center() - self.view.pan) / self.view.zoom;
+            picker.update(&a.projections, [p.x as f64, -p.y as f64],
+                6. / self.view.zoom as f64, face(self.hits[y*w+x]), &nearby);
+        }
+        let faces = picker.faces();
+        if faces != self.highlighted {
+            self.mask = (!faces.is_empty()).then(|| {
+                let mut image = ColorImage::new([w,h], Color32::TRANSPARENT);
+                for (pixel,&hit) in image.pixels.iter_mut().zip(&self.hits) {
+                    if face(hit).is_some_and(|id| faces.contains(&id)) {
+                        *pixel = Color32::from_rgba_unmultiplied(0,142,255,72);
+                    }
+                }
+                paint.ctx().load_texture("project-face",image,TextureOptions::LINEAR)
+            });
+            self.highlighted = faces;
+        }
+        if let Some(mask) = &self.mask {
+            paint.image(mask.id(), r, Rect::from_min_max(Pos2::ZERO, pos2(1.,1.)), WHITE);
         }
     }
 }
@@ -129,6 +187,7 @@ impl Editor {
         let Some(d) = &mut self.draft else { return };
         d.sketch_surface(ui, pan, hide, hide_axes, |d, p, r, initial| {
             let frame = d.canvas_frame(doc);
+            let picking = d.studio.as_ref().is_some_and(|a| a.tool == "@project");
             let local = |q| plane_point(&frame, q);
             let overlay = &mut self.sketch_overlay;
             let mut shown = vec![];
@@ -136,19 +195,25 @@ impl Editor {
                 && (overlay.profiles == doc.sketches || overlay.rebuild(&doc.sketches).is_ok())
             {
                 for (i, s) in doc.sketches.iter().enumerate() {
-                    shown.push(d.saved != Some(i) && overlay.visible(doc, s.model_id));
+                    shown.push(d.saved != Some(i) && d.sketch_visibility.get(&s.model_id)
+                        .copied().unwrap_or_else(|| overlay.visible(doc, s.model_id)));
                 }
             }
             let paths = overlay
                 .paths
                 .iter()
                 .filter(|l| shown.get(l.owner) == Some(&true));
+            if picking && let Some(a) = &mut d.studio {
+                a.prepare_projection(doc, &frame, &visible, &overlay.sources, &shown,
+                    d.on_face.is_none() && d.index.is_none());
+            }
             let mut view = BackdropView {
                 frame,
                 size: r.size(),
                 zoom: d.zoom,
                 pan: d.pan,
                 visible,
+                picking,
                 extras,
                 pixels_per_point: p.ctx().pixels_per_point(),
             };
@@ -179,11 +244,22 @@ impl Editor {
                     d.backdrop = Some(view.render(p.ctx(), &parts));
                 }
             }
-            if has_model && let Some(b) = &d.backdrop {
+            if picking && let Some(a) = &mut d.studio
+                && let Some(picker) = &mut a.projection_picker {
+                    let mouse = p.ctx().pointer_hover_pos().filter(|q| r.contains(*q)).map(|q| {
+                        let point = (q - r.center() - d.pan) / d.zoom;
+                        [point.x as f64, -point.y as f64]
+                    });
+                    picker.hover_sketch(&a.projections, mouse, 6. / d.zoom as f64);
+            }
+            if has_model && let Some(b) = &mut d.backdrop {
                 let uv = Rect::from_min_max(Pos2::ZERO, pos2(1., 1.));
                 p.image(b.image.id(), r, uv, WHITE.gamma_multiply(0.72));
+                if picking && let Some(a) = &mut d.studio {
+                    b.preview_projection(p, r, a);
+                }
             }
-            // These are reference strokes only. They never enter snapping, picking or the solver.
+            // Reference strokes are selectable only while projecting.
             let ink = Color32::from_rgb(112, 132, 145);
             for path in paths {
                 let pts = path
@@ -208,6 +284,7 @@ impl Editor {
 
 struct Path3 {
     owner: usize,
+    curve: String,
     points: Vec<[f32; 3]>,
     guide: bool,
     axis: bool,
@@ -218,6 +295,7 @@ pub(in crate::editor) struct SketchOverlay {
     overrides: std::collections::BTreeMap<u64, bool>,
     profiles: Vec<Profile>,
     paths: Vec<Path3>,
+    sources: Rc<Vec<projection::Sketch>>,
 }
 impl SketchOverlay {
     pub(in crate::editor) fn visible(&self, doc: &Document, id: u64) -> bool {
@@ -237,17 +315,19 @@ impl SketchOverlay {
     }
     fn rebuild(&mut self, profiles: &[Profile]) -> Result<()> {
         let mut paths = Vec::new();
+        let mut sources = Vec::with_capacity(profiles.len());
         for (owner, profile) in profiles.iter().enumerate() {
-            let world = |x: f64, y: f64, z: f64| {
+            let exact = |x: f64, y: f64, z: f64| {
                 let w = profile.offset + z;
                 let [x, y] = profile.book.as_ref().map_or([x, y], |b| b.placed([x, y]));
                 assembly::Pose::from_frame(profile.sketch_frame())
                     .point([x, y, w])
-                    .map(|q| q as f32)
             };
+            let world = |x,y,z| exact(x,y,z).map(|q| q as f32);
             let mut draft = Draft::new(profile.clone(), None);
             draft.studio_start();
             let Some(a) = draft.studio else {
+                sources.push(projection::Sketch::polygon(&profile.points));
                 let mut points: Vec<_> = profile
                     .points
                     .iter()
@@ -258,6 +338,7 @@ impl SketchOverlay {
                 }
                 paths.push(Path3 {
                     owner,
+                    curve: String::new(),
                     points,
                     guide: false,
                     axis: false,
@@ -288,6 +369,7 @@ impl SketchOverlay {
                 };
                 paths.push(Path3 {
                     owner,
+                    curve: l.id.clone(),
                     points,
                     guide: l.guide,
                     axis: l.axis,
@@ -299,6 +381,7 @@ impl SketchOverlay {
                     if q.id != "origin" && !a.scene.hidden.contains(&q.id) {
                         paths.push(Path3 {
                             owner,
+                            curve: String::new(),
                             points: vec![world(q.pos.x, q.pos.y, 0.)],
                             guide: false,
                             axis: false,
@@ -307,8 +390,18 @@ impl SketchOverlay {
                     }
                 }
             }
+            sources.push(projection::Sketch {
+                wires: sk.wires.iter().map(|w| (w.id.clone(),
+                    w.pts.iter().map(|q| exact(q.x,q.y,q.z)).collect())).collect(),
+                scene: Scene {
+                    lines: a.scene.lines,
+                    profiles: a.scene.profiles,
+                    ..Default::default()
+                },
+            });
         }
         self.paths = paths;
+        self.sources = Rc::new(sources);
         self.profiles = profiles.to_vec();
         Ok(())
     }
@@ -354,6 +447,15 @@ impl SketchOverlay {
         }
         let visible = doc.sketches.iter().map(|s| self.visible(doc, s.model_id)).collect::<Vec<_>>();
         bounds(self.paths.iter().filter(|l| visible[l.owner]))
+    }
+    pub(in crate::editor) fn pattern_curves<'a>(&'a self, doc: &'a Document)
+        -> impl Iterator<Item=(u64, &'a str, &'a [[f32;3]], bool)> + 'a
+    {
+        self.paths.iter().filter_map(move |line| {
+            let s = doc.sketches.get(line.owner)?;
+            (line.points.len() > 1 && self.visible(doc, s.model_id))
+                .then_some((s.model_id, line.curve.as_str(), line.points.as_slice(), s.book.is_none()))
+        })
     }
     // Test the same paths the user sees, even when the scene has no solids.
     pub(in crate::editor) fn construction_paths<'a>(&'a self,doc:&'a Document)->impl Iterator<Item=(&'a [[f32;3]],bool)>+'a{
@@ -442,5 +544,16 @@ impl SketchOverlay {
             }
         }
         Ok(Some(projection))
+    }
+}
+
+// Reuse the sketch renderer’s projection and curve IDs even when the sketch
+// is hidden, the file has just opened, or the document is exported headlessly.
+impl Profile {
+    pub(in crate::editor) fn pattern_curves(&self) -> Result<Vec<(String, Vec<[f32;3]>)>> {
+        let mut overlay = SketchOverlay::default();
+        overlay.rebuild(std::slice::from_ref(self))?;
+        Ok(overlay.paths.into_iter().filter(|l| l.points.len() > 1)
+            .map(|l| (l.curve, l.points)).collect())
     }
 }

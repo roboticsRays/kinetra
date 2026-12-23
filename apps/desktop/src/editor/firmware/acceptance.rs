@@ -21,6 +21,203 @@ fn capture(w: &mut Workbench, name: &str, pct: u32, size: [u32; 2]) {
 }
 
 #[test]
+fn arduino_sonar_rover() {
+    let size = [1500, 940];
+    let mut w = Workbench::new(1, 100, size);
+    w.editor = Editor::new(crate::Studio::new(
+        crate::build(crate::Plate::SAMPLE).unwrap(),
+    ));
+    w.editor.open_arduino(None);
+    if std::env::var_os("UNO_CAPTURE").is_some() {
+        w.capture = Some(Atlas::default());
+    }
+    for _ in 0..4 {
+        w.frame(vec![]);
+    }
+    tap(&mut w, "Примеры");
+    tap(&mut w, "Сборки");
+    expect(&mut w, "Робот объезжает препятствия");
+    capture(&mut w, "sonar-gallery", 100, size);
+    let run = w
+        .ctx
+        .read_response(Id::new(("example-run", "SonarRover")))
+        .unwrap();
+    w.click(run.rect.center());
+    capture(&mut w, "sonar-start", 100, size);
+    expect(&mut w, "Пауза");
+    expect(&mut w, "US1 · HC-SR04");
+    expect(&mut w, "Эхо ");
+    for _ in 0..9 {
+        w.frame(vec![]);
+    }
+    expect(&mut w, "Поворот направо");
+    capture(&mut w, "sonar-turn", 100, size);
+    for _ in 0..39 {
+        w.frame(vec![]);
+    }
+    capture(&mut w, "sonar-run", 100, size);
+    tap(&mut w, "Следить за роботом");
+    capture(&mut w, "sonar-follow", 100, size);
+    tap(&mut w, "Расставить в CAD");
+    tap(&mut w, "US1 · HC-SR04");
+    expect(&mut w, "Со стороны излучателей");
+    capture(&mut w, "sonar-cad", 100, size);
+    tap(&mut w, "Готово");
+    tap(&mut w, "Симуляция");
+    tap(&mut w, "К схеме");
+    tap(&mut w, "Поиск компонентов");
+    w.frame(vec![Event::Text("hc-sr04".into())]);
+    expect(&mut w, "УЗ · 2–400 см");
+    capture(&mut w, "sonar-circuit", 100, size);
+}
+
+#[test]
+fn arduino_line_rover() {
+    let size = [1500, 940];
+    let mut w = Workbench::new(1, 100, size);
+    w.editor = Editor::new(crate::Studio::new(
+        crate::build(crate::Plate::SAMPLE).unwrap(),
+    ));
+    w.editor.open_arduino(None);
+    if std::env::var_os("UNO_CAPTURE").is_some() {
+        w.capture = Some(Atlas::default());
+    }
+    for _ in 0..4 {
+        w.frame(vec![]);
+    }
+    tap(&mut w, "Примеры");
+    tap(&mut w, "Сборки");
+    expect(&mut w, "Робот по чёрной линии");
+    capture(&mut w, "line-gallery", 100, size);
+    let run = w
+        .ctx
+        .read_response(Id::new(("example-run", "LineRover")))
+        .unwrap();
+    w.click(run.rect.center());
+    capture(&mut w, "line-start", 100, size);
+    expect(&mut w, "Пауза");
+    expect(&mut w, "Датчик линии");
+    for _ in 0..38 {
+        w.frame(vec![]);
+    }
+    expect(&mut w, "Поворот направо");
+    capture(&mut w, "line-run", 100, size);
+    tap(&mut w, "Следить за роботом");
+    capture(&mut w, "line-follow", 100, size);
+    tap(&mut w, "Расставить в CAD");
+    expect(&mut w, "Левое колесо");
+    capture(&mut w, "line-cad", 100, size);
+    tap(&mut w, "LS1 · Датчик линии");
+    tap(&mut w, "Показать оптику");
+    capture(&mut w, "line-optics", 100, size);
+    tap(&mut w, "Готово");
+    tap(&mut w, "Симуляция");
+    expect(&mut w, "LS2 · Датчик линии");
+    tap(&mut w, "К схеме");
+    capture(&mut w, "line-circuit", 100, size);
+}
+
+#[test]
+fn arduino_rover_track() {
+    let size = [1500, 940];
+    let mut w = Workbench::new(1, 100, size);
+    w.editor = Editor::new(crate::Studio::new(
+        crate::build(crate::Plate::SAMPLE).unwrap(),
+    ));
+    w.editor.open_arduino(None);
+    if std::env::var_os("UNO_CAPTURE").is_some() {
+        w.capture = Some(Atlas::default());
+    }
+    for _ in 0..4 {
+        w.frame(vec![]);
+    }
+    tap(&mut w, "Примеры");
+    tap(&mut w, "Сборки");
+    expect(&mut w, "Робот на двух моторах TT");
+    capture(&mut w, "rover-gallery", 100, size);
+    let run = w
+        .ctx
+        .read_response(Id::new(("example-run", "TTRover")))
+        .unwrap();
+    w.click(run.rect.center());
+    capture(&mut w, "rover-start", 100, size);
+    expect(&mut w, "Пауза");
+    expect(&mut w, "Контакт колёс");
+    for _ in 0..6 {
+        w.frame(vec![]);
+    }
+    expect(&mut w, "Вперёд");
+    capture(&mut w, "rover-forward", 100, size);
+    for _ in 0..13 {
+        w.frame(vec![]);
+    }
+    expect(&mut w, "Назад");
+    for _ in 0..9 {
+        w.frame(vec![]);
+    }
+    expect(&mut w, "Поворот направо");
+    capture(&mut w, "rover-turn", 100, size);
+    tap(&mut w, "Следить за роботом");
+    capture(&mut w, "rover-follow", 100, size);
+    tap(&mut w, "Карта и старт");
+    expect(&mut w, "Окружение");
+    capture(&mut w, "rover-map", 100, size);
+    tap(&mut w, "Расставить в CAD");
+    expect(&mut w, "Левое колесо");
+    capture(&mut w, "rover-cad", 100, size);
+}
+
+#[test]
+fn arduino_shaft_from_gallery() {
+    let size = [1500, 940];
+    let mut w = Workbench::new(1, 100, size);
+    w.editor = Editor::new(crate::Studio::new(
+        crate::build(crate::Plate::SAMPLE).unwrap(),
+    ));
+    w.editor.open_arduino(None);
+    if std::env::var_os("UNO_CAPTURE").is_some() {
+        w.capture = Some(Atlas::default());
+    }
+    for _ in 0..4 {
+        w.frame(vec![]);
+    }
+    tap(&mut w, "Примеры");
+    tap(&mut w, "Моторы");
+    expect(&mut w, "Мотор TT с колесом");
+    capture(&mut w, "tt-gallery", 100, size);
+    tap(&mut w, "Сборки");
+    expect(&mut w, "Мотор TT с колесом");
+    let run = w
+        .ctx
+        .read_response(Id::new(("example-run", "TTWheel")))
+        .unwrap();
+    w.click(run.rect.center());
+    expect(&mut w, "Пауза");
+    capture(&mut w, "tt-wheel", 100, size);
+    expect(&mut w, "На валу");
+    expect(&mut w, "Прямой ход");
+    for _ in 0..29 {
+        w.frame(vec![]);
+    }
+    expect(&mut w, "Остановка");
+    for _ in 0..9 {
+        w.frame(vec![]);
+    }
+    expect(&mut w, "Обратный ход");
+    capture(&mut w, "tt-reverse", 100, size);
+    tap(&mut w, "Расставить в CAD");
+    expect(&mut w, "Сопрячь с валом");
+    tap(&mut w, "Сопрячь с валом");
+    capture(&mut w, "tt-mate", 100, size);
+    tap(&mut w, "Снять с вала");
+    assert!(!w.editor.doc.views.modules.has_drives());
+    tap(&mut w, "Сопрячь с валом");
+    tap(&mut w, "Закрепить");
+    assert!(w.editor.doc.views.modules.has_drives());
+    expect(&mut w, "На валу");
+}
+
+#[test]
 fn arduino_electronics_assembly_workspace() {
     let size = [1500, 940];
     let mut w = Workbench::new(1, 100, size);
@@ -302,11 +499,24 @@ fn arduino_parts_and_live_pot() {
         ("Керамика · 100 нФ", 0.52, 0.59),
         ("Полярный · 100 мкФ", 0.62, 0.59),
         ("Линейный · 10 кОм", 0.74, 0.59),
+        ("ИК · аналоговый AO", 0.46, 0.27),
         ("330 Ом · 0,25 Вт", 0.86, 0.59),
     ] {
+        // The strip can be below the fold on a 900 px display.
+        if name.starts_with("WS2812B") {
+            tap(&mut w, "Поиск компонентов");
+            w.frame(vec![Event::Text("ws2812b".into())]);
+        }
         let frame = w.frame(vec![]);
         let from = w.visible(&frame, name);
         drag(&mut w, from, r.lerp_inside(vec2(x, y)));
+        if name.starts_with("WS2812B") {
+            tap(&mut w, "На схеме");
+            tap(&mut w, "Каталог");
+        }
+        if name.starts_with("ИК") {
+            expect(&mut w, "Белый 0");
+        }
     }
     expect(&mut w, "Сопротивление");
     capture(&mut w, "parts", 100, size);

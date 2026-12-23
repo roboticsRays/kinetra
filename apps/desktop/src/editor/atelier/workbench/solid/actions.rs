@@ -1,7 +1,7 @@
 use super::*;
 impl Editor {
     pub(super) fn solid_keys(&mut self, ctx: &Context) {
-        if self.joint_interaction() || self.sk_ui.solid.browser.dialog.is_some() || ctx.wants_keyboard_input()
+        if self.joint_interaction() || self.config_panel.is_some() || self.sk_ui.solid.browser.dialog.is_some() || ctx.wants_keyboard_input()
             || self.sk_ui.popup()
             || ctx.memory(|m| m.any_popup_open() || m.top_modal_layer().is_some())
             || self.shell.target.is_some()
@@ -37,7 +37,7 @@ impl Editor {
     }
     pub(in crate::editor) fn solid_action(&mut self, id: &'static str) {
         // Ignore stale command IDs before the generic extra-dialog fallback.
-        if matches!(id, "form" | "hole" | "derive") {
+        if matches!(id, "form" | "hole" | "derive" | "relations" | "mate_align" | "mate_angle" | "mate_center" | "mate_tangent") {
             return;
         }
         self.sk_ui.close();
@@ -57,11 +57,18 @@ impl Editor {
                 | "capture"
         ) {
             self.stop_direct();
-            self.sk_ui.solid.extra = None;
+            self.cancel_body_command();
+            self.close_relationship_tools();
             self.assembly.drive = None;
+            if self.assembly.joint_angle.is_some() {
+                self.assembly.clear();
+                self.texture = None;
+            }
         }
         match id {
             "drive" => self.start_drive(),
+            "joint_angle" => self.start_joint_angle(),
+            "capture_position" | "revert_position" => self.position_action(id == "revert_position"),
             "timeline" => self.nav.history ^= true,
             "edit_pull" => {
                 if let Some(i) = self.doc.selected {
@@ -96,13 +103,13 @@ impl Editor {
             "revolve" | "sweep" | "loft" | "rib" | "web" | "emboss" | "thread" | "box"
             | "cylinder" | "sphere" | "torus" | "coil" | "pipe" | "bounding_solid" | "mirror"
             | "boundary_fill" | "press_pull" | "draft" | "scale" | "combine" | "replace_face"
-            | "split_face" | "split_body" | "move" | "align" | "pattern.path" | "cell_grid" => {
+            | "split_face" | "split_body" | "move" | "align" | "cell_grid" => {
                 self.stop_direct();
                 self.last_action = Some(id);
                 self.repeat_model();
             }
             "params" => self.sk_command("$params"),
-            "config" | "new_config" => self.sk_command("$config"),
+            "config" | "new_config" | "variants" => self.open_configuration(id, None),
             "history" => self.project.history = true,
             "bom" => self.project.table = true,
             "delete" | "exclude" => self.extra_action(id),
@@ -113,13 +120,16 @@ impl Editor {
                 }
                 Err(e) => self.message = e.to_string(),
             },
-            "variants" | "measure" | "section" | "interference" | "center_of_mass"
+            "measure" | "section" | "interference" | "center_of_mass"
             | "curvature_comb" | "curvature_map" | "inspect_draft" | "environment_map"
             | "isocurve" | "zebra" | "accessibility" | "minimum_radius" | "hole_stacks"
-            | "colors" | "facegroups" | "named" | "origin_view" | "capture" | "paint"
-            | "library" => self.viewport_action(id),
-            "relations" | "mate_align" | "mate_angle" | "mate_center" | "mate_tangent"
-            | "joint" | "revolute" | "prismatic" | "inplace" | "rigid" | "contact_all" => self.joint_action(id),
+            | "colors" | "facegroups" | "named" | "origin_view" | "capture" | "paint" => {
+                self.viewport_action(id)
+            }
+            "library" => self.extra_action(id),
+            "joint" => self.start_relationship(),
+            "revolute" | "prismatic" | "inplace" => self.joint_action(id),
+            "new" | "insert" | "rigid" | "contact_all" | "contacts" | "link" | "study" => self.start_assembly_tool(id),
             "import" => self.show_import(),
             "step" | "stl" | "meshbody" | "exchange" => self.start_exchange(id, None, None),
             "origin" => self.start_direct("point.vertex"),

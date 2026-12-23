@@ -50,12 +50,12 @@ pub(super) struct Settings {
     dims: bool,
     scale: usize,
     name: String,
-    code: String,
+    pub(in crate::editor) code: String,
     author: String,
     check: String,
     material: String,
     org: String,
-    note: String,
+    pub(in crate::editor) note: String,
     date: String,
 }
 impl Settings {

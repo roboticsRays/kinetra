@@ -1,0 +1,324 @@
+{
+  "views": {
+    "materials": {
+      "1": [
+        "Алюминий",
+        2700.0
+      ]
+    },
+    "configs": {
+      "columns": [
+        {
+          "param": "Height3"
+        }
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "name": "Компактный",
+          "cells": [
+            "8"
+          ]
+        },
+        {
+          "id": 2,
+          "name": "Стандарт",
+          "cells": [
+            "12"
+          ]
+        },
+        {
+          "id": 3,
+          "name": "Усиленный",
+          "cells": [
+            "16"
+          ]
+        }
+      ],
+      "row_identities": {
+        "1": 12308280562901191715,
+        "2": 2956134301235748449,
+        "3": 17608286620913896135
+      },
+      "active": "Стандарт"
+    },
+    "aspects": {
+      "columns": [
+        {
+          "body": 1,
+          "stage": 0,
+          "field": {
+            "dimension": "length"
+          }
+        },
+        {
+          "body": 1,
+          "stage": 0,
+          "field": "material"
+        },
+        {
+          "body": 1,
+          "stage": 0,
+          "field": "appearance"
+        },
+        {
+          "body": 1,
+          "stage": 0,
+          "field": "visible"
+        },
+        {
+          "body": 1,
+          "stage": 0,
+          "field": "code"
+        }
+      ],
+      "rows": {
+        "1": {
+          "code": "КФ.01",
+          "description": "Блок 32 × 20 × 8 мм",
+          "cells": [
+            {
+              "text": "32"
+            },
+            {
+              "stock": [
+                "АБС",
+                1050.0
+              ]
+            },
+            {
+              "look": [
+                "АБС",
+                [
+                  55,
+                  95,
+                  162,
+                  255
+                ]
+              ]
+            },
+            {
+              "flag": true
+            },
+            {
+              "text": "КФ.01"
+            }
+          ]
+        },
+        "2": {
+          "code": "КФ.02",
+          "description": "Блок 40 × 20 × 12 мм",
+          "cells": [
+            {
+              "text": "40"
+            },
+            {
+              "stock": [
+                "Алюминий",
+                2700.0
+              ]
+            },
+            {
+              "look": [
+                "Алюминий",
+                [
+                  200,
+                  212,
+                  227,
+                  255
+                ]
+              ]
+            },
+            {
+              "flag": true
+            },
+            {
+              "text": "КФ.02"
+            }
+          ]
+        },
+        "3": {
+          "code": "КФ.03",
+          "description": "Блок 55 × 20 × 16 мм",
+          "cells": [
+            {
+              "text": "55"
+            },
+            {
+              "stock": [
+                "Сталь",
+                7850.0
+              ]
+            },
+            {
+              "look": [
+                "Сталь",
+                [
+                  154,
+                  171,
+                  193,
+                  255
+                ]
+              ]
+            },
+            {
+              "flag": true
+            },
+            {
+              "text": "КФ.03"
+            }
+          ]
+        }
+      }
+    },
+    "finishes": {
+      "1": {
+        "body": {
+          "name": "Алюминий",
+          "rgba": [
+            200,
+            212,
+            227,
+            255
+          ]
+        },
+        "faces": [],
+        "no_edges": false,
+        "triangles": false,
+        "opacity": null
+      }
+    },
+    "home": null,
+    "axes": null,
+    "notes": [],
+    "named": {}
+  },
+  "variables": [
+    {
+      "id": 1,
+      "name": "Height3",
+      "favorite": true,
+      "expression": "12",
+      "unit": "mm",
+      "comment": "Высота"
+    },
+    {
+      "id": 2,
+      "name": "Half3",
+      "expression": "Height3 / 2",
+      "unit": "mm",
+      "comment": "Половина высоты"
+    }
+  ],
+  "selected": 0,
+  "drawing": {
+    "placement": {
+      "top_view": true,
+      "left_view": true,
+      "shift": [
+        0.0,
+        0.0
+      ],
+      "spacing": [
+        30.0,
+        30.0
+      ]
+    },
+    "diameters": true,
+    "axes": true,
+    "measurements": [],
+    "adjustments": [],
+    "font": "B",
+    "lines": [],
+    "marks": [],
+    "spec": false,
+    "arduino": true,
+    "model": true,
+    "cut": {
+      "mode": 0,
+      "view": 0,
+      "level": 0.0,
+      "gap": 0.0
+    },
+    "leaders": [],
+    "all": true,
+    "a4": false,
+    "hidden": true,
+    "dims": true,
+    "scale": 0,
+    "name": "",
+    "code": "КФ.02",
+    "author": "",
+    "check": "",
+    "material": "",
+    "org": "",
+    "note": "Блок 40 × 20 × 12 мм",
+    "date": ""
+  },
+  "versions": [],
+  "sketches": [],
+  "hidden": [],
+  "format": "solidarcad.sketch/22",
+  "profiles": [
+    {
+      "base": {
+        "key": "box",
+        "args": {
+          "corner": [
+            0,
+            0,
+            0
+          ],
+          "height": "Height3",
+          "length": 40.0,
+          "width": 20
+        }
+      },
+      "next_stage": 0,
+      "model_id": 1,
+      "shared": null,
+      "suppressed": [],
+      "component": {
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "Блок",
+        "code": "КФ.02",
+        "group": "",
+        "fixed": false
+      },
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 10.0,
+      "offset": 0.0
+    }
+  ]
+}

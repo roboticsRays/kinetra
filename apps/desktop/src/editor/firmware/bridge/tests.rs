@@ -9,6 +9,300 @@ fn scene() -> Scene {
 }
 
 #[test]
+fn sonar_rover_pose_and_echo() -> Result<()> {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/SonarRover/project.sldrproj");
+    let mut e = Editor::new(Studio::new(build(Plate::SAMPLE)?));
+    e.open_simulation(path.to_str());
+    let (mut doc, mut s, _) = e.stage_document()?;
+    let original = Scene::decode(include_str!(
+        "../../../../../../examples/SonarRover/Arduino/SonarRover.sldrcircuit"
+    ))?;
+    let mut read = |doc: &Document| -> Result<_> {
+        let foot = rover::Footprint::measure(doc, &s).unwrap();
+        assert!(foot.configure(&mut s.world));
+        let mut sim = Simulation::new(compile(&e.code.files[e.code.active].text)?, &s)?;
+        sim.advance(&s, 35)?;
+        Ok((sim.serial.trim().parse::<i32>()?, s.world.clone()))
+    };
+    let (value, world) = read(&doc)?;
+    assert_eq!(world, original.world);
+    assert_eq!(value, 270);
+    doc.views.modules.mounts.reverse();
+    let i = doc
+        .views
+        .modules
+        .mounts
+        .iter()
+        .position(|m| m.device == 4)
+        .unwrap();
+    doc.views.modules.mounts[i].xyz[1] -= 40.;
+    assert_eq!(read(&doc)?.0, 310);
+    doc.views.modules.mounts[i].xyz[1] += 40.;
+    doc.views.modules.mounts[i].degrees[2] = 90.;
+    assert_eq!(read(&doc)?.0, 162);
+    doc.views.modules.mounts[i].degrees[2] = 0.;
+    doc.views.modules.mounts[i].xyz[2] = 200.;
+    assert_eq!(read(&doc)?.0, 0);
+    Ok(())
+}
+
+#[test]
+fn line_rover_optics_follow_cad() -> Result<()> {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/LineRover/project.sldrproj");
+    let mut e = Editor::new(Studio::new(build(Plate::SAMPLE)?));
+    e.open_simulation(path.to_str());
+    let (mut doc, mut s, _) = e.stage_document()?;
+    let original = Scene::decode(include_str!(
+        "../../../../../../examples/LineRover/Arduino/LineRover.sldrcircuit"
+    ))?;
+    let mut read = |doc: &Document| -> Result<_> {
+        let foot = rover::Footprint::measure(doc, &s).unwrap();
+        assert!(foot.configure(&mut s.world));
+        let signals = solidarcad_firmware::inspect(&s)?;
+        Ok((
+            [14, 15].map(|i| signals.at(solidarcad_firmware::Pin(0, i)).unwrap()),
+            s.world.clone(),
+        ))
+    };
+    let (initial, world) = read(&doc)?;
+    assert_eq!(world, original.world);
+    assert_eq!(initial, [512, 512]);
+    doc.views.modules.mounts.reverse();
+    let i = doc
+        .views
+        .modules
+        .mounts
+        .iter()
+        .position(|m| m.device == 4)
+        .unwrap();
+    doc.views.modules.mounts[i].xyz[0] = 0.;
+    assert_eq!(read(&doc)?.0, [1023, 512]);
+    doc.views.modules.mounts[i].xyz[0] = -20.;
+    assert_eq!(read(&doc)?.0, [0, 512]);
+    doc.views.modules.mounts[i].xyz[0] = -10.;
+    doc.views.modules.mounts[i].degrees[2] = -90.;
+    assert_eq!(read(&doc)?.0, [1023, 512]);
+    doc.views.modules.mounts[i].degrees[2] = 0.;
+    doc.views.modules.mounts[i].degrees[1] = -45.;
+    assert!(read(&doc)?.0[0] > 800);
+    doc.views.modules.mounts[i].degrees[1] = 180.;
+    assert_eq!(read(&doc)?.0, [0, 512]);
+    doc.views.modules.mounts[i].degrees[1] = 0.;
+    doc.views.modules.mounts[i].xyz[2] = 20.;
+    assert_eq!(read(&doc)?.0, [0, 512]);
+    Ok(())
+}
+
+#[test]
+fn rover_cad_contact_and_world_pose() -> Result<()> {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/TTRover/project.sldrproj");
+    let mut e = Editor::new(Studio::new(build(Plate::SAMPLE)?));
+    let sample = examples::assembly(examples::ROVER)?;
+    assert_eq!(sample.parts.len(), 10);
+    e.open_simulation(path.to_str());
+    assert!(e.is_assembly(), "{}", e.message);
+    let (mut doc, s, _) = e.stage_document()?;
+    let foot = rover::Footprint::measure(&doc, &s).unwrap();
+    let mut w = s.world.clone();
+    assert!(foot.configure(&mut w));
+    assert_eq!(w, s.world);
+    let mut sim = Simulation::new(compile(&e.code.files[e.code.active].text)?, &s)?;
+    sim.advance(&s, 4255)?;
+    let pose = foot.pose(&sim.robot);
+    let forward = pose.dir([0., 1., 0.]);
+    assert!(forward[1] < -0.999);
+    for x in [-71., 71.] {
+        let p = pose.point([x, 0., 0.]);
+        assert!(p[2].abs() < 0.01 && (p[0] - 501. + x).abs() < 2.);
+    }
+    doc.views.modules.mounts[0].xyz[2] += 8.;
+    doc.solve()?;
+    let lifted = rover::Footprint::measure(&doc, &s).unwrap();
+    assert_eq!(lifted.wheels[0].gap, 8.);
+    assert!(lifted.wheels[1].touches());
+    Ok(())
+}
+
+#[test]
+fn shaft_wheel_reverses_with_the_sketch() -> Result<()> {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/TTWheel/project.sldrproj");
+    let mut e = Editor::new(Studio::new(build(Plate::SAMPLE)?));
+    let sample = examples::wheel_assembly()?;
+    assert_eq!(sample.parts.len(), 3);
+    e.open_simulation(path.to_str());
+    assert!(e.is_assembly(), "{}", e.message);
+    let (doc, scene, changed) = e.stage_document()?;
+    assert!(!changed);
+    let saved = doc.bytes()?;
+    let reopened = File::restore(serde_json::from_slice(&saved)?)?;
+    let rack = &reopened.views.modules;
+    let m = &rack.mounts[0];
+    let drive = drive::Form::for_part(&reopened, 1, m).build(&reopened, m, Some(&scene))?;
+    for (a, b) in drive.relative.t.into_iter().zip(rack.drives[0].relative.t) {
+        assert!((a - b).abs() < 0.001, "{a} {b}");
+    }
+    let mut sim = Simulation::new(compile(&e.code.files[e.code.active].text)?, &scene)?;
+    let mut first = 0.;
+    for step in 1..=16 {
+        sim.advance(&scene, 500)?;
+        let rpm = sim.motors[1].rpm;
+        if step == 2 {
+            first = rpm;
+            assert!(first.abs() > 1.);
+        }
+        if step == 7 {
+            assert_eq!(rpm, 0.);
+        }
+        if step == 10 {
+            assert!(rpm * first < 0.);
+        }
+        let frames = doc.driven_meshes(Some((&scene, &sim)));
+        assert!(frames[0].is_none());
+        let (sin, cos) = (sim.motors[1].angle as f64).sin_cos();
+        for i in [1, 2] {
+            let mesh = frames[i].as_ref().unwrap_or(&doc.parts[i].mesh);
+            for (p, q) in mesh.positions.iter().zip(&doc.parts[i].mesh.positions) {
+                let (x, y) = (q.x - 37., q.y - 3.75);
+                assert!((p.x - 37. - x * cos + y * sin).abs() < 1e-5);
+                assert!((p.y - 3.75 - y * cos - x * sin).abs() < 1e-5);
+                assert!((p.z - q.z).abs() < 1e-5);
+            }
+        }
+    }
+    assert_eq!(saved, doc.bytes()?);
+    Ok(())
+}
+
+#[test]
+fn shaft_alignment_uses_the_selected_bore_and_shoulder() -> Result<()> {
+    let doc = examples::wheel_assembly()?;
+    let motor = &doc.views.modules.mounts[0];
+    assert!(
+        drive::Form::for_part(&doc, 0, motor)
+            .build(&doc, motor, None)
+            .is_err()
+    );
+    assert!(
+        drive::Form::for_part(&doc, 2, motor)
+            .build(&doc, motor, None)
+            .is_err()
+    );
+    let mut form = drive::Form::for_part(&doc, 1, motor);
+    let wheel = &doc.parts[1];
+    let (face, center) = wheel
+        .local()
+        .tri_face
+        .iter()
+        .copied()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .find_map(|face| {
+            let (p, _) = wheel.shaft_face(face).ok()?;
+            (p[0].hypot(p[1]) > 15.).then_some((face, p))
+        })
+        .ok_or("Не найдена цилиндрическая стенка отверстия")?;
+    form.fit.face = Some(face);
+    form.fit.phase = 37.;
+    form.fit.offset = -2.;
+    for (negative, flip) in [(false, true), (true, false)] {
+        form.fit.negative = negative;
+        form.fit.flip = flip;
+        let pose = form.build(&doc, motor, None)?.relative;
+        let axis = pose.point(center);
+        assert!(axis[0].abs() < 1e-5 && (axis[1] - 11.75).abs() < 1e-5);
+        let z = [0., 12.].map(|z| pose.point([0., 0., z])[2]);
+        let shoulder = if negative {
+            z[0].max(z[1])
+        } else {
+            z[0].min(z[1])
+        };
+        assert!((shoulder - if negative { 22. } else { 28. }).abs() < 1e-5);
+    }
+    Ok(())
+}
+
+#[test]
+fn shaft_example_merges_without_replacing_existing_parts() -> Result<()> {
+    let mut e = Editor::new(Studio::new(build(Plate::SAMPLE)?));
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/ServoBench/project.sldrproj");
+    e.open_simulation(path.to_str());
+    let mut doc = e.doc.clone();
+    let before = doc.parts.clone();
+    let mut link = AssemblyLink {
+        id: doc.views.modules.mounts[0].circuit,
+        path: examples::WHEEL.into(),
+    };
+    Editor::add_sample(&mut doc, &mut link)?;
+    assert_eq!(doc.parts.len(), before.len() + 3);
+    for (p, q) in before.iter().zip(&doc.parts) {
+        assert!(p.spec == q.spec);
+    }
+    let wheel = before.len() + 1;
+    assert_eq!(
+        doc.views.modules.drives[0].part,
+        doc.parts[wheel].spec.model_id
+    );
+    assert_ne!(link.id, doc.views.modules.mounts[0].circuit);
+    assert_eq!(
+        doc.parts[wheel + 1].spec.component.mates[0].rigid_target(),
+        Some(wheel)
+    );
+    assert!(doc.parts[wheel].spec.component.pose.t[0] > 100.);
+    let mut restored = File::restore(serde_json::from_slice(&doc.bytes()?)?)?;
+    assert!(restored.views.modules.has_drives());
+    restored
+        .views
+        .modules
+        .mounts
+        .retain(|m| m.circuit != link.id);
+    restored.prune_drives();
+    assert!(!restored.views.modules.has_drives());
+    Ok(())
+}
+
+#[test]
+fn shaft_servo_follows_placement_and_detaches() -> Result<()> {
+    let mut e = Editor::new(Studio::new(build(Plate::SAMPLE)?));
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/ServoBench/project.sldrproj");
+    e.open_simulation(path.to_str());
+    let (mut doc, scene, _) = e.stage_document()?;
+    let m = &doc.views.modules.mounts[1];
+    let mut form = drive::Form::for_part(&doc, 1, m);
+    form.keep = true;
+    let d = form.build(&doc, m, Some(&scene))?;
+    let old = doc.parts[1].spec.component.pose;
+    doc.views.modules.set_drive(d);
+    doc.solve()?;
+    assert!(doc.parts[1].spec.component.pose == old);
+    let m = &mut doc.views.modules.mounts[1];
+    m.xyz[0] += 10.;
+    m.degrees = [45., 90., 60.];
+    doc.solve()?;
+    assert!(doc.parts[1].spec.component.pose != old);
+    let mut sim = Simulation::new(compile(&e.code.files[e.code.active].text)?, &scene)?;
+    sim.angles[0] = 90.;
+    let bodies = doc.driven_meshes(Some((&scene, &sim)));
+    assert!(bodies[0].is_none());
+    assert_ne!(
+        bodies[1].as_ref().unwrap().positions,
+        doc.parts[1].mesh.positions
+    );
+    doc.views.modules.drives.clear();
+    assert!(
+        doc.driven_meshes(Some((&scene, &sim)))
+            .iter()
+            .all(Option::is_none)
+    );
+    Ok(())
+}
+
+#[test]
 fn electronics_reconcile_offline_and_run() -> Result<()> {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/ServoBench/project.sldrproj");

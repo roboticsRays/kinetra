@@ -299,7 +299,7 @@ impl Editor {
                     .or_else(|| sketch.filter(|_| res.clicked() && !fit))
             {
                 self.last_sketch = Some(self.doc.sketches[i].model_id);
-                self.begin_pull(None);
+                self.open_pull(Some(i), None);
                 if let (Some(cmd), Some(projection), Some(pos)) =
                     (&mut self.pull, overlay, pos.filter(|_| res.clicked()))
                 {

@@ -10,6 +10,11 @@ pub(super) struct Source {
     pub prefix: String,
 }
 impl Book {
+    pub(super) fn sketch_sources(&self) -> impl Iterator<Item = u64> + '_ {
+        self.live_source().into_iter().chain(self.links.iter()
+            .filter(|l| !l.frozen && l.sketch_curve.is_some())
+            .map(|l| l.source_id))
+    }
     pub(super) fn live_source(&self) -> Option<u64> {
         self.source.as_ref().filter(|s| !s.frozen).map(|s| s.id)
     }
@@ -55,7 +60,7 @@ impl Profile {
         self.book
             .iter()
             .chain(self.features.iter().filter_map(|f| f.book.as_ref()))
-            .filter_map(Book::live_source)
+            .flat_map(Book::sketch_sources)
             .chain(self.features.iter().filter_map(|f| f.pull.as_ref()?.source))
             .chain(self.operations3().filter_map(|op| op.chain_source()))
             .chain(self.operations3().flat_map(|op| op.section_sources()))

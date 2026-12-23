@@ -98,10 +98,24 @@ impl Document {
     pub(in crate::editor) fn joined_stock(&self) -> BTreeSet<u64> {
         let mut ids = BTreeSet::new();
         for part in &self.parts {
-            if part.spec.has_join_inputs()
+            // Exclusions and consumed stock both leave an editable construction
+            // history, but contribute no separate solid to the finished model.
+            if (part.spec.has_join_inputs()
+                || part
+                    .spec
+                    .details
+                    .iter()
+                    .any(|d| matches!(d.kind, Kind::Exclude)))
                 && let Ok(active) = part.spec.active_inputs()
             {
                 ids.extend(active.join_sources());
+                if active
+                    .details
+                    .iter()
+                    .any(|d| !d.disabled && matches!(d.kind, Kind::Exclude))
+                {
+                    ids.insert(active.model_id);
+                }
             }
         }
         ids

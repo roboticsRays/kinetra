@@ -53,6 +53,8 @@ fn description(p: &Part) -> (&'static str, &'static str, String) {
         RightMotor => ("M", "Привод правый", empty),
         LeftSensor => ("B", "Датчик левый", empty),
         RightSensor => ("B", "Датчик правый", empty),
+        LineSensor => ("B", "Датчик линии", empty),
+        HcSr04 => ("B", "Дальномер HC-SR04", empty),
         Ws2812b => ("A", "Лента WS2812B", format!("Светодиоды, {v} шт.")),
         L298N => (
             "A",
@@ -88,10 +90,11 @@ fn contact(s: &Scene, Pin(i, k): Pin) -> String {
         CncShield => cnc::shield_label(k),
         A4988 => cnc::DRIVER[n].into(),
         Nema17 => cnc::COILS[n].into(),
+        HcSr04 => ["VCC","TRIG","ECHO","GND"][n].into(),
         L298N => firmware::DRIVER[n].into(),
         Ws2812b => firmware::STRIP[n].into(),
         Oscilloscope => ["A", "B", "GND"][n].into(),
-        LeftSensor | RightSensor | LeftMotor | RightMotor | Sg90 | Mg996 => {
+        LineSensor | LeftSensor | RightSensor | LeftMotor | RightMotor | Sg90 | Mg996 => {
             ["SIG", "V+", "GND"][n].into()
         }
         _ => (k + 1).to_string(),

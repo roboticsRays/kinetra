@@ -1,5 +1,6 @@
 use super::*;
 mod finish;
+mod cap;
 type V = [f64; 3];
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct EdgeKey {
@@ -123,13 +124,90 @@ impl Layout2 {
         Ok(op)
     }
 }
+#[derive(Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub(super) enum SizeMode {
+    #[default]
+    Single,
+    Two,
+    Angle,
+    Variable,
+}
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(super) struct FinishSettings {
+    pub profile: u8,
+    pub radii: Option<[f64;7]>,
+    pub setback: f64,
+    pub stations: [[f64;2];5],
+    pub full: bool,
+    pub mode: SizeMode,
+    pub second: f64,
+    pub angle: f64,
+    pub flip: bool,
+    pub tangent: bool,
+    pub corner: bool,
+}
+impl Default for FinishSettings {
+    fn default() -> Self {
+        Self {
+            profile: 0,
+            radii: None,
+            setback: 0.,
+            stations: [[0.;2];5],
+            full: false,
+            mode: SizeMode::Single,
+            second: 1.,
+            angle: 45.,
+            flip: false,
+            tangent: false,
+            corner: false,
+        }
+    }
+}
+impl FinishSettings {
+    fn fresh() -> Self {
+        Self {
+            tangent: true,
+            ..Default::default()
+        }
+    }
+    fn treatment(self, round: bool, edge: &EdgeKey) -> Result<solidarcad_step::EdgeTreatment> {
+        use solidarcad_step::EdgeTreatment::*;
+        Ok(match (round, self.mode) {
+            (true, SizeMode::Single) if !self.full && (self.profile!=0 || self.setback>0. || self.radii.is_some()) => Advanced {
+                g2:self.profile==1,chord:self.profile==2,setback:self.setback,smooth:self.corner,radii:self.radii,
+            },
+            (_, SizeMode::Single) => Constant {
+                round,
+                corner: self.corner,
+            },
+            (true, SizeMode::Variable) => Variable {
+                start: edge.ends[usize::from(self.flip)],
+                end_radius: self.second,
+                stations:self.stations,
+            },
+            (false, SizeMode::Two) => TwoDistances {
+                second: self.second,
+                flip: self.flip,
+            },
+            (false, SizeMode::Angle) => DistanceAngle {
+                degrees: self.angle,
+                flip: self.flip,
+            },
+            _ => return Err("Неверный тип обработки ребра".into()),
+        })
+    }
+}
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(super) enum Kind {
+    Exclude,
     Model(model3::Op),
     Finish {
         round: bool,
         size: f64,
         edges: Vec<EdgeKey>,
+        #[serde(default)]
+        options: FinishSettings,
     },
     Repeat {
         source: usize,
@@ -150,6 +228,7 @@ pub(super) struct Detail {
 impl Detail {
     pub fn title(&self) -> String {
         match &self.kind {
+            Kind::Exclude => "Исключить тело".into(),
             Kind::Model(op) => op.title(),
             Kind::Finish { round, size, .. } => format!(
                 "{} · {} мм",
@@ -173,8 +252,14 @@ impl Detail {
     ) -> Result<(solidarcad_step::Body, f64)> {
         let mut volume = 0.;
         match &self.kind {
+            Kind::Exclude => volume = body.volume(1e-8)?,
             Kind::Model(op) => return op.on_stage(spec, self.id, &body, mesh),
-            Kind::Finish { round, size, edges } => {
+            Kind::Finish {
+                round,
+                size,
+                edges,
+                options,
+            } => {
                 if edges.is_empty() || edges.len() > 64 {
                     return Err("Выберите от 1 до 64 рёбер".into());
                 }
@@ -182,7 +267,17 @@ impl Detail {
                     .iter()
                     .map(|e| e.locate(mesh))
                     .collect::<Result<Vec<_>>>()?;
-                volume = solidarcad_step::finish_edges(&body, &ids, *size, *round)?;
+                if *round && options.full {
+                    return cap::apply(body, mesh, &ids);
+                }
+                let actual = *size;
+                volume = solidarcad_step::finish_contour(
+                    &body,
+                    &ids,
+                    actual,
+                    options.treatment(*round, &edges[0])?,
+                    options.tangent,
+                )?;
             }
             Kind::Repeat { source, layout } => {
                 if spec.suppressed.contains(source) {
@@ -242,10 +337,12 @@ pub(super) struct Controls {
     pub slot: Option<usize>,
     pub picked: Vec<usize>,
     from_face: Option<u32>,
+    station_handles: [modify::Handle;5],
     angle: u32,
     add: bool,
     holes: bool,
     pub dimension: modify::Handle,
+    pub second_dimension: modify::Handle,
     finish: finish::Preview,
     pub pixels: Vec<(usize, usize)>,
 }
@@ -281,9 +378,14 @@ impl Editor {
             };
             self.doc.selected = Some(i);
         }
-        if let Some(Kind::Finish { round: r, .. }) = &mut self.controls.current
+        if let Some(Kind::Finish {
+            round: r, options, ..
+        }) = &mut self.controls.current
             && self.controls.slot.is_none()
         {
+            if *r != round {
+                *options = FinishSettings::fresh();
+            }
             *r = round;
             self.shell.hide_right = false;
             self.controls.error.clear();
@@ -291,6 +393,7 @@ impl Editor {
             self.open_detail(
                 Kind::Finish {
                     round,
+                    options: FinishSettings::fresh(),
                     size: 2.,
                     edges: vec![],
                 },
@@ -396,8 +499,9 @@ impl Editor {
             }
         } else {
             ctl.expressions = Default::default();
-            if let Some(Kind::Finish { size, .. }) = &mut ctl.current {
+            if let Some(Kind::Finish { size, options, .. }) = &mut ctl.current {
                 *size = 2.;
+                *options = FinishSettings::fresh();
             } else {
                 ctl.current = ctl.initial.clone();
             }
@@ -476,10 +580,32 @@ impl Editor {
             return;
         };
         match kind {
-            Kind::Model(_) => return,
-            Kind::Finish { round, size, edges } => {
+            Kind::Model(_) | Kind::Exclude => return,
+            Kind::Finish {
+                round,
+                size,
+                edges,
+                options,
+            } => {
                 let mut show = !ctl.finish.hidden;
                 if ui.checkbox(&mut show,"Предпросмотр на модели").changed() { ctl.finish.hidden = !show; }
+                if *round {
+                    if ui.checkbox(&mut options.full,"Полное скругление").changed() {
+                        options.mode=SizeMode::Single;
+                        options.tangent=!options.full;
+                        options.corner=false;
+                        options.radii=None;
+                        if ctl.slot.is_none(){ctl.picked.clear();}
+                        ctl.error.clear();
+                    }
+                    if options.full {
+                        ui.label("Выберите плоский торец между двумя стенками. Для другой пары наведите указатель ближе к общему ребру.");
+                        if ctl.picked.len()==2 || ctl.slot.is_some(){
+                            ui.colored_label(BLUE,format!("Радиус в середине · {:.3} мм",*size));
+                        }
+                        return;
+                    }
+                }
                 if settings::section(ui, "Рёбра", &mut ctl.folded[0]) {
                     let n = if ctl.slot.is_none() {
                         ctl.picked.len()
@@ -520,6 +646,7 @@ impl Editor {
                             if ui.add_enabled(ready,Button::new(label)).clicked(){
                                 match self.doc.select_edges(i,key,edge,face,ctl.angle,ctl.holes) {
                                     Ok(ids)=>{
+                                        options.radii=None;
                                         Controls::select_batch(&mut ctl.picked, ids, ctl.add, &mut self.message);
                                         self.texture=None;ctl.error.clear();
                                     }
@@ -543,6 +670,7 @@ impl Editor {
                                 false,
                                 &mut self.message,
                             );
+                            options.radii=None;
                             ctl.error.clear();
                             self.texture = None;
                         }
@@ -558,12 +686,41 @@ impl Editor {
                     }
                 }
                 if settings::section(ui, "Параметры", &mut ctl.folded[1]) {
+                    settings::field(ui, "Тип", |ui| {
+                        if *round {
+                            settings::combo(
+                                ui,
+                                "fillet-mode",
+                                &mut options.mode,
+                                &[
+                                    (SizeMode::Single, "Постоянный радиус", true),
+                                    (SizeMode::Variable, "Переменный радиус", true),
+                                ],
+                            );
+                        } else {
+                            settings::combo(
+                                ui,
+                                "chamfer-mode",
+                                &mut options.mode,
+                                &[
+                                    (SizeMode::Single, "Равные отступы", true),
+                                    (SizeMode::Two, "Два отступа", true),
+                                    (SizeMode::Angle, "Отступ и угол", true),
+                                ],
+                            );
+                        }
+                    });
+                    if options.mode != SizeMode::Variable {
+                        if options.radii.is_none(){ui.checkbox(&mut options.tangent, "Цепочка касательных");}
+                    }
                     settings::field(
                         ui,
-                        if *round {
-                            "Радиус"
-                        } else {
-                            "Отступ"
+                        match options.mode {
+                            SizeMode::Variable => "В начале",
+                            SizeMode::Two => "Отступ 1",
+                            SizeMode::Single if *round && options.profile==2 => "Длина хорды",
+                            _ if *round => "Радиус",
+                            _ => "Отступ",
                         },
                         |ui| {
                             settings::measure(
@@ -577,8 +734,77 @@ impl Editor {
                             );
                         },
                     );
-                    if !*round {
-                        ui.small("Одинаковый отступ по обеим граням");
+                    match options.mode {
+                            SizeMode::Single => {
+                            if *round {
+                                options.round_options(ui,*size);
+                                let n=if ctl.slot.is_some(){edges.len()}else{ctl.picked.len()};
+                                if (2..=8).contains(&n) || options.radii.is_some(){
+                                    let mut on=options.radii.is_some();
+                                    if ui.checkbox(&mut on,"По размеру на каждое ребро").changed(){
+                                        options.radii=on.then_some([*size;7]);
+                                        if on{options.tangent=false;}
+                                    }
+                                    if let Some(values)=&mut options.radii{
+                                        ui.small("Основной размер относится к первому ребру.");
+                                        for (i,v) in values.iter_mut().take(n.saturating_sub(1)).enumerate(){
+                                            settings::field(ui,&format!("Ребро {}",i+2),|ui|settings::measure(ui,ui.max_rect(),v,true,"мм",1.,0.001..=10000.));
+                                        }
+                                    }
+                                }
+                            }
+                            if !*round || options.profile==0 {ui.checkbox(
+                                &mut options.corner,
+                                if *round {
+                                    "Плавный переход в углах"
+                                } else {
+                                    "Срезать углы"
+                                },
+                            );}
+                        }
+                        SizeMode::Variable | SizeMode::Two => {
+                            settings::field(
+                                ui,
+                                if *round {
+                                    "В конце"
+                                } else {
+                                    "Отступ 2"
+                                },
+                                |ui| {
+                                    settings::measure(
+                                        ui,
+                                        ui.max_rect(),
+                                        &mut options.second,
+                                        true,
+                                        "мм",
+                                        1.,
+                                        0.001..=10000.,
+                                    );
+                                },
+                            );
+                        }
+                        SizeMode::Angle => settings::field(ui, "Угол", |ui| {
+                            settings::measure(
+                                ui,
+                                ui.max_rect(),
+                                &mut options.angle,
+                                true,
+                                "°",
+                                1.,
+                                0.1..=179.9,
+                            );
+                        }),
+                    }
+                    if options.mode==SizeMode::Variable {options.station_fields(ui,*size);}
+                    if options.mode != SizeMode::Single {
+                        ui.checkbox(
+                            &mut options.flip,
+                            if *round {
+                                "Поменять концы"
+                            } else {
+                                "Поменять стороны"
+                            },
+                        );
                     }
                 }
             }
@@ -662,7 +888,7 @@ impl Editor {
         }
         ui.collapsing("Формулы документа", |ui| {
             let fields: &[&str] = match &*kind {
-                Kind::Model(_) => &[],
+                Kind::Model(_) | Kind::Exclude => &[],
                 Kind::Finish { .. } => &["Радиус или фаска"],
                 Kind::Repeat { layout, .. } => match layout {
                     Layout2::Grid { .. } => &["Количество U", "Количество V", "Шаг U", "Шаг V"],
@@ -729,6 +955,10 @@ impl Editor {
             spec.details.remove(k);
             self.replace_part(i, spec)
         } else {
+            if matches!(spec.details[k].kind, Kind::Exclude) {
+                self.toggle_history_step([spec.model_id, spec.details[k].id])?;
+                return Ok(());
+            }
             self.focus_operation(i);
             if let Kind::Model(op) = spec.details[k].kind.clone() {
                 self.edit_model(i, Some(k), op);
@@ -795,6 +1025,7 @@ mod tests {
             after: 0,
             kind: Kind::Finish {
                 round: false,
+                options: Default::default(),
                 size: 2.,
                 edges: vec![key],
             },
@@ -903,7 +1134,7 @@ fn reflected(input: &Profile, axis: usize, offset: f64) -> Profile {
     }
     for d in &mut copy.details {
         match &mut d.kind {
-            Kind::Model(_) => {}
+            Kind::Model(_) | Kind::Exclude => {}
             Kind::Finish { edges, .. } => {
                 for key in edges {
                     for q in key.ends.iter_mut().chain([&mut key.mid]) {

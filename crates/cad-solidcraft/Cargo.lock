@@ -2630,14 +2630,16 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kinetra-desktop"
-version = "0.8.0-preview.10"
+version = "0.8.0-preview.11"
 dependencies = [
  "base64 0.22.1",
+ "bytemuck",
  "cad-values",
  "eframe",
  "flate2",
  "image",
  "kurbo",
+ "pollster",
  "rustls",
  "semver",
  "serde",

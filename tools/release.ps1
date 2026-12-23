@@ -64,6 +64,8 @@ try {
     Copy-Item examples/flange-sketch.sldrcad,docs/sketcher-ui-r55.md,packaging/Sketch.cmd $dest
     Copy-Item examples/Манипулятор.sldrcad,docs/view3d-r56.md,packaging/3D.cmd $dest
     Copy-Item examples/kinematic-pairs.sldrcad,docs/view3d-r57.md,packaging/Pairs.cmd $dest
+    Copy-Item examples/linked-motion.sldrcad,docs/assembly-tools.md,docs/assembly-performance.md,packaging/MotionLink.cmd $dest
+    Copy-Item examples/configuration-family.sldrcad,docs/configurations.md,packaging/Configurations.cmd $dest
     Copy-Item examples/placed.sldrcad,docs/view3d-r58.md,packaging/Placed.cmd $dest
     Copy-Item examples/linear-guide.sldrcad,docs/view3d-r59.md,packaging/Slide.cmd $dest
     Copy-Item examples/limited-guide.sldrcad,examples/limited-ring.sldrcad,docs/view3d-r60.md,packaging/LimitedSlide.cmd,packaging/LimitedRotation.cmd $dest
@@ -86,8 +88,21 @@ try {
     Copy-Item docs/project-workflow.md "$dest/README.md"
     Copy-Item docs/arduino-uno.md,docs/arduino-uno.png,docs/arduino-uno-empty.png,docs/arduino-uno-circuit.png,docs/arduino-uno-bends.png,docs/arduino-parts.png,docs/arduino-rainbow.png,docs/arduino-motor.png,docs/arduino-examples.png,docs/arduino-nano-examples.png,docs/arduino-devices.png,docs/arduino-servo.png,docs/arduino-n20.png,docs/arduino-power.png,docs/arduino-meters.png,docs/arduino-wire-colors.png,docs/arduino-scope.png,docs/arduino-scope-panel.png,docs/arduino-scope-zoom.png,docs/arduino-serial.png,docs/arduino-serial-sg90.png,docs/arduino-cnc-shield.png,docs/arduino-stepper.png,packaging/Uno.cmd $dest
     Copy-Item docs/modify-3d.md,docs/construction-3d.md $dest
+    Copy-Item examples/modify-advanced.sldrcad,packaging/Modify.cmd $dest
+    Copy-Item examples/array-rect.sldrcad,examples/array-circular.sldrcad,examples/array-path.sldrcad,examples/array-arc.sldrcad,examples/array-sketch.sldrcad,docs/arrays-3d.md $dest
+    Copy-Item examples/array-rect-skip.sldrcad,examples/array-circular-skip.sldrcad,examples/array-path-skip.sldrcad $dest
+    Copy-Item examples/tapered-cap.sldrcad,examples/spatial-draft.sldrcad,examples/patches.sldrcad $dest
+    Copy-Item examples/spatial-path.sldrcad,examples/patches-g2.sldrcad,examples/patches-variable.sldrcad,examples/rebuilt-lattice.sldrcad $dest
     Copy-Item docs/robot-simulation.md,docs/assembly-simulation.png,docs/assembly-placement.png,packaging/Simulation.cmd $dest
     Copy-Item -LiteralPath 'examples/ServoBench' -Destination $dest -Recurse
+    Copy-Item -LiteralPath 'examples/TTWheel' -Destination $dest -Recurse
+    Copy-Item -LiteralPath 'examples/TTRover' -Destination $dest -Recurse
+    Copy-Item -LiteralPath 'examples/LineRover' -Destination $dest -Recurse
+    Copy-Item -LiteralPath 'examples/SonarRover' -Destination $dest -Recurse
+    Copy-Item docs/sonar-start.png,docs/sonar-run.png,docs/sonar-cad.png,docs/sonar-circuit.png,packaging/SonarRover.cmd $dest
+    Copy-Item docs/line-run.png,docs/line-follow.png,docs/line-optics.png,docs/line-circuit.png,packaging/LineRover.cmd $dest
+    Copy-Item docs/rover-forward.png,docs/rover-follow.png,packaging/TTRover.cmd $dest
+    Copy-Item docs/tt-wheel.png,docs/tt-mate.png,docs/tt-reverse.png,packaging/TTWheel.cmd $dest
     foreach ($demo in 'Blink','TrafficLight','Rainbow','Dimmer','LevelMeter','RCTimer','MotorTT','MotorKnob','TwinDrive','DriveBot','NanoSweep','ServoKnob','NanoN20','Meters','Scope','SerialLed','SerialSG90','Stepper','CncShield') {
         Copy-Item -LiteralPath "examples/$demo" -Destination $dest -Recurse
     }

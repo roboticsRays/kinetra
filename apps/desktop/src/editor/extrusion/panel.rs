@@ -178,31 +178,63 @@ impl Command {
         let mut switch = None;
         let h = ui.spacing().interact_size.y;
         if section(ui, "Профиль", &mut self.folded[0]) {
+            let faces = self.using_faces();
+            let face_mode = faces || self.faces_only;
             if self.edit.is_none()
-                && doc.sketches.len() > 1
-                && let Some(i) = self.sketch
+                && (!doc.sketches.is_empty()
+                    && (doc.sketches.len() > 1 || !self.is_revolve() && !doc.parts.is_empty()))
             {
-                field(ui, "Эскиз", |ui| {
+                field(ui, "Источник", |ui| {
                     let name = |k: usize| {
-                        let s = &doc.sketches[k];
-                        format!("Эскиз {} · {}", k + 1, doc.plane_name(s))
+                        format!("Эскиз {} · {}", k + 1, doc.plane_name(&doc.sketches[k]))
+                    };
+                    let label = if face_mode {
+                        "Плоские грани".to_owned()
+                    } else {
+                        self.sketch.map(name).unwrap_or_default()
                     };
                     ComboBox::from_id_salt("pull_source")
                         .width(ui.available_width())
-                        .selected_text(name(i))
+                        .selected_text(label)
                         .show_ui(ui, |ui| {
+                            if !self.is_revolve()
+                                && !doc.parts.is_empty()
+                                && ui.selectable_label(face_mode, "Плоские грани").clicked()
+                                && !face_mode
+                            {
+                                self.faces_only = true;
+                                self.input.selected.clear();
+                                self.pick = Pick::Contours;
+                                self.render = None;
+                                self.bounds = super::scene::bounds(doc, &[], self.frame);
+                            }
                             for k in 0..doc.sketches.len() {
-                                if ui.selectable_label(i == k, name(k)).clicked() && k != i {
-                                    switch = Some(k)
+                                let on = !face_mode && self.sketch == Some(k);
+                                if ui.selectable_label(on, name(k)).clicked() && !on {
+                                    switch = Some(k);
                                 }
                             }
                         });
                 });
             }
-            field(ui, "Контур", |ui| {
+            if !self.pick_message.is_empty() {
+                ui.colored_label(Color32::DARK_RED, &self.pick_message);
+            }
+            if self.faces_only && !faces {
+                field(ui, "Грани", |ui| {
+                    if ui
+                        .selectable_label(self.pick == Pick::Contours, "Выбрать")
+                        .clicked()
+                    {
+                        self.pick = Pick::Contours;
+                    }
+                });
+            } else {
+            field(ui, if faces {"Грани"}else{"Контур"}, |ui| {
                 let n = self.input.selected.len();
                 let text = match n {
                     0 => "Выбрать".into(),
+                    1 if faces => "1 грань".into(),
                     1 => "1 профиль".into(),
                     _ => format!("Выбрано · {n}"),
                 };
@@ -250,7 +282,8 @@ impl Command {
                     self.pick = Pick::Contours;
                 }
             });
-            if self.profiles.is_empty() {
+            }
+            if self.profiles.is_empty() && !self.faces_only {
                 ui.colored_label(
                     Color32::DARK_RED,
                     "Нет замкнутых областей. Проверьте эскиз.",
@@ -264,7 +297,18 @@ impl Command {
                         ui,
                         "start",
                         &mut self.offset_enabled,
-                        &[(false, "Плоскость эскиза", true), (true, "Смещение", true)],
+                        &[
+                            (
+                                false,
+                                if face_mode {
+                                    "Плоскость грани"
+                                } else {
+                                    "Плоскость эскиза"
+                                },
+                                true,
+                            ),
+                            (true, "Смещение", true),
+                        ],
                     );
                 });
                 if self.offset_enabled {

@@ -31,6 +31,8 @@ pub(super) fn key(kind: Kind) -> &'static str {
         Ammeter => "ammeter",
         Oscilloscope => "oscilloscope",
         LeftSensor | RightSensor => "sensor",
+        LineSensor => "line",
+        HcSr04 => "hc-sr04",
         LeftMotor | RightMotor => "motor",
         Breadboard => "breadboard",
     }
@@ -413,6 +415,8 @@ fn reconcile(
     }
     rack.models
         .retain(|h, _| rack.mounts.iter().any(|m| &m.model == h));
+    rack.drives
+        .retain(|d| rack.mounts.iter().any(|m| d.matches(m)));
     rack.validate()?;
     let mut report = format!("В сборке · {count}");
     if !missing.is_empty() {
@@ -516,6 +520,62 @@ impl Editor {
         Ok(self.doc.clone())
     }
 
+    // The gallery is read-only until "Расставить в CAD". Append a fresh
+    // instance, translating the whole stand clear of the user's assembly.
+    fn add_sample(doc: &mut Document, link: &mut AssemblyLink) -> Result<()> {
+        let sample = examples::assembly(&link.path)?;
+        let first = doc.next_id();
+        let start = doc.parts.len();
+        let rack = &mut doc.views.modules;
+        while rack.mounts.iter().any(|m| m.circuit == link.id) {
+            link.id = link.id.checked_add(1).ok_or("Недопустимый номер схемы")?;
+        }
+        let mut dx = 0_f64;
+        if start != 0 || !rack.mounts.is_empty() {
+            let right = doc
+                .parts
+                .iter()
+                .filter_map(|p| p.world_box())
+                .map(|b| b.1[0])
+                .fold(0., f64::max);
+            dx = rack
+                .mounts
+                .iter()
+                .map(|m| m.xyz[0] + 60.)
+                .fold(right, f64::max)
+                + 100.;
+        }
+        let mut ids = std::collections::BTreeMap::new();
+        for (i, p) in sample.parts.iter().enumerate() {
+            let mut spec = p.spec.clone();
+            let id = first + i as u64;
+            ids.insert(spec.model_id, id);
+            if let Some(coat) = sample.views.finishes.get(&spec.model_id) {
+                doc.views.finishes.insert(id, coat.clone());
+            }
+            spec.model_id = id;
+            spec.component.pose.t[0] += dx;
+            for mate in &mut spec.component.mates {
+                mate.target += start;
+            }
+            doc.parts.push(Rc::new(spec.make()?));
+        }
+        let modules = sample.views.modules;
+        rack.models.extend(modules.models);
+        for mut m in modules.mounts {
+            m.xyz[0] += dx;
+            m.circuit = link.id;
+            rack.mounts.push(m);
+        }
+        for mut d in modules.drives {
+            d.circuit = link.id;
+            d.part = ids[&d.part];
+            rack.set_drive(d);
+        }
+        doc.selected = sample.selected.map(|i| start + i);
+        doc.solve()
+    }
+
     pub(super) fn place_circuit(&mut self) -> Result<()> {
         let i = self.code.active;
         let mut scene = self.code.files[i]
@@ -535,6 +595,14 @@ impl Editor {
             "@active".to_owned()
         };
         let mut doc = self.active_assembly()?;
+        if let Some(link) = &mut scene.assembly
+            && matches!(
+                link.path.as_str(),
+                examples::WHEEL | examples::ROVER | examples::LINE_ROVER | examples::SONAR_ROVER
+            )
+        {
+            Self::add_sample(&mut doc, link)?;
+        }
         let report = reconcile(&mut doc, &mut scene, path, Imports::new(), true, true)?;
         if self.folder.is_some() {
             self.switch_tab(folder::ASSEMBLY)?;
@@ -565,6 +633,17 @@ impl Editor {
         let mut doc = match scene.assembly.as_ref() {
             None => self.active_assembly()?,
             Some(link)
+                if matches!(
+                    link.path.as_str(),
+                    examples::WHEEL
+                        | examples::ROVER
+                        | examples::LINE_ROVER
+                        | examples::SONAR_ROVER
+                ) =>
+            {
+                examples::assembly(&link.path)?
+            }
+            Some(link)
                 if link.path == "@active"
                     || (link.path == folder::ASSEMBLY && self.folder.is_some())
                     || self
@@ -593,12 +672,55 @@ impl Editor {
         if let Some(lab) = &mut self.code.files[self.code.active].lab {
             let stage = &mut lab.stage;
             match result {
-                Ok((doc, scene, changed)) => {
+                Ok((doc, mut scene, changed)) => {
                     let arena = lab.scene.assembly.is_none() && scene.world.chassis.is_some();
+                    let measured = rover::Footprint::measure(&doc, &scene);
+                    // A fixed assembly uses the CAD XY plane at Z = 0. For a
+                    // wheeled assembly use the same frame as the contact solver.
+                    if let Some(foot) = &measured {
+                        foot.configure_sensors(&mut scene.world);
+                    } else {
+                        (scene.world.line_sensors, scene.world.sonars) =
+                            rover::probes(&doc, &lab.scene, Default::default());
+                    }
                     stage.set_model(doc);
-                    stage.arena = arena;
+                    stage.footprint = measured;
+                    let moving = scene
+                        .world
+                        .chassis
+                        .as_ref()
+                        .is_some_and(|c| c.traction.is_some());
+                    stage.arena = arena || moving;
+                    stage.road.active = moving;
                     if changed {
                         stage.notice="Предпросмотр схемы. Нажмите «Расставить в CAD», чтобы добавить устройства в сборку.".into();
+                    }
+                    if moving {
+                        if !stage
+                            .footprint
+                            .as_ref()
+                            .is_some_and(|f| f.configure(&mut scene.world))
+                        {
+                            scene
+                                .world
+                                .chassis
+                                .as_mut()
+                                .unwrap()
+                                .traction
+                                .as_mut()
+                                .unwrap()
+                                .wheels
+                                .clear();
+                            scene.world.line_sensors.clear();
+                            scene.world.sonars.clear();
+                            stage.road.active = false;
+                            stage.notice="Нет контактов CAD. Проверьте колёса на горизонтальных валах, габариты и свободное место на старте.".into();
+                        }
+                    }
+                    if scene.world != lab.scene.world {
+                        lab.scene.world = scene.world.clone();
+                        lab.running = false;
+                        lab.sim = None;
                     }
                     if scene != lab.scene {
                         stage.preview = Some(scene);
@@ -614,6 +736,10 @@ impl Editor {
 
     pub(in crate::editor) fn code_workspace(&mut self, ctx: &Context) {
         self.code.ui(ctx, &self.shell);
+        if std::mem::take(&mut self.code.request_demo) {
+            self.navigate(WorkspaceMode::Sim);
+            return;
+        }
         let i = self.code.active;
         if std::mem::take(&mut self.code.request_assembly) {
             if let Err(e) = self.place_circuit() {

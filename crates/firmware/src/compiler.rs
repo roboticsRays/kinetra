@@ -54,6 +54,7 @@ const FUNCTIONS: &[(&str, usize)] = &[
     ("micros", 0),
     ("delay", 1),
     ("delayMicroseconds", 1),
+    ("pulseIn", 3),
     ("Serial.begin", 1),
     ("Serial.available", 0),
     ("Serial.read", 0),
@@ -728,6 +729,10 @@ impl Parser {
                 }
                 self.emit(Op::Pixel(id, command));
             } else if let Some(&(f, argc)) = FUNCTIONS.iter().find(|&&(f, _)| name == f) {
+                if f == "pulseIn" && n == 2 {
+                    self.emit(Op::Number(1_000_000));
+                    n += 1;
+                }
                 if n != argc {
                     return self.err(&format!("{name}() ожидает {argc} арг."));
                 }

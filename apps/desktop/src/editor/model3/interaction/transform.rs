@@ -5,6 +5,8 @@ type Point = [f64; 3];
 #[derive(Default, Clone)]
 pub(super) struct Transform {
     pub(super) pivot: bool,
+    pub(super) between: bool,
+    pub(super) first: Option<Point>,
     pub(super) drag: Option<(usize, Pos2, Vec2, f64)>,
 }
 
@@ -18,7 +20,7 @@ fn point(value: &V) -> Option<Point> {
 }
 impl Panel {
     pub(super) fn transform_fields(&mut self, ui: &mut Ui, e: &Editor) {
-        let moving = self.key() == "move";
+        let moving = matches!(self.key(), "move" | "transform_face");
         if (!moving && self.key() != "scale")
             || self.op.args.get("matrix").is_some()
             || self.op.args.get("about").is_some()
@@ -28,8 +30,68 @@ impl Panel {
         let Some(part) = self.active.and_then(|i| e.doc.parts.get(i)) else {
             return;
         };
+        let face = self.key() == "transform_face";
+        if !matches!(self.target, Target::Edit(..)) {
+            if moving {
+                let mut next = face;
+                ui.horizontal(|ui| {
+                    ui.label("Объект");
+                    ui.selectable_value(&mut next, false, "Тело");
+                    ui.selectable_value(&mut next, true, "Грань");
+                });
+                if next != face {
+                    self.op = Op::new(if next { "transform_face" } else { "move" }, None);
+                    self.op.args["translate"] = json!([0, 0, 0]);
+                    self.live.transform = Transform::default();
+                    self.live.tools.axis_pick = false;
+                    self.live.options.copy = false;
+                    self.live.need_face = next;
+                    self.live.need_body = false;
+                    self.live.render = None;
+                    self.error.clear();
+                    return;
+                }
+            }
+            ui.horizontal(|ui| {
+                ui.label("Выбор");
+                let pending = self.live.need_face || self.live.need_body;
+                let name = if pending {
+                    "Выбрать".into()
+                } else {
+                    e.doc.name(self.active.unwrap())
+                };
+                if ui
+                    .selectable_label(pending, name)
+                    .on_hover_text("Щёлкните по модели для повторного выбора")
+                    .clicked()
+                {
+                    self.live.need_body = !face;
+                    self.live.need_face = face;
+                    self.live.tools.axis_pick = false;
+                    self.live.transform = Transform::default();
+                }
+            });
+        }
+        if self.live.need_face || self.live.need_body {
+            return;
+        }
         let args = self.op.args.as_object_mut().unwrap();
         let state = &mut self.live.transform;
+        if moving {
+            if ui
+                .selectable_label(state.between, "По двум точкам")
+                .on_hover_text("Совместить исходную точку с точкой назначения")
+                .clicked()
+            {
+                state.between = !state.between;
+                state.first = None;
+                state.pivot = false;
+                self.live.tools.axis_pick = false;
+            }
+            if state.between || face {
+                return;
+            }
+        }
         ui.horizontal_wrapped(|ui| {
             ui.label("Точка отсчёта");
             if ui
@@ -37,7 +99,7 @@ impl Panel {
                 .on_hover_text("Укажите точку на поверхности")
                 .clicked()
             {
-                self.live.tools.axis_pick=false;
+                self.live.tools.axis_pick = false;
                 state.pivot = !state.pivot;
             }
             if ui.button("Центр тела").clicked() {
@@ -59,7 +121,7 @@ impl Panel {
                         args.insert("origin".into(), json!(center(part)));
                     }
                 } else {
-                    self.live.tools.axis_pick=false;
+                    self.live.tools.axis_pick = false;
                     args.remove("angle");
                     args.remove("axis");
                 }
@@ -85,6 +147,25 @@ impl Panel {
         let index = self.active.ok_or("Выберите тело")?;
         let pose = e.doc.parts[index].spec.component.pose;
         let local = Pose::default().relative(pose).point(world);
+        if self.live.transform.between {
+            let state = &mut self.live.transform;
+            if let Some(first) = state.first.take() {
+                let source = Pose::default().relative(pose).point(first);
+                let delta: Point = std::array::from_fn(|i| local[i] - source[i]);
+                if self.op.key == "move" {
+                    let args = self.op.args.as_object_mut().unwrap();
+                    args.remove("angle");
+                    args.remove("axis");
+                    args.insert("origin".into(), json!(source));
+                }
+                self.op.args["translate"] = json!(delta);
+                state.between = false;
+            } else {
+                state.first = Some(world);
+            }
+            self.error.clear();
+            return Ok(());
+        }
         self.op.args["origin"] = json!(local);
         self.live.transform.pivot = false;
         self.error.clear();
@@ -100,10 +181,14 @@ impl Panel {
         p: &Painter,
         proj: Projection,
     ) -> bool {
-        let moving = self.key() == "move";
+        let moving = matches!(self.key(), "move" | "transform_face");
         if (!moving && self.key() != "scale")
             || self.live.transform.pivot
-            || self.live.tools.axis_pick || self.live.tools.handle.dragging()
+            || self.live.transform.between
+            || self.live.need_face
+            || self.live.need_body
+            || self.live.tools.axis_pick
+            || self.live.tools.handle.dragging()
             || self.op.args.get("matrix").is_some()
             || self.op.args.get("about").is_some()
         {
@@ -114,8 +199,9 @@ impl Panel {
         };
         let pose = part.spec.component.pose;
         let args = &self.op.args;
-        let origin =
-            point(&args["origin"]).unwrap_or_else(|| if moving { center(part) } else { [0.; 3] });
+        let origin = point(&args["origin"])
+            .or_else(|| point(&args["face"]))
+            .unwrap_or_else(|| if moving { center(part) } else { [0.; 3] });
         let shift = if moving {
             point(&args["translate"]).unwrap_or_default()
         } else {
@@ -221,6 +307,9 @@ impl Panel {
             return None;
         };
         let part = e.doc.parts.get(index)?;
+        if self.key() == "move" && !self.live.options.copy && e.doc.grounded(index) {
+            return None;
+        }
         let args = &self.op.args;
         if args.get("matrix").is_some()
             || args.get("about").is_some()
@@ -242,11 +331,11 @@ impl Panel {
             ([0.; 3], factors)
         };
         let mut pose = part.spec.component.pose;
-        let angle=args["angle"].as_f64().unwrap_or_default();
-        if angle!=0. {
-            let axis=modify::unit(point(&args["axis"])?)?;
-            let pivot=modify::add(origin,shift,1.);
-            pose.rotate(pose.dir(axis),angle.to_radians(),pose.point(pivot));
+        let angle = args["angle"].as_f64().unwrap_or_default();
+        if angle != 0. {
+            let axis = modify::unit(point(&args["axis"])?)?;
+            let pivot = modify::add(origin, shift, 1.);
+            pose.rotate(pose.dir(axis), angle.to_radians(), pose.point(pivot));
         }
         let mut mesh = part.local().clone();
         for v in mesh
@@ -270,6 +359,8 @@ impl Panel {
     }
 
     pub(super) fn is_dragging(&self) -> bool {
-        self.live.transform.drag.is_some() || self.live.placement.drag.is_some() || self.live.tools.handle.dragging()
+        self.live.transform.drag.is_some()
+            || self.live.placement.drag.is_some()
+            || self.live.tools.handle.dragging()
     }
 }

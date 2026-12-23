@@ -127,10 +127,19 @@ impl Panel {
         if let Some(hint) = self.reference_hint() {
             return Some(hint);
         }
+        if self.live.transform.between {
+            return Some(if self.live.transform.first.is_some() {
+                "Укажите точку назначения на модели"
+            } else {
+                "Укажите исходную точку на модели"
+            });
+        }
         if self.live.transform.pivot {
             return Some("Укажите точку отсчёта на поверхности");
         }
-        if k == "move"
+        if matches!(k, "move" | "transform_face")
+            && !self.live.need_face
+            && !self.live.need_body
             && !self.live.options.copy
             && self.op.args.get("matrix").is_none()
             && self.op.args["translate"]
@@ -142,7 +151,11 @@ impl Panel {
                 .get("angle")
                 .is_none_or(|a| a.as_f64() == Some(0.))
         {
-            return Some("Перетащите стрелку или задайте смещение и поворот");
+            return Some(if k == "transform_face" {
+                "Потяните стрелку или задайте смещение грани"
+            } else {
+                "Перетащите стрелку или задайте смещение и поворот"
+            });
         }
         if k == "scale"
             && (self.op.args["factor"].as_f64() == Some(1.)

@@ -36,10 +36,7 @@ impl Grip {
             let gap = u.distance(q).min(v.distance(q)).min(55.);
             gap + q.distance(ring.center) * 0.45 - (q.y - ring.center.y) * 0.35
         };
-        let origin = (0..48)
-            .map(|j| std::f32::consts::TAU * j as f32 / 48.)
-            .max_by(|a, b| score(*a).total_cmp(&score(*b)))
-            .unwrap();
+        let origin = Self::best_angle(score);
         ring.tip = ring.on_ring(origin);
         ring.angle += origin;
         [u, v, ring]

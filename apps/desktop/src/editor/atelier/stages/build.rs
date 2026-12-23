@@ -656,12 +656,52 @@ impl Editor {
         );
         Ok(())
     }
-    pub(in crate::editor) fn ribbon_events(&self)->Vec<(Option<u64>, &'static str, String)>{
-        let (names,_)=self.event_names();
-        self.doc.build_order().into_iter().map(|ev|{
-            let (id,icon)=match ev{ Base(id)=>(Some(id),"box"),Sketch(_)=>(None,"addsketch"),Datum(_)=>(None,"plane3"),Mate(..)=>(None,"joint3"),Operation(_)=>(None,"extrude") };
-            (id,icon,names.get(&ev).cloned().unwrap_or_default())
-        }).collect()
+    pub(in crate::editor) fn configuration_body_at(&self, index: usize) -> Option<u64> {
+        match self.doc.build_order().get(index)? {
+            Base(id) | Operation([id, _]) => Some(*id),
+            _ => None,
+        }
+    }
+    pub(in crate::editor) fn ribbon_events(
+        &self,
+    ) -> Vec<(Option<u64>, &'static str, String, Option<(Step, bool)>)> {
+        let (names, _) = self.event_names();
+        let exclusions = self
+            .doc
+            .all_specs()
+            .flat_map(|s| {
+                s.details
+                    .iter()
+                    .filter(|d| matches!(d.kind, Kind::Exclude))
+                    .map(move |d| ([s.model_id, d.id], d.disabled))
+            })
+            .collect::<BTreeMap<_, _>>();
+        self.doc
+            .build_order()
+            .into_iter()
+            .map(|ev| {
+                let (id, icon, excluded) = match ev {
+                    Base(id) => (Some(id), "box", None),
+                    Sketch(_) => (None, "addsketch", None),
+                    Datum(_) => (None, "plane3", None),
+                    Mate(..) => (None, "joint3", None),
+                    Operation(step) => match exclusions.get(&step) {
+                        Some(&off) => (
+                            None,
+                            if off { "box" } else { "exclude3" },
+                            Some((step, off)),
+                        ),
+                        None => (None, "extrude", None),
+                    },
+                };
+                (
+                    id,
+                    icon,
+                    names.get(&ev).cloned().unwrap_or_default(),
+                    excluded,
+                )
+            })
+            .collect()
     }
     fn event_names(&self) -> (BTreeMap<BuildEvent, String>, bool) {
         let specs = self.doc.all_specs().collect::<Vec<_>>();

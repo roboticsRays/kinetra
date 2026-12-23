@@ -1,0 +1,758 @@
+{
+  "format": "solidarcad.sketch/48",
+  "profiles": [
+    {
+      "model_id": 1,
+      "plane": 0,
+      "tool": "Rect",
+      "points": [
+        [-61,-77],
+        [61,77]
+      ],
+      "depth": 4,
+      "offset": 43,
+      "component": {
+        "name": "Шасси",
+        "fixed": true
+      },
+      "features": [
+        {
+          "tool": "Circle",
+          "points": [
+            [-53,-67],
+            [-50.400000000000006,-67]
+          ],
+          "depth": 4,
+          "cut": true,
+          "frame": [
+            [1,0,0],
+            [0,1,0],
+            [0,0,1],
+            [0,0,47]
+          ]
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [-53,67],
+            [-50.400000000000006,67]
+          ],
+          "depth": 4,
+          "cut": true,
+          "frame": [
+            [1,0,0],
+            [0,1,0],
+            [0,0,1],
+            [0,0,47]
+          ]
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [53,-67],
+            [55.599999999999994,-67]
+          ],
+          "depth": 4,
+          "cut": true,
+          "frame": [
+            [1,0,0],
+            [0,1,0],
+            [0,0,1],
+            [0,0,47]
+          ]
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [53,67],
+            [55.599999999999994,67]
+          ],
+          "depth": 4,
+          "cut": true,
+          "frame": [
+            [1,0,0],
+            [0,1,0],
+            [0,0,1],
+            [0,0,47]
+          ]
+        }
+      ]
+    },
+    {
+      "model_id": 2,
+      "plane": 0,
+      "tool": "Circle",
+      "points": [
+        [0,0],
+        [32,0]
+      ],
+      "depth": 12,
+      "offset": 0,
+      "component": {
+        "name": "Левое колесо",
+        "pose": {
+          "r": [
+            [0,0,1],
+            [0,1,0],
+            [-1,0,0]
+          ],
+          "t": [-65,0,32]
+        }
+      },
+      "features": [
+        {
+          "tool": "Circle",
+          "points": [
+            [0,0],
+            [2.6,0]
+          ],
+          "depth": 12,
+          "cut": true,
+          "frame": [
+            [1,0,0],
+            [0,1,0],
+            [0,0,1],
+            [0,0,12]
+          ]
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [17.3205,10],
+            [23.9205,10]
+          ],
+          "depth": 12,
+          "cut": true,
+          "frame": [
+            [1,0,0],
+            [0,1,0],
+            [0,0,1],
+            [0,0,12]
+          ]
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [0,20],
+            [6.6,20]
+          ],
+          "depth": 12,
+          "cut": true,
+          "frame": [
+            [1,0,0],
+            [0,1,0],
+            [0,0,1],
+            [0,0,12]
+          ]
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [-17.3205,10],
+            [-10.7205,10]
+          ],
+          "depth": 12,
+          "cut": true,
+          "frame": [
+            [1,0,0],
+            [0,1,0],
+            [0,0,1],
+            [0,0,12]
+          ]
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [-17.3205,-10],
+            [-10.7205,-10]
+          ],
+          "depth": 12,
+          "cut": true,
+          "frame": [
+            [1,0,0],
+            [0,1,0],
+            [0,0,1],
+            [0,0,12]
+          ]
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [0,-20],
+            [6.6,-20]
+          ],
+          "depth": 12,
+          "cut": true,
+          "frame": [
+            [1,0,0],
+            [0,1,0],
+            [0,0,1],
+            [0,0,12]
+          ]
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [17.3205,-10],
+            [23.9205,-10]
+          ],
+          "depth": 12,
+          "cut": true,
+          "frame": [
+            [1,0,0],
+            [0,1,0],
+            [0,0,1],
+            [0,0,12]
+          ]
+        }
+      ]
+    },
+    {
+      "model_id": 3,
+      "plane": 0,
+      "tool": "Rect",
+      "points": [
+        [5,-3],
+        [31,3]
+      ],
+      "depth": 0.6,
+      "offset": 0,
+      "component": {
+        "name": "Метка слева",
+        "pose": {
+          "r": [
+            [0,0,1],
+            [0,1,0],
+            [-1,0,0]
+          ],
+          "t": [-77,0,32]
+        },
+        "mates": [
+          {
+            "kind": "Rigid",
+            "target": 1,
+            "relative": {
+              "r": [
+                [1,0,0],
+                [0,1,0],
+                [0,0,1]
+              ],
+              "t": [0,0,12]
+            },
+            "a": 0,
+            "b": 0,
+            "value": 0,
+            "flip": false
+          }
+        ]
+      }
+    },
+    {
+      "model_id": 4,
+      "plane": 0,
+      "tool": "Circle",
+      "points": [
+        [0,0],
+        [32,0]
+      ],
+      "depth": 12,
+      "offset": 0,
+      "component": {
+        "name": "Правое колесо",
+        "pose": {
+          "r": [
+            [0,0,-1],
+            [0,1,0],
+            [1,0,0]
+          ],
+          "t": [65,0,32]
+        }
+      },
+      "features": [
+        {
+          "tool": "Circle",
+          "points": [
+            [0,0],
+            [2.6,0]
+          ],
+          "depth": 12,
+          "cut": true,
+          "frame": [
+            [1,0,0],
+            [0,1,0],
+            [0,0,1],
+            [0,0,12]
+          ]
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [17.3205,10],
+            [23.9205,10]
+          ],
+          "depth": 12,
+          "cut": true,
+          "frame": [
+            [1,0,0],
+            [0,1,0],
+            [0,0,1],
+            [0,0,12]
+          ]
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [0,20],
+            [6.6,20]
+          ],
+          "depth": 12,
+          "cut": true,
+          "frame": [
+            [1,0,0],
+            [0,1,0],
+            [0,0,1],
+            [0,0,12]
+          ]
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [-17.3205,10],
+            [-10.7205,10]
+          ],
+          "depth": 12,
+          "cut": true,
+          "frame": [
+            [1,0,0],
+            [0,1,0],
+            [0,0,1],
+            [0,0,12]
+          ]
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [-17.3205,-10],
+            [-10.7205,-10]
+          ],
+          "depth": 12,
+          "cut": true,
+          "frame": [
+            [1,0,0],
+            [0,1,0],
+            [0,0,1],
+            [0,0,12]
+          ]
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [0,-20],
+            [6.6,-20]
+          ],
+          "depth": 12,
+          "cut": true,
+          "frame": [
+            [1,0,0],
+            [0,1,0],
+            [0,0,1],
+            [0,0,12]
+          ]
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [17.3205,-10],
+            [23.9205,-10]
+          ],
+          "depth": 12,
+          "cut": true,
+          "frame": [
+            [1,0,0],
+            [0,1,0],
+            [0,0,1],
+            [0,0,12]
+          ]
+        }
+      ]
+    },
+    {
+      "model_id": 5,
+      "plane": 0,
+      "tool": "Rect",
+      "points": [
+        [5,-3],
+        [31,3]
+      ],
+      "depth": 0.6,
+      "offset": 0,
+      "component": {
+        "name": "Метка справа",
+        "pose": {
+          "r": [
+            [0,0,-1],
+            [0,1,0],
+            [1,0,0]
+          ],
+          "t": [77,0,32]
+        },
+        "mates": [
+          {
+            "kind": "Rigid",
+            "target": 3,
+            "relative": {
+              "r": [
+                [1,0,0],
+                [0,1,0],
+                [0,0,1]
+              ],
+              "t": [0,0,12]
+            },
+            "a": 0,
+            "b": 0,
+            "value": 0,
+            "flip": false
+          }
+        ]
+      }
+    },
+    {
+      "model_id": 6,
+      "plane": 0,
+      "component": {
+        "name": "Задняя опора"
+      },
+      "tool": "Circle",
+      "points": [
+        [0,-60],
+        [8,-60]
+      ],
+      "depth": 37,
+      "offset": 6
+    },
+    {
+      "model_id": 7,
+      "plane": 0,
+      "component": {
+        "name": "Скользящая пятка"
+      },
+      "tool": "Circle",
+      "points": [
+        [0,-60],
+        [6,-60]
+      ],
+      "depth": 6,
+      "offset": 0
+    },
+    {
+      "model_id": 8,
+      "plane": 0,
+      "component": {
+        "name": "Передняя опора"
+      },
+      "tool": "Circle",
+      "points": [
+        [0,25],
+        [8,25]
+      ],
+      "depth": 37,
+      "offset": 6
+    },
+    {
+      "model_id": 9,
+      "plane": 0,
+      "component": {
+        "name": "Скользящая пятка"
+      },
+      "tool": "Circle",
+      "points": [
+        [0,25],
+        [6,25]
+      ],
+      "depth": 6,
+      "offset": 0
+    },
+    {
+      "model_id": 10,
+      "plane": 0,
+      "component": {
+        "name": "Передняя кромка"
+      },
+      "tool": "Rect",
+      "points": [
+        [-40,65],
+        [40,75]
+      ],
+      "depth": 2,
+      "offset": 47
+    },
+    {
+      "model_id": 11,
+      "plane": 0,
+      "tool": "Rect",
+      "points": [
+        [-14,53],
+        [-6,61]
+      ],
+      "depth": 33.4,
+      "offset": 9.6,
+      "component": {
+        "name": "Стойка LS1",
+        "fixed": true
+      }
+    },
+    {
+      "model_id": 12,
+      "plane": 0,
+      "tool": "Rect",
+      "points": [
+        [6,53],
+        [14,61]
+      ],
+      "depth": 33.4,
+      "offset": 9.6,
+      "component": {
+        "name": "Стойка LS2",
+        "fixed": true
+      }
+    }
+  ],
+  "selected": 1,
+  "views": {
+    "named": {},
+    "finishes": {
+      "1": {
+        "body": {
+          "name": "Морской синий",
+          "rgba": [25,107,138,255]
+        },
+        "faces": [],
+        "no_edges": true,
+        "triangles": false
+      },
+      "2": {
+        "body": {
+          "name": "Графит",
+          "rgba": [44,63,90,255]
+        },
+        "faces": [],
+        "no_edges": true,
+        "triangles": false
+      },
+      "3": {
+        "body": {
+          "name": "Оранжевый",
+          "rgba": [255,127,11,255]
+        },
+        "faces": [],
+        "no_edges": true,
+        "triangles": false
+      },
+      "4": {
+        "body": {
+          "name": "Графит",
+          "rgba": [44,63,90,255]
+        },
+        "faces": [],
+        "no_edges": true,
+        "triangles": false
+      },
+      "5": {
+        "body": {
+          "name": "Оранжевый",
+          "rgba": [255,127,11,255]
+        },
+        "faces": [],
+        "no_edges": true,
+        "triangles": false
+      },
+      "6": {
+        "body": {
+          "name": "Задняя опора",
+          "rgba": [130,167,185,255]
+        },
+        "faces": [],
+        "no_edges": true,
+        "triangles": false
+      },
+      "7": {
+        "body": {
+          "name": "Скользящая пятка",
+          "rgba": [40,48,68,255]
+        },
+        "faces": [],
+        "no_edges": true,
+        "triangles": false
+      },
+      "8": {
+        "body": {
+          "name": "Передняя опора",
+          "rgba": [130,167,185,255]
+        },
+        "faces": [],
+        "no_edges": true,
+        "triangles": false
+      },
+      "9": {
+        "body": {
+          "name": "Скользящая пятка",
+          "rgba": [40,48,68,255]
+        },
+        "faces": [],
+        "no_edges": true,
+        "triangles": false
+      },
+      "10": {
+        "body": {
+          "name": "Передняя кромка",
+          "rgba": [255,161,10,255]
+        },
+        "faces": [],
+        "no_edges": true,
+        "triangles": false
+      },
+      "11": {
+        "body": {
+          "name": "Графит",
+          "rgba": [44,63,90,255]
+        },
+        "faces": [],
+        "no_edges": true,
+        "triangles": false
+      },
+      "12": {
+        "body": {
+          "name": "Графит",
+          "rgba": [44,63,90,255]
+        },
+        "faces": [],
+        "no_edges": true,
+        "triangles": false
+      }
+    },
+    "modules": {
+      "models": {
+        "kinetra:device:1:tt:1": {
+          "data": "kinetra:device:1:tt:1",
+          "file": "Встроенная модель · TT"
+        },
+        "kinetra:device:1:uno:1": {
+          "data": "kinetra:device:1:uno:1",
+          "file": "Встроенная модель · UNO"
+        },
+        "kinetra:device:1:l298n:1": {
+          "data": "kinetra:device:1:l298n:1",
+          "file": "Встроенная модель · L298N"
+        },
+        "kinetra:device:1:line:1": {
+          "data": "kinetra:device:1:line:1",
+          "file": "Встроенная модель · LINE"
+        }
+      },
+      "mounts": [
+        {
+          "circuit": 236803,
+          "device": 2,
+          "kind": "tt",
+          "name": "M1 · Мотор TT",
+          "model": "kinetra:device:1:tt:1",
+          "xyz": [-40,-11.75,32],
+          "degrees": [0,-90,0],
+          "hidden": false
+        },
+        {
+          "circuit": 236803,
+          "device": 3,
+          "kind": "tt",
+          "name": "M2 · Мотор TT",
+          "model": "kinetra:device:1:tt:1",
+          "xyz": [40,-11.75,32],
+          "degrees": [0,90,0],
+          "hidden": false
+        },
+        {
+          "circuit": 236803,
+          "device": 0,
+          "kind": "uno",
+          "name": "A1 · Arduino Uno R3",
+          "model": "kinetra:device:1:uno:1",
+          "xyz": [0,30,47],
+          "degrees": [0,0,0],
+          "hidden": false
+        },
+        {
+          "circuit": 236803,
+          "device": 1,
+          "kind": "l298n",
+          "name": "U1 · L298N",
+          "model": "kinetra:device:1:l298n:1",
+          "xyz": [0,-30,47],
+          "degrees": [0,0,0],
+          "hidden": false
+        },
+        {
+          "circuit": 236803,
+          "device": 4,
+          "kind": "line",
+          "name": "LS1 · Датчик линии",
+          "model": "kinetra:device:1:line:1",
+          "xyz": [-10,58,4],
+          "degrees": [0,0,0],
+          "hidden": false
+        },
+        {
+          "circuit": 236803,
+          "device": 5,
+          "kind": "line",
+          "name": "LS2 · Датчик линии",
+          "model": "kinetra:device:1:line:1",
+          "xyz": [10,58,4],
+          "degrees": [0,0,0],
+          "hidden": false
+        }
+      ],
+      "drives": [
+        {
+          "part": 2,
+          "circuit": 236803,
+          "device": 2,
+          "relative": {
+            "r": [
+              [1,0,0],
+              [0,1,0],
+              [0,0,1]
+            ],
+            "t": [0,11.75,25]
+          },
+          "fit": {
+            "axis": 2,
+            "flip": false,
+            "negative": false,
+            "offset": -5,
+            "phase": 0
+          }
+        },
+        {
+          "part": 4,
+          "circuit": 236803,
+          "device": 3,
+          "relative": {
+            "r": [
+              [1,0,0],
+              [0,1,0],
+              [0,0,1]
+            ],
+            "t": [0,11.75,25]
+          },
+          "fit": {
+            "axis": 2,
+            "flip": false,
+            "negative": false,
+            "offset": -5,
+            "phase": 0
+          }
+        }
+      ]
+    }
+  }
+}

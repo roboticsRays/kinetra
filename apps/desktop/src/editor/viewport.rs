@@ -1,5 +1,6 @@
 mod analysis;
 mod appearance;
+pub(super) use appearance::ResolvedFinish;
 mod browser;
 mod capture;
 mod deletion;
@@ -28,18 +29,27 @@ pub(in crate::editor) struct PlanePatch {
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(super) struct Views {
+    // When every copy is suppressed the pattern stays editable without any dummy solids.
+    #[serde(default,skip_serializing_if="std::collections::BTreeMap::is_empty")]
+    pub(in crate::editor) empty_patterns: std::collections::BTreeMap<u64,model3::arrays::Definition>,
+    #[serde(default,skip_serializing_if="assembly::Mechanism::empty")]
+    pub(in crate::editor) mechanism: assembly::Mechanism,
     #[serde(default, skip_serializing_if="Vec::is_empty")]
     pub(in crate::editor) meshes: Vec<exchange::Stl>,
     #[serde(default, skip_serializing_if="firmware::Rack::empty")]
     pub(in crate::editor) modules: firmware::Rack,
     #[serde(default,skip_serializing_if="model_tree::Settings::empty")]
     pub(in crate::editor) tree: model_tree::Settings,
-    #[serde(default,skip_serializing_if="Vec::is_empty")]
-    pub(in crate::editor) images:Vec<atelier::workbench::ModelImage>,
-    #[serde(default,skip_serializing_if="std::collections::BTreeMap::is_empty")]
-    pub(in crate::editor) materials:std::collections::BTreeMap<u64,(String,f64)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(in crate::editor) images: Vec<atelier::workbench::ModelImage>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(in crate::editor) materials: std::collections::BTreeMap<u64, (String, f64)>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(in crate::editor) material_library: std::collections::BTreeMap<String, (f64, [u8; 3])>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) configs: Option<solidcraft_engine::doc::config::ConfigTable>,
+    #[serde(default, skip_serializing_if = "atelier::configurations::Aspects::empty")]
+    pub(super) aspects: atelier::configurations::Aspects,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(super) supports: std::collections::BTreeMap<u64, String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -92,7 +102,15 @@ impl Views {
         !self.nodes.is_empty() || !self.parked_nodes.is_empty() || !self.cuts.is_empty()
     }
     pub(super) fn is_empty(&self) -> bool {
-        self.meshes.is_empty() && self.modules.empty() && self.tree.empty() && self.images.is_empty() && self.materials.is_empty() && self.configs.is_none()
+        self.meshes.is_empty()
+            && self.modules.empty()
+            && self.mechanism.empty()
+            && self.tree.empty()
+            && self.images.is_empty()
+            && self.materials.is_empty()
+            && self.material_library.is_empty()
+            && self.configs.is_none()
+            && self.aspects.empty()
             && self.supports.is_empty()
             && self.production.is_empty()
             && self.finishes.is_empty()
@@ -111,7 +129,22 @@ impl Views {
     pub(super) fn validate(&self) -> Result<()> {
         self.modules.validate()?;
         exchange::validate(&self.meshes)?;
-        if self.images.len()>12 || self.images.iter().any(|img|!img.valid()) || self.materials.len()>100 || self.materials.iter().any(|(id,(name,rho))|*id==0 || name.len()>120 || !rho.is_finite() || !(0.01..=50000.).contains(rho)) {return Err("Проверьте изображения и материалы".into());}
+        if self.images.len() > 12
+            || self.images.iter().any(|img| !img.valid())
+            || self.materials.len() > 100
+            || self.materials.iter().any(|(id, (name, rho))| {
+                *id == 0 || name.len() > 120 || !rho.is_finite() || !(0.01..=50000.).contains(rho)
+            })
+        {
+            return Err("Проверьте изображения и материалы".into());
+        }
+        if self.material_library.len() > 100
+            || self.material_library.iter().any(|(name, (rho, _))| {
+                name.trim().is_empty() || name.len() > 120 || !(0.01..=50000.).contains(rho)
+            })
+        {
+            return Err("Проверьте название и плотность материала в библиотеке".into());
+        }
         self.validate_node_list()?;
         self.validate_sets()?;
         self.validate_finishes()?;
@@ -504,6 +537,15 @@ impl Editor {
             self.camera.roll = -x.atan2(-y);
         }
     }
+    pub(in crate::editor) fn can_drag_component(&self) -> bool {
+        matches!(self.nav.drag, Drag::Idle | Drag::Orbit)
+            && self.nav.motion.is_none()
+            && self.nav.playback.is_none()
+            && !self.nav.spin
+            && !self.nav.look
+            && !self.nav.measure
+            && self.nav.optics.is_none()
+    }
     pub(in crate::editor) fn set_pan(&mut self, pan:bool){self.nav.drag=if pan{Drag::Pan}else{Drag::Orbit};}
     pub(super) fn go_home(&mut self) {
         self.nav.spin = false;
@@ -540,28 +582,7 @@ impl Document {
         camera: Camera,
         only: Option<usize>,
     ) -> Option<Projection> {
-        let mut lo = [f32::INFINITY; 3];
-        let mut hi = [f32::NEG_INFINITY; 3];
-        for (i, p) in self.parts.iter().enumerate() {
-            if self.hidden.contains(&i) || only.is_some_and(|k| k != i) {
-                continue;
-            }
-            for q in &p.mesh.positions {
-                for (i, v) in [q.x as f32, q.y as f32, q.z as f32].into_iter().enumerate() {
-                    lo[i] = lo[i].min(v);
-                    hi[i] = hi[i].max(v);
-                }
-            }
-        }
-        if only.is_none() {
-            self.views.modules.extend_bounds(&mut lo, &mut hi);
-            for source in self.visible_stls() {
-                source.extend_bounds(&mut lo, &mut hi);
-            }
-        }
-        if !lo[0].is_finite() {
-            return None;
-        }
+        let (lo, hi) = self.body_bounds(only)?;
         Some(Projection::new(
             Camera {
                 zoom: camera.zoom * 1.14,
@@ -571,6 +592,27 @@ impl Document {
             lo,
             hi,
         ))
+    }
+    pub(in crate::editor) fn body_bounds(&self, only: Option<usize>) -> Option<([f32;3], [f32;3])> {
+        let mut lo = [f32::INFINITY; 3];
+        let mut hi = [f32::NEG_INFINITY; 3];
+        for (i, p) in self.parts.iter().enumerate() {
+            if self.hidden.contains(&i) || only.is_some_and(|k| k != i) {
+                continue;
+            }
+            let (min, max) = p.mesh_bounds_3d();
+            for j in 0..3 {
+                lo[j] = lo[j].min(min[j]);
+                hi[j] = hi[j].max(max[j]);
+            }
+        }
+        if only.is_none() {
+            self.views.modules.extend_bounds(&mut lo, &mut hi);
+            for source in self.visible_stls() {
+                source.extend_bounds(&mut lo, &mut hi);
+            }
+        }
+        lo[0].is_finite().then_some((lo, hi))
     }
 }
 impl Editor {
@@ -601,7 +643,7 @@ impl Editor {
             .iter()
             .enumerate()
             .filter(|(i, _)| self.in_scene(*i))
-            .flat_map(|(_, p)| p.mesh.positions.iter().map(|q| q.z as f32))
+            .map(|(_, p)| p.mesh_bounds_3d().0[2])
             .fold(f32::INFINITY, f32::min);
         let point = |i: i32, j: i32| {
             let [x, y, _] = proj.point([
@@ -637,7 +679,8 @@ impl Editor {
         self.solo && self.nav.surround != 0
     }
     pub(super) fn in_scene(&self, i: usize) -> bool {
-        !self.doc.hidden.contains(&i)
+        !self.editing_pattern().is_some_and(|id| self.doc.parts[i].spec.array_link().is_some_and(|a|a.owner==id))
+            && (!self.doc.hidden.contains(&i) || self.lattice_source(i))
             && (!self.solo || self.has_neighbors() || Some(i) == self.doc.selected)
     }
     pub(super) fn normal_view(&mut self) {
@@ -808,7 +851,11 @@ impl Editor {
         if local_double_click(res, PointerButton::Middle, None) {
             self.go_home();
         }
-        let fit = !self.controls.picking() && !self.body_command() && self.model_tool.is_none()
+        let fit = !self.controls.picking()
+            && !self.body_command()
+            && !self.direct_shape()
+            && self.pull.is_none()
+            && self.model_tool.is_none()
             && local_double_click(res, PointerButton::Primary, None);
         if fit {
             self.camera.fit();
@@ -2319,20 +2366,31 @@ impl Editor{
     pub(in crate::editor) fn origin_visible(&self)->bool{self.nav.axes}
     pub(in crate::editor) fn viewport_action(&mut self,key:&str){
         match key {
-            "comments"=>self.nav.review.open=true,
-            "named"=>self.nav.open=true,
-            "origin_view"=>self.nav.axes^=true,
-            "measure"=>self.nav.measure=true,
-            "section"=>{self.camera.section=if self.camera.section.is_none(){Some((2,0.5,false))}else{None};self.texture=None;},
-            "capture"=>self.nav.capture.open=true,
-            "paint"|"library"=>self.nav.paint.open=true,
-            "print"=>self.nav.production.open=true,
-            "datums"=>self.nav.work.open=true,
-            "colors"|"facegroups"=>self.view_colors(key=="facegroups"),
-            "curvature_comb"|"curvature_map"|"environment_map"|"inspect_draft"|"accessibility"|"isocurve"|"zebra"=>{
-                let mut a=std::mem::take(&mut self.nav.analysis);
-                a.activate(&format!("inspect.{}",key.trim_start_matches("inspect_")),self);
-                self.nav.analysis=a;
+            "comments" => self.nav.review.open = true,
+            "named" => self.nav.open = true,
+            "origin_view" => self.nav.axes ^= true,
+            "measure" => self.nav.measure = true,
+            "section" => {
+                self.camera.section = if self.camera.section.is_none() {
+                    Some((2, 0.5, false))
+                } else {
+                    None
+                };
+                self.texture = None;
+            }
+            "capture" => self.nav.capture.open = true,
+            "paint" => self.nav.paint.open = true,
+            "print" => self.nav.production.open = true,
+            "datums" => self.nav.work.open = true,
+            "colors" | "facegroups" => self.view_colors(key == "facegroups"),
+            "curvature_comb" | "curvature_map" | "environment_map" | "inspect_draft"
+            | "accessibility" | "isocurve" | "zebra" => {
+                let mut a = std::mem::take(&mut self.nav.analysis);
+                a.activate(
+                    &format!("inspect.{}", key.trim_start_matches("inspect_")),
+                    self,
+                );
+                self.nav.analysis = a;
             }
             _=>{
                 let id=match key{"variants"=>"inspect.parameter_variants".into(),_=>format!("inspect.{key}")};

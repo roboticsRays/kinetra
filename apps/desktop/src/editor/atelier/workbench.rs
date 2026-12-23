@@ -25,7 +25,7 @@ pub(super) use sketch_icons::{inspector_title, method_hint};
 mod solid_catalog;
 mod solid;
 use solid::*;
-pub(in crate::editor) use solid::ModelImage;
+pub(in crate::editor) use solid::{ModelImage, MATERIALS};
 use crate::editor::workspace::{self, WorkspaceMode::*};
 use catalog::*;
 use symbols::*;
@@ -335,7 +335,7 @@ impl Editor {
                     self.parameter_panel = Some(self.doc.variables.clone());
                 }
             }
-            "$config" => self.config_panel = Some(configurations::ConfigPanel::new(&self.doc)),
+            "$config" => self.open_configuration("config", None),
             "$components" => self.project.table = true,
             "$assembly" => {
                 self.cancel_model_tool();
@@ -459,8 +459,7 @@ impl Editor {
         // P and the ribbon use the same preview, including with a collapsed palette.
         if let Some(d) = &mut self.draft
             && let Some(a) = &mut d.studio
-            && matches!(a.tool.as_str(),"@project"|"@intersect")
-            && !(a.tool=="@intersect" && d.on_face.is_some())
+            && a.tool == "@intersect" && d.on_face.is_none()
             && a.projections.is_empty() && a.report.is_empty()
             && let Err(e)=a.project(&self.doc,d.spec.plane,d.on_face.as_ref())
         {

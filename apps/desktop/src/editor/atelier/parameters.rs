@@ -206,6 +206,9 @@ impl Profile {
         self.seed(vars);
         for b in self.books_mut() {
             b.source = None;
+            // A component import copies the evaluated profile without its
+            // source document's standalone sketches.
+            b.links.retain(|l| l.sketch_curve.is_none());
             for l in &mut b.links {
                 if l.frozen {
                     l.source = usize::MAX;
@@ -295,7 +298,7 @@ impl Profile {
                 Ok(())
             };
             match &mut d.kind {
-                Operation::Model(_) => {}
+                Operation::Model(_) | Operation::Exclude => {}
                 Operation::Finish { size, .. } => value(0, size, Kind::Length)?,
                 Operation::Repeat { layout, .. } => match layout {
                     Layout2::Grid { nx, ny, du, dv } => {
@@ -493,13 +496,15 @@ impl Document {
             .chain(&self.deferred_sketches)
             .chain(self.parts.iter().map(|p| &p.spec))
             .chain(self.deferred.iter().map(|(p, _)| &p.spec))
-            .map(|p| p.model_id)
+            .map(|p| p.model_id.max(p.array_link().map_or(0, |a| a.owner)))
+            .chain(self.views.empty_patterns.keys().copied())
             .max()
             .unwrap_or(0)
             + 1
     }
     pub(in crate::editor) fn used_by_body(&self, id: u64) -> bool {
-        self.parts
+        self.views.empty_patterns.values().any(|d| d.guides.iter().flatten()
+            .filter_map(|g| g.binding.as_ref()).any(|b|b.sketch()==Some(id))) || self.parts
             .iter()
             .chain(self.deferred.iter().map(|(p, _)| p))
             .any(|p| p.spec.uses_sketch(id))
@@ -540,7 +545,14 @@ impl Document {
         install(vars, design)?;
         Ok(changes)
     }
-    pub(in crate::editor) fn reparameterize(&self, mut vars: Vec<Variable>) -> Result<Self> {
+    pub(in crate::editor) fn reparameterize(&self, vars: Vec<Variable>) -> Result<Self> {
+        self.reparameterize_with(vars, |_| Ok(()))
+    }
+    // Apply row-specific features before the first rebuild. A disabled feature may
+    // be invalid at the new dimensions, even though the complete row is valid.
+    pub(super) fn reparameterize_with(
+        &self, mut vars: Vec<Variable>, edit: impl Fn(&mut Profile) -> Result<()>,
+    ) -> Result<Self> {
         let changes = self.prepare_variables(&mut vars, &mut Design::new("Проверка"))?;
         let mut doc = self.clone();
         doc.revise_configurations(&changes, &vars)?;
@@ -584,6 +596,7 @@ impl Document {
         {
             let mut s = p.spec.clone();
             update(&mut s);
+            edit(&mut s)?;
             s.sync_sketch_inputs(Some(&sources))?;
             *p = Rc::new(s.make().map_err(|e| format!("Тело {} · {e}", i + 1))?);
         }

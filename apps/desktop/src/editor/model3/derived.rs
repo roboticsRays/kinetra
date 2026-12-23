@@ -497,6 +497,13 @@ mod tests {
         op.set_section(&d.sketches[0], Default::default(), 0)?;
         let mut out = reopen(&Panel::new(op, Target::New, None).compute(d)?)?;
         assert_eq!(out.parts.len(), 3);
+        let owner = out.parts[1].spec.model_id;
+        assert_eq!(out.pattern_rows(owner), vec![1, 2]);
+        let mut editor = Editor::new(Studio::new(crate::build(crate::Plate::SAMPLE)?));
+        editor.doc = out.clone();
+        editor.draft = None;
+        editor.edit_pattern(owner)?;
+        assert_eq!(editor.model_tool.as_ref().unwrap().op.key, "pattern.path");
         for i in 0..3 {
             volume(&out, i, 8.);
             let low = out.parts[i]

@@ -3,6 +3,17 @@
 use super::*;
 
 impl Grip {
+    // Both planar and ball handles search for a clear point on a ring.
+    // Compute each projected position and its clearance only once per search.
+    pub(super) fn best_angle(score: impl Fn(f32) -> f32) -> f32 {
+        (0..48)
+            .map(|k| std::f32::consts::TAU * k as f32 / 48.)
+            .map(|angle| (angle, score(angle)))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap()
+            .0
+    }
+
     pub(super) fn at_pivot(axis: Ref, kind: Joint, r: Rect, proj: &Projection) -> Vec<Self> {
         if kind == Planar {
             Self::planar(axis.p, planar::axes(axis.n), 0., r, proj).into()
@@ -39,10 +50,7 @@ impl Grip {
                 };
                 separation * 4. + gap + (pos - c).normalized().dot(preferred) * 18. + inside
             };
-            let origin = (0..48)
-                .map(|k| std::f32::consts::TAU * k as f32 / 48.)
-                .max_by(|a, b| score(*a).total_cmp(&score(*b)))
-                .unwrap();
+            let origin = Self::best_angle(score);
             rings[j].tip = rings[j].on_ring(origin);
             rings[j].angle += origin;
             prior.push(rings[j].tip);

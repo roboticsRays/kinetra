@@ -18,7 +18,7 @@ const MAX_STEP: u64 = 64_000_000;
 const UNO: &str = "d7d2a8bf5369beece0b927fc903e27e21bed0c20840f43870bd26d15cb3423af";
 // Body order and the shaft cutout below are specific to these STEP revisions.
 // A file with the same name but different geometry must be configured manually.
-const TT: &str = "790886e9a89bed023e0470d9fd58e96361399337d3a6df45ae4d7702a993e66b";
+pub(super) const TT: &str = "790886e9a89bed023e0470d9fd58e96361399337d3a6df45ae4d7702a993e66b";
 const N20: &str = "d79b67ad757c3b69550e56823f25788da037ff29978e71886863d18e712dc7ac";
 const NEMA: &str = "b07fcaf549066cdf06dc8caa2626fc8e390938963e189d385a0df90b9e39d24a";
 
@@ -300,6 +300,8 @@ impl Mount {
 
 #[derive(Default, Clone, PartialEq, Serialize, Deserialize)]
 pub(in crate::editor) struct Rack {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) drives: Vec<drive::Drive>,
     pub(super) models: BTreeMap<String, Model>,
     pub(super) mounts: Vec<Mount>,
 }
@@ -338,6 +340,7 @@ impl Rack {
         self.mounts.is_empty()
     }
     pub(in crate::editor) fn validate(&self) -> Result<()> {
+        self.validate_drives()?;
         let mut ids = BTreeSet::new();
         if self.mounts.len() > 200
             || self.models.len() > 100
@@ -464,19 +467,11 @@ impl Rack {
                         && body == j + 1
                         && axis < 3
                     {
-                        let angle = if part.kind.dc() {
-                            sim.motors[i].angle
-                        } else {
-                            sim.angles[i].to_radians()
-                        };
+                        let angle = drive::angle(part.kind, i, sim);
                         if m.model == TT {
-                            turn_tt(&mut mesh, angle as f64);
-                        } else {
-                            let mut dir = [0.; 3];
-                            dir[axis] = 1.;
-                            let mut spin = assembly::Pose::default();
-                            spin.rotate(dir, angle as f64, p.center);
-                            pose = pose.compose(spin);
+                            turn_tt(&mut mesh, angle);
+                        } else if let Some(shaft) = m.spindle(g, body, axis) {
+                            pose = pose.compose(shaft.rotation(angle));
                         }
                     }
                 }

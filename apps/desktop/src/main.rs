@@ -395,6 +395,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return Ok(Box::new(editor::Manual::new()));
             }
             let mut editor = editor::Editor::new(Studio::new(model));
+            if let Some(state) = &cc.wgpu_render_state {
+                editor.enable_gpu(state);
+            }
             if let [cmd, path] = args.as_slice()
                 && cmd == "--edit-sketch"
             {

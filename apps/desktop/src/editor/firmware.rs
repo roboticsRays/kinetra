@@ -4,6 +4,8 @@ use std::path::Path;
 use workspace::*;
 
 mod bridge;
+mod drive;
+mod rover;
 mod examples;
 mod modules;
 pub(super) use modules::Rack;
@@ -110,6 +112,7 @@ pub(super) struct Program {
     binding: Option<bridge::Dialog>,
     placement: placement::Placement,
     request_assembly: bool,
+    request_demo: bool,
     request_link: bool,
     request_model: bool,
     directory: Option<std::path::PathBuf>,
@@ -132,6 +135,7 @@ impl Default for Program {
             binding: None,
             placement: Default::default(),
             request_assembly: false,
+            request_demo: false,
             request_link: false,
             request_model: false,
             directory: None,

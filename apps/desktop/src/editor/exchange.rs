@@ -32,6 +32,8 @@ pub(super) fn supported(path: &Path) -> bool {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Stl {
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub lattice:Option<lattice::Recipe>,
     pub id: u64,
     pub name: String,
     source: Arc<Source>,
@@ -52,6 +54,7 @@ struct Render {
 impl PartialEq for Stl {
     fn eq(&self, other: &Self) -> bool {
         self.id == other.id
+            && self.lattice==other.lattice
             && self.name == other.name
             && (Arc::ptr_eq(&self.source, &other.source)
                 || self.source.unit == other.source.unit && self.source.data == other.source.data)
@@ -107,7 +110,10 @@ impl Source {
     }
     fn load(path: &Path, unit: f64) -> Result<Arc<Self>> {
         let bytes = read_limited(std::fs::File::open(path)?)?;
-        let render = Self::build(&bytes, unit)?;
+        Self::from_bytes(&bytes,unit)
+    }
+    fn from_bytes(bytes:&[u8],unit:f64)->Result<Arc<Self>>{
+        let render = Self::build(bytes, unit)?;
         let mut zip = ZlibEncoder::new(Vec::new(), Compression::fast());
         zip.write_all(&bytes)?;
         let data = STANDARD.encode(zip.finish()?);
@@ -125,6 +131,9 @@ impl Source {
     }
 }
 impl Stl {
+    pub(super) fn generated(id:u64,name:String,data:&[u8],recipe:lattice::Recipe)->Result<Self>{
+        Ok(Self{id,name,source:Source::from_bytes(data,1.)?,lattice:Some(recipe)})
+    }
     pub fn key(&self) -> String {
         format!("stl-{}", self.id)
     }
@@ -303,6 +312,18 @@ struct Solid {
     warning: bool,
     pieces: usize,
 }
+pub(super) fn pack_solid(raw: Vec<u8>) -> Result<String> {
+    if raw.len() as u64 > MAX_BYTES {
+        return Err("Геометрия одного тела превышает 64 МБ".into());
+    }
+    Ok(if raw.len() > 64_000 {
+        let mut zip = ZlibEncoder::new(Vec::new(), Compression::fast());
+        zip.write_all(&raw)?;
+        format!("zlib:{}", STANDARD.encode(zip.finish()?))
+    } else {
+        String::from_utf8(raw)?
+    })
+}
 impl Solid {
     fn build(
         title: String,
@@ -311,16 +332,7 @@ impl Solid {
         pieces: usize,
     ) -> Result<Self> {
         let raw = serde_json::to_vec(&body.try_record()?)?;
-        if raw.len() as u64 > MAX_BYTES {
-            return Err("Геометрия одного тела превышает 64 МБ".into());
-        }
-        let record = if raw.len() > 64_000 {
-            let mut zip = ZlibEncoder::new(Vec::new(), Compression::fast());
-            zip.write_all(&raw)?;
-            format!("zlib:{}", STANDARD.encode(zip.finish()?))
-        } else {
-            String::from_utf8(raw)?
-        };
+        let record = pack_solid(raw)?;
         let p = model3::record_part(record.clone(), 1).map_err(|e| format!("«{title}». {e}"))?;
         Ok(Self {
             title,
@@ -338,10 +350,14 @@ impl Solid {
         spec.component.name = self.title;
         Part {
             local_box: self.local_box,
+            local_shape: Default::default(),
+            mesh_box: Default::default(),
+            finish_cache: Default::default(),
             world_box: Default::default(),
             pick_body: Default::default(),
             local: None,
             local_body: Rc::new(self.body),
+            array_record: Default::default(),
             world_body: Default::default(),
             spec,
             mesh: self.mesh,
@@ -448,7 +464,7 @@ impl Editor {
                     .checked_add(1)
                     .ok_or("Недопустимый номер сетки")?;
                 let count = source.render.get().map_or(0, |r| r.mesh.triangles.len());
-                doc.views.meshes.push(Stl { id, name, source });
+                doc.views.meshes.push(Stl { id, name, source, lattice:None });
                 validate(&doc.views.meshes)?;
                 format!("Сетка STL добавлена · треугольников {count}")
             }

@@ -150,6 +150,16 @@ impl Editor {
         let Some(proj) = self.scene_projection(res.rect) else {
             return;
         };
+        self.doc.preview_projected_hit(res, h, proj);
+    }
+}
+impl Document {
+    pub(in crate::editor) fn preview_projected_hit(
+        &self,
+        res: &Response,
+        h: Hit,
+        proj: crate::view::Projection,
+    ) {
         if h.is_cut() {
             let [x, y, _] = proj.point(h.point.map(|v| v as f32));
             let paint = Painter::new(res.ctx.clone(), res.layer_id, res.rect);
@@ -160,7 +170,7 @@ impl Editor {
             );
             return;
         }
-        let m = &self.doc.parts[h.body].mesh;
+        let m = &self.parts[h.body].mesh;
         let paint = Painter::new(res.ctx.clone(), res.layer_id, res.rect);
         // Show the whole candidate through occluding faces. No document mutation on hover.
         let mut overlay = eframe::egui::Mesh::default();

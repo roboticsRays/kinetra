@@ -541,7 +541,8 @@ impl Editor {
                                 let shown = if on {
                                     !self.sk_ui.hide_sketch
                                 } else {
-                                    self.sketch_overlay.visible(&self.doc, id)
+                                    self.draft.as_ref().and_then(|d| d.sketch_visibility.get(&id))
+                                        .copied().unwrap_or_else(|| self.sketch_overlay.visible(&self.doc, id))
                                 };
                                 let (click, eye) = row(
                                     ui,
@@ -563,7 +564,11 @@ impl Editor {
                                         self.sk_ui.hide_sketch ^= true;
                                     }
                                 } else if eye || click {
-                                    self.sketch_overlay.show(id, !shown);
+                                    if let Some(d) = &mut self.draft {
+                                        d.sketch_visibility.insert(id, !shown);
+                                    } else {
+                                        self.sketch_overlay.show(id, !shown);
+                                    }
                                     self.texture = None;
                                 }
                             }

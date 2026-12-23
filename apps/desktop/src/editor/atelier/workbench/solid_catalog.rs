@@ -69,25 +69,23 @@ pub(super) const MODIFY: &[Row] = &[
     ("-", "", ""),
     ("%bom", "bom3", "Спецификация"),
 ];
+pub(super) const CAPTURE_POSITION: Row = ("%capture_position", "Save", "Закрепить положение");
+pub(super) const REVERT_POSITION: Row = ("%revert_position", "Undo2", "Вернуть изначальное положение");
 pub(super) const ASSEMBLE: &[Row] = &[
     ("%insert", "part3", "Вставить компонент"),
     ("%new", "newcube", "Новый компонент"),
-    ("%copy", "copy3", "Копировать с соединениями"),
-    ("-", "", ""),
-    ("%relations", "links", "Создать связи"),
-    ("%mate_align", "mateAlign", "Выравнивание"),
-    ("%mate_angle", "angle3", "Угол"),
-    ("%mate_center", "center3", "Центрирование"),
-    ("%mate_tangent", "tangent", "Касание"),
     ("-", "", ""),
     ("%joint", "joint3", "Соединение"),
     ("%inplace", "inplace3", "Соединение по месту"),
-    ("%origin", "datum3", "Начало координат соединения"),
     ("%rigid", "rigid3", "Жёсткая группа"),
     ("-", "", ""),
+    ("%joint_angle", "rotate3", "Задать угол поворота"),
     ("%drive", "drive3", "Привод соединений"),
     ("%link", "motion3", "Связь движений"),
     ("%study", "study3", "Исследование движения"),
+    ("-", "", ""),
+    CAPTURE_POSITION,
+    REVERT_POSITION,
     ("-", "", ""),
     ("%contacts", "contacts3", "Включить группы контактов"),
     ("%contact_all", "contactAll3", "Включить все контакты"),
@@ -182,7 +180,8 @@ pub(super) const SIMPLE: &[Row] = &[
     ("%bounding_solid", "bounds", "Заменить упрощённым телом"),
 ];
 pub(super) const VOLUME: &[Row] = &[
-    ("%cell_grid", "cell3", "Объёмная решётка"),
+    ("%volumetric", "cell3", "Объёмная решётка"),
+    ("%cell_grid", "cell3", "Сетка по эскизу"),
 ];
 pub(super) const LOOK: &[Row] = &[
     ("%top", "topView", "Сверху"),

@@ -8,6 +8,7 @@ pub(super) fn node(
     badge: Option<usize>,
     visible: Option<bool>,
     active: bool,
+    grounded: bool,
     h: f32,
 ) -> (Response, bool) {
     let (a, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
@@ -39,6 +40,21 @@ pub(super) fn node(
         );
     }
     solid_icon(ui, g, at + vec2(24., 0.), 17.);
+    if grounded {
+        let c = r.right_center() - vec2(11., 0.);
+        let pen = Stroke::new(1.7, BLUE);
+        let p = ui.painter();
+        p.circle_stroke(c + vec2(0., -5.5), 2., pen);
+        p.line_segment([c - vec2(0., 3.5), c + vec2(0., 7.)], pen);
+        p.line_segment([c + vec2(-4., -1.), c + vec2(4., -1.)], pen);
+        for side in [-1., 1.] {
+            let pt = |x: f32, y| c + vec2(side * x, y);
+            p.line_segment([c + vec2(0., 7.), pt(5., 5.)], pen);
+            p.line_segment([pt(5., 5.), pt(7., 1.)], pen);
+            p.line_segment([pt(7., 1.), pt(3.5, 2.)], pen);
+        }
+        r.max.x -= 24.;
+    }
     if let Some(n) = badge {
         let pill = Rect::from_center_size(r.right_center() - vec2(18., 0.), vec2(23., 20.));
         ui.painter().rect_filled(pill, 4., WASH);
@@ -104,39 +120,10 @@ pub(super) fn icon(p: &Part) -> &'static str {
         Some("revolve") => "revolve",
         Some("rib") => "rib",
         _ => {
-            use solidcraft_engine::kernel::api::record::brep::Surface;
             if let Some(pull) = &p.spec.pull {
                 return if pull.is_revolve() { "revolve" } else { "extrude" };
             }
-            if let Ok(body) = p.pick_geometry()
-                && let Ok(record) = body.try_record()
-            {
-                let mut count = 0;
-                let mut axis = [0.; 2];
-                for face in &record.faces {
-                    if let Surface::Cylinder { frame, .. } = &face.surface {
-                        count += 1;
-                        axis = [frame.x_axis[2], frame.y_axis[2]];
-                    }
-                }
-                if count >= 16 {
-                    return "Bolt";
-                }
-                if count > 0 {
-                    let z = axis[0].hypot(axis[1]);
-                    return if z < 0.001 {
-                        "cylinder"
-                    } else if z < 0.999 {
-                        "pipe"
-                    } else {
-                        "revolve"
-                    };
-                }
-                if record.faces.len() == 5 || record.faces.len() == 7 {
-                    return "rib";
-                }
-            }
-            "box"
+            p.geometry_icon()
         }
     }
 }
@@ -333,7 +320,7 @@ impl Editor {
             ScrollArea::horizontal().id_salt("md-track").show(ui, |ui| {
                 let mut x = ui.min_rect().left();
                 let w = step + 4.;
-                for (j, (id, g, t)) in self.ribbon_events().into_iter().enumerate() {
+                for (j, (id, g, t, excluded)) in self.ribbon_events().into_iter().enumerate() {
                     if k == j {
                         ui.painter()
                             .vline(x, y - 13. ..=y + 13., Stroke::new(2., MUTED));
@@ -350,6 +337,30 @@ impl Editor {
                         i.is_some_and(|i| self.body_highlighted(i)),
                         20.,
                     );
+                    if let Some((step, disabled)) = excluded
+                        && enabled
+                    {
+                        res.context_menu(|ui| {
+                            if ui
+                                .button(if disabled {
+                                    "Исключить тело"
+                                } else {
+                                    "Вернуть тело"
+                                })
+                                .clicked()
+                            {
+                                if let Err(err) = self.toggle_history_step(step) {
+                                    self.message = err.to_string();
+                                }
+                                ui.close_menu();
+                            }
+                        });
+                    }
+                    else if enabled && res.secondary_clicked() {
+                        if let Some(id) = self.configuration_body_at(j) {
+                            self.open_configuration("variants", Some(id));
+                        }
+                    }
                     if res.clicked() && enabled {
                         if let Some(i) = i {
                             self.pick_group(vec![i]);

@@ -130,7 +130,7 @@ pub(super) fn measure(
                     while s.ends_with('0') && s.len() - s.find('.').unwrap() - 1 > decimals {
                         s.pop();
                     }
-                    s.replace('.', ",")
+                    s.trim_end_matches('.').replace('.', ",")
                 })
                 .custom_parser(|s| {
                     s.trim()

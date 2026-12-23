@@ -104,6 +104,28 @@ fn motor_controller_has_stop_in_the_middle() {
 }
 
 #[test]
+fn tt_wheel_brakes_and_holds_before_each_reversal() {
+    let scene = Scene::decode(include_str!(
+        "../../../examples/TTWheel/Arduino/TTWheel.sldrcircuit"
+    ))
+    .unwrap();
+    let sketch = compile(include_str!(
+        "../../../examples/TTWheel/Arduino/TTWheel.ino"
+    ))
+    .unwrap();
+    let mut sim = Simulation::new(sketch, &scene).unwrap();
+    for speed in [42., -42., 42.] {
+        sim.advance(&scene, 1000).unwrap();
+        assert!((sim.motors[1].rpm - speed).abs() < 0.1);
+        sim.advance(&scene, 2300).unwrap();
+        assert_eq!(sim.motors[1].rpm, 0.);
+        let stopped = sim.motors[1].angle;
+        sim.advance(&scene, 600).unwrap();
+        assert_eq!(sim.motors[1].angle, stopped);
+    }
+}
+
+#[test]
 fn dual_drive_turns_reverses_and_brakes() {
     let (scene, mut sim) = example!("TwinDrive");
     for (ms, left, right) in [
