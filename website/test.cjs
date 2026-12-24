@@ -59,20 +59,45 @@ async function run(){
     assert.equal(await page.locator('nav').isVisible(),false);
     await page.locator('.foot a[href="#top"]').first().click();
     await shot('phone-full',true);
-    for(const width of [390,1280]){
+    const gallery = {
+      model: ['hinge.png','model.png'],
+      sketch: ['plate.png','sketch.png'],
+      drawing: ['drawing.png','drawing-dark.png'],
+      arduino: ['blink.png','arduino.png']
+    };
+    for (const width of [320,390,761,941,1280]) {
       await page.setViewportSize({width,height:900});
-      for(const id of ['model','sketch','drawing','arduino']){
+      for(const [id,files] of Object.entries(gallery)){
         await page.locator('#'+id).click();
-        await page.locator('#shot').evaluate(el=>el.decode());
-        assert.equal(await page.locator('#shot').getAttribute('src'),id+'.png');
-        await page.locator('.screen').click();
-        await page.locator('dialog[open] img').evaluate(el=>el.decode());
-        await page.locator('dialog img').click();
-        await page.keyboard.press('Escape');
-        assert.equal(await page.locator('dialog[open]').count(),0);
+        const choices = page.locator('#feature-file button');
+        assert.equal(await choices.count(), files.length);
+        for (const [i,file] of files.entries()) {
+          if (i) await choices.nth(i).click();
+          assert.equal(await choices.nth(i).getAttribute('aria-pressed'),'true');
+          const img=page.locator('#shot');
+          assert.equal(await img.getAttribute('src'),file);
+          await img.evaluate(el=>el.decode());
+          assert.ok(await img.evaluate(el=>el.naturalWidth>=1200 && Math.abs(el.clientHeight-el.clientWidth*el.naturalHeight/el.naturalWidth)<1));
+          assert.ok(await page.locator('#showcase').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+          if (id==='drawing' && [390,1280].includes(width)) {
+            await page.locator('#features').screenshot({path:path.join(preview,width+'-'+file)});
+          }
+          if (![390,1280].includes(width)) continue;
+          await page.locator('.screen').click();
+          const full=page.locator('dialog[open] img');
+          await full.evaluate(el=>el.decode());
+          assert.equal(await full.evaluate(el=>el.src),await img.evaluate(el=>el.src));
+          assert.equal(await full.getAttribute('alt'),await img.getAttribute('alt'));
+          await full.click();
+          assert.equal(await page.locator('dialog.zoom').count(),1);
+          await page.keyboard.press('Escape');
+          assert.equal(await page.locator('dialog[open]').count(),0);
+        }
       }
       await page.locator('#arduino').press('ArrowRight');
       assert.equal(await page.locator('[aria-selected=true]').getAttribute('id'),'model');
+      assert.equal(await page.locator('#shot').getAttribute('src'),'model.png');
+      if (![390,1280].includes(width)) { await page.reload(); continue; }
       await page.locator('.quick-list a[href="#arch"]').click();
       assert.equal(new URL(page.url()).hash, '#arch');
       await page.locator('#arch details').first().locator('summary').click();
@@ -80,7 +105,13 @@ async function run(){
       await page.locator('#start').scrollIntoViewIfNeeded();
       await page.locator('#start').screenshot({path:path.join(preview,'install-'+width+'.png')});
       await page.goto(base);
+      await page.reload();
     }
+    await page.goto(base+'#drawing');
+    await page.reload();
+    assert.equal(await page.locator('[aria-selected=true]').getAttribute('id'),'drawing');
+    assert.equal(await page.locator('#shot').getAttribute('src'),'drawing.png');
+    await page.goto(base);
     const links=await page.locator('a').evaluateAll(nodes=>[...new Set(nodes.map(n=>n.getAttribute('href')))]);
     for(const link of links){
       if(link.startsWith('#'))assert.equal(await page.locator(link).count(),1,link);

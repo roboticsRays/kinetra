@@ -80,10 +80,14 @@ h2{font-size:clamp(37px,3.4vw,50px);font-weight:675;line-height:1.14;letter-spac
 .description{gap:30px;margin:26px 0 31px}
 .description p{max-width:760px;line-height:1.55;min-height:3.1em}
 .description span{color:var(--sub);font-size:15px;white-space:nowrap}
+.description .switch{flex-shrink:0;width:fit-content}
+.description .switch button{justify-content:center;min-height:38px}
+.description .switch button[aria-pressed=false]:hover{background:#f4f8ff}
+.preview-note{font-size:14px;color:var(--sub);margin-top:16px}
 code{font:normal .94em/1.5 var(--mono);background:#eff4fb;color:#24426b;border-radius:5px;padding:2px 6px;overflow-wrap:anywhere}
 .screen,.paper{display:block;position:relative;overflow:hidden;width:100%;border:1px solid #cfddef;border-radius:14px;box-shadow:0 12px 40px #234d8d12,0 3px 6px #173a7011}
 .screen{cursor:zoom-in;background:#eef3fb}
-.screen img{width:100%;aspect-ratio:5/3;object-fit:contain}
+.screen img{width:100%;aspect-ratio:auto 8/5;object-fit:contain}
 .screen span,.close{display:grid;place-items:center;position:absolute;right:20px;bottom:20px;width:44px;height:44px;border:1px solid var(--line);box-shadow:0 3px 13px #17355c21;border-radius:9px;background:#fff;color:var(--blue)}
 .screen:hover span,.close:hover{background:var(--blue);color:white}
 #example{background:#f2f7fe;border-block:1px solid var(--line)}
@@ -185,6 +189,9 @@ html:has(dialog[open]){overflow:hidden}
   .description{display:block;margin-bottom:20px}
   .description p{max-width:none;min-height:0;margin-bottom:10px}
   .description span{font-size:14px}
+  .description .switch{width:100%;margin-top:16px}
+  .description .switch button{flex:1;font-size:14px;min-height:40px;padding-inline:5px}
+  .preview-note{font-size:13px;margin-top:12px}
   .screen{border-radius:7px}
   .screen span{bottom:8px;right:8px;width:36px;height:36px}
   .sample{display:flex;flex-direction:column;align-items:stretch;gap:25px}

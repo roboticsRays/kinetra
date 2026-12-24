@@ -32,42 +32,84 @@ for (const button of controls) {
   });
 }
 
-const features = {
-  model: {
-    text: document.querySelector('#feature-text').textContent,
-    alt: document.querySelector('#shot').alt,
-    file: 'Манипулятор'
-  },
-  sketch: {
-    text: 'Постройте контур из дуг и отрезков. Задайте размеры и связи, чтобы при изменении радиуса отверстия оставались на общей оси.',
-    alt: 'Эскиз с двумя монтажными отверстиями, осями и размерными линиями',
-    file: 'Эскиз фланца'
-  },
-  drawing: {
-    text: 'Разместите на листе три связанных вида, добавьте размеры и заполните основную надпись. Экспортируйте чертёж в PDF или SVG.',
-    alt: 'Лист А3 с тремя видами детали и параметрами оформления по ЕСКД',
-    file: 'Фланец'
-  },
-  arduino: {
-    text: 'Подключите сервопривод SG90 к Arduino Nano. В примере «SG90 через Serial» отправьте угол через монитор порта и проследите за поворотом рычага.',
-    alt: 'Симулятор Arduino Nano с подключённым сервоприводом SG90',
-    file: 'SG90 через Serial'
-  }
-};
 const tabs = Array.from(document.querySelectorAll('[role=tab]'));
 const screenImage = document.querySelector('#shot');
+const caption = document.querySelector('#feature-text');
+const examples = document.querySelector('#feature-file');
+const panel = document.querySelector('#showcase');
+const housing = {
+  text: 'На разрезе А–А видно ступенчатое отверстие в корпусе. Выносной элемент Б показывает кромку в масштабе 2,5:1.',
+  alt: 'Чертёж корпуса КНТ.104.012 на листе А3 с разрезом, размерами и выносным элементом Б',
+  preview: true
+};
+const features = {
+  model: [
+    {label: 'Шарнир', src: 'hinge.png', preview: true,
+     text: 'Закрепите основание и соедините его с планкой. Поверните планку вокруг оси шарнира и зафиксируйте нужное положение.',
+     alt: 'Синяя планка поворачивается вокруг оси шарнира на неподвижном основании'},
+    {label: 'Манипулятор', src: 'model.png', text: caption.textContent, alt: screenImage.alt}
+  ],
+  sketch: [
+    {label: 'Пластина', src: 'plate.png', preview: true,
+     text: 'Расположите центры трёх отверстий на одной оси. Задайте диаметр каждого отверстия прямо на эскизе.',
+     alt: 'Эскиз пластины с тремя отверстиями диаметром 14, 16 и 30 мм'},
+    {label: 'Фланец', src: 'sketch.png',
+     text: 'Постройте контур фланца из дуг и отрезков. Задайте размеры и связи, чтобы при изменении радиуса отверстия оставались на общей оси.',
+     alt: 'Эскиз фланца с двумя монтажными отверстиями, осями и размерными линиями'}
+  ],
+  drawing: [
+    {...housing, label: 'Светлая тема', src: 'drawing.png', alt: housing.alt + ' в светлой теме'},
+    {...housing, label: 'Тёмная тема', src: 'drawing-dark.png', alt: housing.alt + ' в тёмной теме'}
+  ],
+  arduino: [
+    {label: 'Светодиод', src: 'blink.png', preview: true,
+     text: 'Подключите светодиод через резистор к выводу D13 на Arduino Uno. Измените задержку в коде Blink и проверьте, как меняется частота мигания.',
+     alt: 'Схема Arduino Uno со светодиодом на макетной плате и код программы Blink'},
+    {label: 'Сервопривод', src: 'arduino.png',
+     text: 'Подключите сервопривод SG90 к Arduino Nano. Отправьте угол через монитор порта и проследите за поворотом рычага.',
+     alt: 'Симулятор Arduino Nano с подключённым сервоприводом SG90'}
+  ]
+};
+const note = document.createElement('p');
+note.className = 'preview-note';
+note.textContent = 'Снимок из тестовой сборки. В текущем выпуске интерфейс может отличаться.';
+panel.append(note);
+examples.classList.add('switch');
+examples.setAttribute('role', 'group');
+const selected = new Map();
+function showExample(tab, index) {
+  const item = features[tab.id][index];
+  selected.set(tab, index);
+  caption.textContent = item.text;
+  screenImage.src = item.src;
+  screenImage.alt = item.alt;
+  note.hidden = !item.preview;
+  Array.from(examples.children).forEach((button, i) => button.setAttribute('aria-pressed', i === index));
+}
 function showFeature(tab) {
-  const item = features[tab.id];
   for (const el of tabs) {
     el.tabIndex = el === tab ? 0 : -1;
     el.setAttribute('aria-selected', el === tab);
   }
-  document.querySelector('#showcase').setAttribute('aria-labelledby', tab.id);
-  document.querySelector('#feature-text').textContent = item.text;
-  document.querySelector('#feature-file code').textContent = item.file;
-  screenImage.src = tab.id + '.png';
-  screenImage.alt = item.alt;
+  panel.setAttribute('aria-labelledby', tab.id);
+  examples.setAttribute('aria-label', tab.id === 'drawing' ? 'Тема чертежа' : 'Пример проекта');
+  examples.replaceChildren(...features[tab.id].map((item, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = item.label;
+    button.addEventListener('click', () => showExample(tab, index));
+    return button;
+  }));
+  showExample(tab, selected.get(tab) ?? 0);
 }
+function tabFromHash() {
+  return tabs.find(tab => '#' + tab.id === location.hash);
+}
+showFeature(tabFromHash() || tabs[0]);
+window.addEventListener('hashchange', () => {
+  const tab = tabFromHash();
+  if (tab) showFeature(tab);
+});
 tabs.forEach((tab, i) => {
   tab.addEventListener('click', () => showFeature(tab));
   tab.addEventListener('keydown', event => {

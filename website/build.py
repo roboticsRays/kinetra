@@ -12,10 +12,12 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUTPUT = ROOT / "output"
 SCREENS = {
-    "model.png": "Kinetra-desktop/00-3D-100.png",
-    "sketch.png": "Kinetra-desktop/flange-100.png",
-    "drawing.png": "Kinetra-desktop/workspace-drawing-100.png",
-    "arduino.png": "Kinetra-desktop/serial-sg90-100.png",
+    "model.png": OUTPUT / "Kinetra-desktop/00-3D-100.png",
+    "sketch.png": OUTPUT / "Kinetra-desktop/flange-100.png",
+    "arduino.png": OUTPUT / "Kinetra-desktop/serial-sg90-100.png",
+    **{name: HERE / "screens" / name for name in (
+        "hinge.png", "plate.png", "drawing.png", "drawing-dark.png", "blink.png",
+    )},
 }
 
 
@@ -97,7 +99,7 @@ def build(pack):
         check(json.loads(files["flange.sldrcad"]) == json.loads((ROOT / "examples/flange.sldrcad").read_bytes()),
               "Flange geometry differs from the project")
     for filename_local, path in SCREENS.items():
-        files[filename_local] = (ROOT / "output" / path).read_bytes()
+        files[filename_local] = path.read_bytes()
     for path in ["style.css", "site.js", "hub.webp", "collar.webp", "base.webp", "flange.svg"]:
         files[path] = (HERE / path).read_bytes()
     for leaf in ["kinetra-logo.png", "kinetra-icon.png"]:
