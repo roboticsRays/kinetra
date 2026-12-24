@@ -72,6 +72,32 @@ impl Part {
         }
     }
 
+    // Rotating the corners of a box around a disk enlarges it by up to
+    // sqrt(2). Bound a proven solid of revolution by its enclosing cylinder
+    // instead. Only use an axis aligned to a local basis vector, so the
+    // exact local bounds give both the radius and both axial end planes.
+    pub(super) fn axial_bounds(&self, (lo, hi): BodyBox) -> Option<BodyBox> {
+        let axis = self.shape_info().axis?;
+        let k = BASIS
+            .iter()
+            .position(|&n| axis.n == n || axis.n == mul(n, -1.))?;
+        let (a, b) = ((k + 1) % 3, (k + 2) % 3);
+        let extent = |i: usize| (hi[i] - axis.p[i]).abs().max((lo[i] - axis.p[i]).abs());
+        let radius = extent(a).max(extent(b));
+        let pose = self.spec.component.pose;
+        let end = |v| {
+            let mut p = axis.p;
+            p[k] = v;
+            pose.point(p)
+        };
+        let (p, q) = (end(lo[k]), end(hi[k]));
+        let width = |j: usize| radius * pose.r[a][j].hypot(pose.r[b][j]);
+        Some((
+            std::array::from_fn(|j| p[j].min(q[j]) - width(j)),
+            std::array::from_fn(|j| p[j].max(q[j]) + width(j)),
+        ))
+    }
+
     pub(super) fn same_axial_placement(&self, now: Pose, old: Pose) -> bool {
         self.shape_info().axis.is_some_and(|axis| {
             // Rotating about an offset point can leave an ulp of axial drift
@@ -116,5 +142,18 @@ fn rotational_symmetry_only_skips_concentric_motion() -> Result<()> {
     assert!(Rc::ptr_eq(&ring.local_shape, &tilted.local_shape));
     assert_eq!(ring.geometry_icon(), "cylinder");
     assert_eq!(tilted.geometry_icon(), "pipe");
+    for angle in [0.1, 0.7, 1.8, 3.4] {
+        let mut s = ring.spec.clone();
+        s.component
+            .pose
+            .rotate(unit([1., 2., 3.]), angle, [4., -7., 3.]);
+        let moved = ring.with_local_geometry(s)?;
+        let (lo, hi) = moved.axial_bounds(moved.local_box.unwrap()).unwrap();
+        let (u, v) = moved.body()?.bounds()?;
+        for j in 0..3 {
+            assert!(lo[j] <= u[j] + 1e-7 && hi[j] >= v[j] - 1e-7);
+        }
+    }
+    assert!(plate.axial_bounds(plate.local_box.unwrap()).is_none());
     Ok(())
 }

@@ -44,6 +44,7 @@ impl Editor {
         else {
             return;
         };
+        if ctl.finish.hidden {ctl.missing=None;}
         if ctl.finish.hidden || ctl.slot.is_none() && ctl.picked.is_empty() {
             if ctl.finish.last.take().is_some() {
                 ctl.finish.part = None;
@@ -74,10 +75,21 @@ impl Editor {
         }
         ctl.finish.last = Some(key);
         ctl.error.clear();
-        let trial = self.detail_spec(i).and_then(|spec| spec.make());
+        self.controls.missing=None;
+        let trial = self.detail_spec(i).and_then(|spec| spec.make().map_err(|e|{
+            if e.is::<binding::Failure>() {
+                let mut trial=self.doc.clone();
+                if let Ok(part)=trial.parts[i].with_local_geometry(spec) {
+                    trial.parts[i]=Rc::new(part);
+                    return binding::capture(e,&trial);
+                }
+            }
+            e
+        }));
         self.controls.finish.part = match trial {
             Ok(p) => Some(Rc::new(p)),
             Err(err) => {
+                self.controls.missing=binding::failure(&*err);
                 self.controls.error = err.to_string();
                 None
             }
@@ -135,7 +147,7 @@ impl Editor {
                         first = Some(at);
                     }
                     let label = xy(at) + vec2(-10., -10.);
-                    p.circle_filled(label, 10., BLUE);
+                    p.circle_filled(label, 10., ui.colors().accent);
                     p.text(
                         label,
                         Align2::CENTER_CENTER,

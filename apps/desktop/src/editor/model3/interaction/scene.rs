@@ -336,13 +336,13 @@ impl Editor {
                     r.center_bottom() - vec2(0., 40.),
                     vec2((r.width() - 16.).clamp(10., 440.), 36.),
                 );
-                p.rect_filled(rect, 6., Color32::WHITE);
+                p.rect_filled(rect, 6., ui.colors().panel);
                 p.text(
                     rect.center(),
                     Align2::CENTER_CENTER,
                     s,
                     FontId::proportional(14.),
-                    INK,
+                    ui.colors().ink,
                 );
             }
             self.model_tool = Some(m);

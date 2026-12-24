@@ -322,6 +322,8 @@ impl SavedSurface {
 pub(in crate::editor) struct Anchor {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     witness: Option<Point>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    patch:Option<Box<face::PlaneAnchor>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     round: Option<RoundSupport>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -358,7 +360,9 @@ impl Op {
         if e.doc.selected != Some(i) {
             return;
         }
-        let part = &e.doc.parts[i];
+        self.attach_hit(&e.doc.parts[i],e.current_hit(),e.face.as_ref());
+    }
+    pub(in crate::editor) fn attach_hit(&mut self,part:&Part,hit:Option<viewport::Hit>,support:Option<&Support>) {
         let allowed = ["face", "faces", "position"]
             .iter()
             .any(|key| self.args.get(key).is_some());
@@ -366,19 +370,20 @@ impl Op {
             return;
         }
         self.anchor = None;
-        if let Some(h) = e.current_hit() {
+        if let Some(h) = hit {
             let inv = assembly::Pose::default().relative(part.spec.component.pose);
             self.set_point(inv.point(h.point));
-        } else if let Some(f) = &e.face {
+        } else if let Some(f) = support {
             let next = Self::new(&self.key, Some(f));
             if let Some(p) = next.point() {
                 self.set_point(p)
             }
         }
-        if let Some(f) = &e.face {
+        if let Some(f) = support {
             let n = f.frame[2];
             let z = dot(n, f.frame[3]);
             self.anchor = Some(Anchor {
+                patch:face::PlaneAnchor::capture(part.local(),f.id).ok().map(Box::new),
                 witness: f.witness().map(|[a, b]| {
                     let [u, v, _, o] = f.frame;
                     std::array::from_fn(|j| o[j] + a * u[j] + b * v[j])
@@ -390,7 +395,7 @@ impl Op {
                 level: z,
                 outer: (extent(part.local(), n) - z).abs() < 1e-5,
             });
-        } else if let Some(h) = e.current_hit()
+        } else if let Some(h) = hit
             && let Some(n) = h.normal
             && let Ok(b) = part.pick_geometry()
             && let Ok(r) = b.try_record()
@@ -403,6 +408,7 @@ impl Op {
                 let normal = minus(inv.point(n), inv.t);
                 self.anchor = Some(Anchor {
                     witness: None,
+                    patch:None,
                     round,
                     lathe,
                     normal,
@@ -436,6 +442,23 @@ impl Op {
                 "split_body" | "split_result" | "snapshot"
             )
     }
+    pub(in crate::editor) fn editable_face_count(&self)->usize{
+        if matches!(self.key.as_str(),"shell"|"offset_face"|"draft"|"replace_face"|"split_face"|"dogbone"){
+            self.args["faces"].as_array().map_or(0,Vec::len)
+        }else{0}
+    }
+    // Older and multi-face operations store a point per patch. Only report
+    // missing patches, never turn a kernel/size error into a reference error.
+    fn missing_patch(&self,body:&solidarcad_step::Body)->Option<usize>{
+        if self.editable_face_count()==0{return None}
+        let b=kernel::Body::from_record(body.to_record().ok()?.0).ok()?;
+        let n=b.try_record().ok()?.faces.len();
+        for (index,p) in self.args["faces"].as_array()?.iter().enumerate(){
+            let point:Point=serde_json::from_value(p.clone()).ok()?;
+            if !(0..n).any(|j|b.face_normal_at(j,point.into()).ok().flatten().is_some()){return Some(index)}
+        }
+        None
+    }
     pub(in crate::editor) fn on_stage(
         &self,
         spec: &Profile,
@@ -444,8 +467,15 @@ impl Op {
         mesh: &Mesh,
     ) -> Result<(solidarcad_step::Body, f64)> {
         let Some(link) = &self.anchor else {
-            return self.build(spec, Some(body));
+            return self.build(spec, Some(body)).map_err(|e|{
+                if let Some(i)=self.missing_patch(body){binding::mark(binding::Slot::FaceAt(i),e)}else{e}
+            });
         };
+        let op = self.resolve_anchor(spec, stage, body, mesh, link)
+            .map_err(|err| binding::mark(binding::Slot::Face,err))?;
+        op.build(spec, Some(body))
+    }
+    fn resolve_anchor(&self,spec:&Profile,stage:u64,body:&solidarcad_step::Body,mesh:&Mesh,link:&Anchor)->Result<Self> {
         let n = link.normal;
         if (dot(n, n) - 1.).abs() > 1e-6 || !spec.follows(stage, link.predecessor) {
             return Err("Исходный шаг опоры недоступен. Перевыберите грань".into());
@@ -467,12 +497,12 @@ impl Op {
             }
             let mut op = self.clone();
             op.set_point(lathe.resolve(&kernel::Body::from_record(body.to_record()?.0)?, n, p)?);
-            return op.build(spec, Some(body));
+            return Ok(op);
         }
         if let Some(round) = &link.round {
             let mut op = self.clone();
             op.set_point(round.resolve(&kernel::Body::from_record(body.to_record()?.0)?, n, p)?);
-            return op.build(spec, Some(body));
+            return Ok(op);
         }
         let level = if link.outer {
             extent(mesh, n)
@@ -500,7 +530,10 @@ impl Op {
                 if let Some(w) = witness
                     && b.face_normal_at(i, w.into())?.is_none()
                 {
-                    return Err("Точка операции и исходная опора теперь на разных участках. Перевыберите грань".into());
+                    let same_patch=link.patch.as_ref().is_some_and(|patch|{
+                        patch.original_at(link.witness) && patch.resolve(mesh).is_ok_and(|id|id as usize==i)
+                    });
+                    if !same_patch{return Err("Точка операции и исходная опора теперь на разных участках. Перевыберите грань".into());}
                 }
                 count += 1;
             }
@@ -510,7 +543,7 @@ impl Op {
         }
         let mut op = self.clone();
         op.set_point(q);
-        op.build(spec, Some(body))
+        Ok(op)
     }
     pub(super) fn cut_count(&self) -> Result<usize> {
         match self.args.get("cuts") {
@@ -598,14 +631,14 @@ impl Op {
             fields.entry("offset").or_insert(json!(0.0));
         }
         if let Err(err) = self.chain_menu(ui, e, i) {
-            ui.colored_label(Color32::DARK_RED, err.to_string());
+            ui.colored_label(ui.colors().error, err.to_string());
         }
         if let Err(err) = self.cutter_controls(ui, e, i) {
-            ui.colored_label(Color32::DARK_RED, err.to_string());
+            ui.colored_label(ui.colors().error, err.to_string());
         }
         if self.args["plane"] == "chain" {
             if let Err(err) = self.chain_controls(ui) {
-                ui.colored_label(Color32::DARK_RED, err.to_string());
+                ui.colored_label(ui.colors().error, err.to_string());
             }
             return;
         }
@@ -633,7 +666,7 @@ impl Op {
             }
             if bounded {
                 if let Err(err) = self.patch_controls(ui, e) {
-                    ui.colored_label(Color32::DARK_RED, err.to_string());
+                    ui.colored_label(ui.colors().error, err.to_string());
                 }
                 ui.small("Выберите примыкающие грани одного тела. Их общая поверхность должна пройти насквозь.");
             } else {
@@ -910,6 +943,17 @@ impl Op {
         let data = exchange::snapshot_json(&src.record)?;
         let (body, _) =
             solidarcad_step::Body::from_record(&serde_json::from_slice(&data)?, false)?;
+        if self.key=="snapshot" && (self.args.get("_offset").is_some() || self.args.get("_rotation").is_some()) {
+            let mut pose=assembly::Pose::default();
+            let angles:[f64;3]=serde_json::from_value(self.args.get("_rotation").cloned().unwrap_or(json!([0,0,0])))?;
+            for (i,a) in angles.into_iter().enumerate(){
+                let mut axis=[0.;3];axis[i]=1.;
+                pose.rotate(axis,a.to_radians(),[0.;3]);
+            }
+            pose.t=serde_json::from_value(self.args.get("_offset").cloned().unwrap_or(json!([0,0,0])))?;
+            pose.validate()?;
+            pose.apply(&body)?;
+        }
         let v = body.volume(1e-9)?;
         if !v.is_finite() || v <= 0. {
             return Err("Недопустимый объём".into());

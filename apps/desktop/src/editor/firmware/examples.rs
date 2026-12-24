@@ -316,7 +316,7 @@ impl Program {
             return;
         }
         let result = CentralPanel::default()
-            .frame(white(16))
+            .frame(panel_frame(ctx, 16))
             .show(ctx, |ui| self.gallery.show(ui))
             .inner;
         if let Some((item, run)) = result {
@@ -348,7 +348,7 @@ impl Gallery {
                 RichText::new("Примеры Arduino")
                     .size(21.)
                     .strong()
-                    .color(INK),
+                    .color(ui.colors().ink),
             );
             ui.add_space(12.);
             for group in [ALL, LIGHT, ANALOG, MOTION, NANO, ASSEMBLIES] {
@@ -358,7 +358,7 @@ impl Gallery {
                 ui.add_space(ui.available_size_before_wrap().x - 274.);
             }
             Frame::new()
-                .stroke(Stroke::new(1., LINE))
+                .stroke(Stroke::new(1., ui.colors().line))
                 .corner_radius(6.)
                 .inner_margin(5)
                 .show(ui, |ui| {
@@ -386,7 +386,7 @@ impl Gallery {
         ui.add_space(3.);
         ui.label(
             RichText::new("Нажмите на схему, чтобы открыть её вместе со скетчем в новой вкладке.")
-                .color(MUTED),
+                .color(ui.colors().muted),
         );
         ui.add_space(8.);
         let query = self.query.to_lowercase();
@@ -465,7 +465,7 @@ fn card(
     let p = ui.painter();
     let line = r.bottom() - 64.;
     let image = Rect::from_min_max(r.min, pos2(r.right(), line));
-    p.rect_filled(r, 10., WASH);
+    p.rect_filled(r, 10., ui.colors().wash);
     p.rect_filled(
         Rect::from_min_max(image.left_bottom(), r.max),
         CornerRadius {
@@ -474,13 +474,13 @@ fn card(
             sw: 10,
             se: 10,
         },
-        WHITE,
+        ui.colors().panel,
     );
-    p.hline(r.x_range(), line, Stroke::new(1., LINE));
+    p.hline(r.x_range(), line, Stroke::new(1., ui.colors().line));
     p.rect_stroke(
         r,
         10.,
-        Stroke::new(1., if active { BLUE } else { LINE }),
+        Stroke::new(1., if active { ui.colors().accent } else { ui.colors().line }),
         StrokeKind::Inside,
     );
     if let Some(sample) = item.assembly() {
@@ -515,11 +515,11 @@ fn card(
     } else {
         preview.paint_preview(p, image.shrink(5.));
     }
-    p.rect_filled(play_rect, 8., if play.hovered() { BLUE } else { PALE });
+    p.rect_filled(play_rect, 8., if play.hovered() { BLUE } else { ui.colors().active });
     let c = play_rect.center();
     p.add(Shape::convex_polygon(
         vec![c + vec2(-4., -7.), c + vec2(7., 0.), c + vec2(-4., 7.)],
-        if play.hovered() { WHITE } else { BLUE },
+        if play.hovered() { WHITE } else { ui.colors().accent },
         Stroke::NONE,
     ));
     let text = p.with_clip_rect(Rect::from_min_max(
@@ -527,8 +527,8 @@ fn card(
         pos2(play_rect.left() - 5., r.bottom()),
     ));
     for (s, y, font, col) in [
-        (item.title, 21., 16., if active { BLUE } else { INK }),
-        (item.detail, 43., 13., MUTED),
+        (item.title, 21., 16., if active { ui.colors().accent } else { ui.colors().ink }),
+        (item.detail, 43., 13., ui.colors().muted),
     ] {
         text.text(
             pos2(r.left() + 15., line + y),

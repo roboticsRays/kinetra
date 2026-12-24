@@ -98,8 +98,8 @@ impl Form<'_> {
                 self.ui,
                 r,
                 5.,
-                if on { PALE } else { WHITE },
-                if on { BLUE } else { BORDER },
+                if on { self.ui.colors().active } else { self.ui.colors().panel },
+                if on { self.ui.colors().accent } else { self.ui.colors().border },
             );
             let cap = ((r.width() - 16.) / 7.6).max(5.) as usize;
             let text = if name.chars().count() > cap {
@@ -113,7 +113,7 @@ impl Form<'_> {
                 &text,
                 12.5,
                 on,
-                if on || selected.is_some() { BLUE } else { NAVY },
+                if on || selected.is_some() { self.ui.colors().accent } else { self.ui.colors().ink },
             );
             let response = hit(self.ui, r, ("anchor", i), true);
             if response.clicked() {
@@ -151,10 +151,10 @@ impl Form<'_> {
                         self.ui,
                         a,
                         4.,
-                        if res.hovered() { PALE } else { TINT },
-                        BORDER,
+                        if res.hovered() { self.ui.colors().active } else { self.ui.colors().wash },
+                        self.ui.colors().border,
                     );
-                    center(self.ui, a.center(), name, 12., false, NAVY);
+                    center(self.ui, a.center(), name, 12., false, self.ui.colors().ink);
                     if res.clicked() {
                         d.select_anchor(i, picks::base(e, need, j));
                     }
@@ -170,7 +170,7 @@ impl Form<'_> {
             }
             for (i, t) in ["X", "Y", "Z"].iter().enumerate() {
                 let a = self.field(t);
-                outline(self.ui, a, 5., WHITE, BORDER);
+                outline(self.ui, a, 5., self.ui.colors().panel, self.ui.colors().border);
                 let res = self.ui.put(
                     a.shrink2(vec2(8., 4.)),
                     TextEdit::singleline(&mut d.geo.coords[i])
@@ -189,10 +189,10 @@ impl Form<'_> {
                 self.ui,
                 world,
                 5.,
-                if reset.hovered() { PALE } else { WHITE },
-                BORDER,
+                if reset.hovered() { self.ui.colors().active } else { self.ui.colors().panel },
+                self.ui.colors().border,
             );
-            center(self.ui, world.center(), "Мировая система", 13., false, BLUE);
+            center(self.ui, world.center(), "Мировая система", 13., false, self.ui.colors().accent);
             if reset.clicked() {
                 d.reset_construction(e, "ucs");
                 d.geo.coords = std::array::from_fn(|_| "0".to_string());

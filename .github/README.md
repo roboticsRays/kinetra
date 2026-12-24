@@ -2,19 +2,23 @@
 
 Настольная САПР для Windows, РЕД ОС и Arch Linux. В «Кинетре» можно построить деталь по эскизу, проверить движение сборки, оформить чертёж по ЕСКД и запустить схему Arduino в симуляторе.
 
-[Сайт Кинетры](https://kinetra3d.ru/) · [Что нового в 0.8.0-preview.12](https://github.com/roboticsRays/kinetra/releases/tag/v0.8.0-preview.12) · [Все выпуски](https://github.com/roboticsRays/kinetra/releases)
+[Сайт Кинетры](https://kinetra3d.ru/) · [Что нового в 0.8.0-preview.13](https://github.com/roboticsRays/kinetra/releases/tag/v0.8.0-preview.13) · [Все выпуски](https://github.com/roboticsRays/kinetra/releases)
 
-## Скачать Кинетру 0.8.0-preview.12
+## Скачать Кинетру 0.8.0-preview.13
 
 | Система | Установщик | Контрольная сумма |
 | --- | --- | --- |
-| Windows x64 | [Скачать EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.12/Kinetra-Setup-0.8.0-preview.12-win64.exe) | [SHA-256 для EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.12/Kinetra-Setup-0.8.0-preview.12-win64.exe.sha256) |
-| РЕД ОС 7.3 «Муром» x86-64 | [Скачать RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.12/kinetra-0.8.0-0.preview.12.1.redos7_3.x86_64.rpm) | [SHA-256 для RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.12/kinetra-0.8.0-0.preview.12.1.redos7_3.x86_64.rpm.sha256) |
-| Arch Linux x86_64 | [Скачать пакет](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.12/kinetra-0.8.0preview12-1-x86_64.pkg.tar.zst) | [SHA-256 для pacman](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.12/kinetra-0.8.0preview12-1-x86_64.pkg.tar.zst.sha256) |
+| Windows x64 | [Скачать EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.13/Kinetra-Setup-0.8.0-preview.13-win64.exe) | [SHA-256 для EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.13/Kinetra-Setup-0.8.0-preview.13-win64.exe.sha256) |
+| РЕД ОС 7.3 «Муром» x86-64 | [Скачать RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.13/kinetra-0.8.0-0.preview.13.1.redos7_3.x86_64.rpm) | [SHA-256 для RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.13/kinetra-0.8.0-0.preview.13.1.redos7_3.x86_64.rpm.sha256) |
+| Arch Linux x86_64 | [Скачать пакет](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.13/kinetra-0.8.0preview13-1-x86_64.pkg.tar.zst) | [SHA-256 для pacman](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.13/kinetra-0.8.0preview13-1-x86_64.pkg.tar.zst.sha256) |
 
 Сборки предварительные, без цифровой подписи. Перед обновлением сохраните копии важных проектов.
 
-В preview.12 Кинетра проверяет обновления на [kinetra3d.ru](https://kinetra3d.ru/updates.json) и использует GitHub как резервный источник. Если в прежней версии GitHub ограничил запросы, один раз установите новый пакет вручную. Для обычного обновления откройте **Справка → Проверить обновления → Скачать обновление**. Для RPM до preview.9 редакции 2 [обновите пакет через DNF](../docs/redos.md).
+В preview.13 появились связанные кривошипно-ползунные механизмы, новые разрезы на чертежах ЕСКД, общие параметры из Excel, командная работа в общей папке и тёмная тема.
+
+[Чертежи по ЕСКД](../docs/eskd-editor.md) · [Параметры и формулы](../docs/parameter-formulas.md) · [Правка истории](../docs/timeline-repair.md) · [Командная работа](../docs/team-projects.md)
+
+Чтобы обновиться с preview.12, выберите **Справка → Проверить обновления → Скачать обновление**. Если в старой версии GitHub ограничивает запросы, скачайте пакет вручную с [сайта Кинетры](https://kinetra3d.ru/#start). Для RPM до preview.9 редакции 2 [обновите пакет через DNF](../docs/redos.md).
 
 ### Windows x64
 
@@ -41,12 +45,15 @@ kinetra
 
 Сохраните пакет и его файл SHA-256 в одну папку. [Проверьте контрольную сумму и установите пакет через pacman](../docs/arch.md).
 
-![Манипулятор в редакторе 3D-сборок](../output/Kinetra-desktop/00-3D-100.png)
+![Чертёж корпуса с разрезом А–А и выносным элементом Б](../website/screens/drawing.png)
 
 ## Что попробовать
 
 | Задача | Пример | Руководство |
 | --- | --- | --- |
+| Проверить ход ползуна | [Кривошип](../examples/crank-slider.sldrcad) и [стенд из 11 механизмов](../examples/mechanism-bank.sldrcad) | [Испытание механизма](../docs/assembly-performance.md) |
+| Изменить общие размеры деталей | [Пластина и планка](../examples/Общие%20параметры) | [Работа с книгой XLSX](../docs/shared-parameters.md) |
+| Построить местный разрез | [Исходная модель](../examples/eskd-local.sldrcad) и [готовый лист](../output/pdf/ESKD-local.pdf) | [Оформление чертежа](../docs/eskd-editor.md) |
 | Настроить движение сборки | [Связанный механизм](../examples/linked-motion.sldrcad) | [Работа со сборками](../docs/assembly-tools.md) |
 | Построить массив деталей | [Круговой массив](../examples/array-circular.sldrcad) | [Массивы в 3D](../docs/arrays-3d.md) |
 | Создать семейство деталей | [Варианты детали](../examples/configuration-family.sldrcad) | [Конфигурации](../docs/configurations.md) |

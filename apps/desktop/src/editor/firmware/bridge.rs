@@ -255,7 +255,7 @@ impl Dialog {
             ui.checkbox(&mut self.remove, "Убрать из сборки устройства, удалённые из этой схемы");
             ui.small("Открытая сборка изменится в редакторе. Для внешнего файла будет создана резервная копия.");
             if !self.error.is_empty() {
-                ui.colored_label(Color32::from_rgb(180, 45, 38), &self.error);
+                ui.colored_label(ui.colors().warning, &self.error);
             }
             ui.horizontal(|ui| {
                 if ui.add(primary("Импортировать")).clicked() {

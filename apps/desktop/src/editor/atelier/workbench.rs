@@ -202,7 +202,7 @@ impl Editor {
             "$finish" => self.ready_to_finish(),
             "$undo" => self.can_step(false),
             "$redo" => self.can_step(true),
-            "$new" | "$open" | "$sketch" | "$config" | "$components" | "$assembly" => !sketch,
+            "$new" | "$open" | "$open_folder" | "$reveal" | "$sketch" | "$config" | "$components" | "$assembly" => !sketch,
             "$extrude" | "$loft" | "$revolve" => !sketch && !self.doc.sketches.is_empty(),
             "$round" | "$bevel" | "$press_pull" | "$move" | "$split_body" => {
                 !sketch && self.doc.selected.is_some()
@@ -210,7 +210,7 @@ impl Editor {
             "$orbit" | "$filters" | "$search" | "$clear" | "$discard" | "$history" | "$right" | "$toolbar" => {
                 sketch
             }
-            "$params" | "$navigator" | "$fit" | "$save" | "$normal" | "$left" | "$about" | "$updates"
+            "$params" | "$navigator" | "$fit" | "$save" | "$normal" | "$left" | "$about" | "$team_help" | "$parameter_help" | "$assembly_help" | "$updates"
             | "$grid" | "$home" | "$drawing" | "$code" | "$simulate" | "$model" => true,
             k if k.starts_with("$step") || k.starts_with("$zoom") => sketch,
             k if k.starts_with('>') => sketch,
@@ -277,12 +277,19 @@ impl Editor {
             }
             "$new" => self.new_form(),
             "$open" => self.open_form(),
+            #[cfg(windows)]
+            "$open_folder" => self.open_project_folder(),
+            #[cfg(windows)]
+            "$reveal" => self.show_in_explorer(),
             "$search" => {
                 if let Some(a) = self.pen_mut() {
                     a.search.open()
                 }
             }
             "$about" => self.shell.about = true,
+            "$team_help" => self.shell.guide.team(),
+            "$parameter_help" => self.shell.guide.parameters(),
+            "$assembly_help" => self.shell.guide.assembly(),
             "$updates" => {
                 self.shell.about = true;
                 self.shell.updates.check();
@@ -465,7 +472,7 @@ impl Editor {
         {
             a.report=e.to_string();
         }
-        let frame = || Frame::new().fill(WHITE);
+        let frame = || Frame::new().fill(ctx.colors().panel);
         TopBottomPanel::top("sk-head")
             .frame(frame())
             .exact_height(m.head)
@@ -487,7 +494,7 @@ impl Editor {
             SidePanel::left("sk-projects")
                 .exact_width((ctx.screen_rect().width() * 0.2).clamp(235., 322.))
                 .resizable(false)
-                .frame(frame().fill(Color32::from_rgb(251, 252, 255)))
+                .frame(frame().fill(ctx.colors().pair(Color32::from_rgb(251, 252, 255), ctx.colors().wash)))
                 .show(ctx, |ui| self.projects_pane(ui));
         }
         if !self.shell.hide_left && !(projects && ctx.screen_rect().width() < 1200.) {
@@ -505,7 +512,7 @@ impl Editor {
                 .show(ctx, |ui| self.sketch_palette(ui, m));
         }
         CentralPanel::default()
-            .frame(frame())
+            .frame(frame().fill(ctx.colors().pair(WHITE, ctx.colors().canvas)))
             .show(ctx, |ui| self.design_canvas(ui));
         if self.draft.is_none() && !self.picking_plane {
             self.sk_ui.close();

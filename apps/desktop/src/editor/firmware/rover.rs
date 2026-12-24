@@ -333,10 +333,10 @@ impl Road {
                 } else {
                     "Назад"
                 },
-                GREEN,
+                ui.colors().good,
             )
         } else {
-            ("Остановка", MUTED)
+            ("Остановка", ui.colors().muted)
         };
         ui.horizontal_wrapped(|ui| {
             ui.strong("Полигон 3D");
@@ -409,22 +409,22 @@ impl Road {
         let [a, b] = FIELD;
         paint.add(Shape::convex_polygon(
             plane(0., 0., a, b),
-            WHITE,
+            ui.colors().canvas,
             Stroke::new(1.7, Color32::from_rgb(119, 153, 181)),
         ));
         for i in 1..20 {
             let q = i as f32 * 50.;
             let color = if i % 2 == 0 {
-                Color32::from_rgb(209, 223, 236)
+                ui.colors().major
             } else {
-                Color32::from_rgb(233, 240, 246)
+                ui.colors().grid
             };
             paint.line_segment([map([q, 0.]), map([q, b])], Stroke::new(1., color));
             if q < b {
                 paint.line_segment([map([0., q]), map([a, q])], Stroke::new(1., color));
             }
         }
-        let ink = Color32::from_rgb(22, 25, 30);
+        let ink = ui.colors().pair(Color32::from_rgb(22, 25, 30), Color32::from_rgb(206, 221, 240));
         for line in &world.lines {
             // Reflectance uses distance to finite segments, including round ends.
             // Project the caps in field coordinates so joins stay closed at any tilt.
@@ -471,13 +471,13 @@ impl Road {
                 Stroke::new(2.6, Color32::from_rgb(25, 190, 154)),
             ));
         }
-        paint.circle_filled(map(world.start), 5., GREEN);
+        paint.circle_filled(map(world.start), 5., ui.colors().good);
         paint.text(
             map(world.start) + vec2(0., -12.),
             Align2::CENTER_BOTTOM,
             "СТАРТ",
             FontId::proportional(12.),
-            GREEN,
+            ui.colors().good,
         );
         for i in 0..5 {
             let dx = foot.length * 0.45 + i as f32 * 1.6;
@@ -533,7 +533,7 @@ impl Road {
             Align2::LEFT_BOTTOM,
             "Сетка 50 мм   ·   ЛКМ вращает вид   ·   ПКМ сдвигает   ·   Колесо меняет масштаб",
             FontId::proportional(12.),
-            MUTED,
+            ui.colors().muted,
         );
     }
 }

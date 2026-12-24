@@ -162,7 +162,7 @@ impl Studio2 {
                 used,
             );
             used.push(area.expand(2.));
-            paint.rect_filled(area.expand(2.), 3., Color32::from_white_alpha(230));
+            paint.rect_filled(area.expand(2.), 3., paint.colors().panel.gamma_multiply(230. / 255.));
             paint.galley(area.min, galley, color);
             origin.y = area.bottom() + 5.;
         };
@@ -178,7 +178,7 @@ impl Studio2 {
                 } else if self.is_profile_edit() {
                     Color32::from_rgb(0, 157, 209)
                 } else {
-                    TEAL
+                    paint.colors().accent
                 };
                 for line in &delta.added {
                     let path = line.path.iter().copied().map(&screen).collect::<Vec<_>>();
@@ -203,24 +203,24 @@ impl Studio2 {
                 for path in &delta.removed {
                     paint.add(Shape::line(
                         path.iter().copied().map(&screen).collect(),
-                        Stroke::new(2.2, Color32::DARK_RED),
+                        Stroke::new(2.2, paint.colors().error),
                     ));
                 }
                 for &p in &delta.moved_points {
                     paint.circle(screen(p), 3.5, ink, Stroke::new(1., Color32::WHITE));
                 }
                 if !self.has_modify_dialog() {
-                    caption(delta.summary.clone(), INK);
+                    caption(delta.summary.clone(), paint.colors().ink);
                 }
                 if !delta.lost.is_empty() && self.tool != "move" {
                     caption(
                         format!("Будут удалены условия · {}", delta.lost.join(", ")),
-                        Color32::DARK_RED,
+                        paint.colors().error,
                     );
                 }
             }
             Err(msg) => {
-                caption(msg.chars().take(105).collect(), Color32::DARK_RED);
+                caption(msg.chars().take(105).collect(), paint.colors().error);
             }
         }
     }

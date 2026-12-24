@@ -286,7 +286,7 @@ impl Studio2 {
             );
         }
         let color = if self.entry.active % 2 == row {
-            BLUE
+            paint.colors().accent
         } else {
             Color32::from_rgb(50, 93, 155)
         };

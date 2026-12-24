@@ -40,14 +40,14 @@ impl Editor {
             let primary = key == cat::CAPTURE_POSITION.0;
             let at = if compact { rect.center() } else { rect.left_center() + vec2(16., 0.) };
             if primary {
-                ui.painter().rect_filled(rect, 5., if hover { NAVY } else { BLUE });
+                ui.painter().rect_filled(rect, 5., if hover { INK } else { BLUE });
                 check(ui, at, WHITE);
             } else {
-                outline(ui, rect, 5., if hover { PALE } else { WHITE }, if hover { BLUE } else { LINE });
+                outline(ui, rect, 5., if hover { ui.colors().active } else { ui.colors().panel }, if hover { ui.colors().accent } else { ui.colors().line });
                 glyph(ui, icon, at, 17., true);
             }
             if !compact {
-                left(ui, at + vec2(13., 0.), title, size, true, if primary { WHITE } else { NAVY });
+                left(ui, at + vec2(13., 0.), title, size, true, if primary { WHITE } else { ui.colors().ink });
             }
             if response.clicked() {
                 clicked = Some(key);
@@ -65,7 +65,8 @@ impl Editor {
         let r = ui.available_rect_before_wrap();
         let tiny = r.width() < 1300.;
         let start = self.workspace_selector(ui, r.height());
-        let line = Stroke::new(1., LINE);
+        if self.edit_owner().is_some() {ui.disable();}
+        let line = Stroke::new(1., ui.colors().line);
         let y = r.top() + m.tabs;
         let mut x = start;
         let h = if tiny { 12. } else { 14. };
@@ -91,9 +92,9 @@ impl Editor {
                         let res = hit(ui, a, ("tab-md", i), true);
                         let on = i == self.sk_ui.solid.tab;
                         if res.hovered() {
-                            ui.painter().rect_filled(a, 4., WASH);
+                            ui.painter().rect_filled(a, 4., ui.colors().wash);
                         }
-                        center(ui, a.center(), t, h, true, if on { BLUE } else { NAVY });
+                        center(ui, a.center(), t, h, true, if on { ui.colors().accent } else { ui.colors().ink });
                         if on {
                             ui.painter()
                                 .rect_filled(box_at(x + 3., y - 2., w - 6., 3.), 2., BLUE);
@@ -188,9 +189,9 @@ impl Editor {
             let res = hit(ui, rect, ("group", id), true);
             let open = self.sk_ui.menu.is_some_and(|(k, _)| k == id);
             if res.hovered() || open {
-                ui.painter().rect_filled(rect, 5., PALE);
+                ui.painter().rect_filled(rect, 5., ui.colors().active);
             }
-            let color = if open { BLUE } else { NAVY };
+            let color = if open { ui.colors().accent } else { ui.colors().ink };
             let f = (12. * scale.sqrt()).max(10.);
             let short = [
                 "СОЗДАНИЕ",

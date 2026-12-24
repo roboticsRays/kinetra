@@ -1,0 +1,119 @@
+--- a/solidcore/crates/solidcore-step-export/src/lib.rs
++++ b/solidcore/crates/solidcore-step-export/src/lib.rs
+@@ -659,6 +659,67 @@
+     )))
+ }
+ 
++// Kinetra: a complete oblique cut on a cylinder is a sinusoid in UV.
++// A polyline on this boundary can make another kernel fit a different trim.
++// Keep the exact spatial ellipse and its [0,2pi] parameter on both surfaces.
++fn cylindrical_trim(
++    curve: &Curve,
++    basis: &Surface,
++    samples: &[[f64; 2]],
++) -> Option<(Vec<[f64; 2]>, Vec<f64>, Vec<u32>)> {
++    use std::f64::consts::TAU;
++    let Curve::Ellipse { frame: e, semi1, semi2 } = curve else { return None };
++    let (c, radius) = match basis {
++        Surface::Cylinder { frame, radius } => (frame, radius),
++        Surface::Cone { frame, radius, semi_angle_deg } if semi_angle_deg.abs() < 1e-12 => (frame, radius),
++        _ => return None,
++    };
++    // Match the writer's axis convention. Other ranges (including open arcs)
++    // and rotated seams retain their original trim.
++    if *radius <= 0.0 { return None; }
++    let (x, y, semi1, semi2) = if semi1 < semi2 {
++        (e.y, e.x.map(|v| -v), *semi2, *semi1)
++    } else { (e.x, e.y, *semi1, *semi2) };
++    let dot = |a: [f64; 3], b: [f64; 3]| a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
++    let centre = std::array::from_fn(|i| e.origin[i] - c.origin[i]);
++    let sign = dot(y, c.y).signum();
++    let start = if sign < 0.0 { TAU } else { 0.0 };
++    let h = dot(centre, c.z);
++    let a = semi1 * dot(x, c.z);
++    let b = semi2 * dot(y, c.z);
++    let residuals = [dot(centre, c.x), dot(centre, c.y),
++        semi1 * dot(x, c.x) - radius, semi1 * dot(x, c.y),
++        semi2 * dot(y, c.x), semi2 * dot(y, c.y) - sign * radius];
++    if residuals.iter().any(|d| !d.is_finite() || d.abs() > 1e-8)
++        || ((samples.first()?[0] - samples.last()?[0]).abs() - TAU).abs() > 1e-8
++        || samples.iter().any(|&[u,v]| !( -1e-8..=TAU+1e-8).contains(&u)
++            || (v - h - a * u.cos() - sign * b * u.sin()).abs() > 1e-6) {
++        return None;
++    }
++    // Cubic Hermite error <= max|v''''| * dt^4 / 384. Keep it below
++    // 5e-8 mm, well inside the model uncertainty.
++    let segments = ((TAU * (a.hypot(b) / (384.0 * 5e-8)).sqrt().sqrt()).ceil() as usize).max(32);
++    if segments > 1024 { return None; }
++    let dt = TAU / segments as f64;
++    let mut cp = Vec::with_capacity(3*segments+1);
++    let mut knots = Vec::with_capacity(segments+1);
++    let mut mults = Vec::with_capacity(segments+1);
++    for i in 0..=segments {
++        let t = i as f64 * dt;
++        let (s,cos) = t.sin_cos();
++        let v = h + a*cos + b*s;
++        let slope = b*cos - a*s;
++        knots.push(t);
++        mults.push(if i == 0 || i == segments {4} else {3});
++        for side in [-1,0,1] {
++            if (i == 0 && side < 0) || (i == segments && side > 0) {continue;}
++            let delta = dt * f64::from(side) / 3.0;
++            cp.push([start+sign*(t+delta),v+slope*delta]);
++        }
++    }
++    Some((cp,knots,mults))
++}
++
+ fn write_pcurve_edge(
+     entities: &mut Entities,
+     points: &mut PointIds,
+@@ -667,6 +728,7 @@
+     vertex_ids: &[u64],
+     context_2d: u64,
+     pcurves: &[(u64, Vec<[f64; 2]>)],
++    face_surfaces: &[u64],
+ ) -> Result<u64, ExportError> {
+     let edge = body.edges.get(index).ok_or_else(|| {
+         ExportError::new(format!(
+@@ -689,6 +751,11 @@
+     let curve_3d = write_edge_curve(entities, points, &edge.curve)?;
+     let mut pcurve_ids = Vec::with_capacity(pcurves.len());
+     for (surface_id, uv) in pcurves {
++        let trim = if edge.start == edge.end && matches!(&edge.curve, Curve::Ellipse { .. }) {
++            face_surfaces.iter().position(|id| id == surface_id)
++                .and_then(|i| cylindrical_trim(&edge.curve, &body.faces[i].surface, uv))
++        } else { None };
++        let uv = trim.as_ref().map_or(uv, |p| &p.0);
+         let mut uv_ids = Vec::with_capacity(uv.len());
+         for point in uv {
+             uv_ids.push(point2(entities, *point)?);
+@@ -708,6 +775,11 @@
+         let interior = count.saturating_sub(2);
+         multi.resize(multi.len() + interior, 1);
+         multi.push(2);
++        let degree = if let Some((_, k, m)) = trim {
++            knots = k;
++            multi = m;
++            3
++        } else {1};
+         let knots_text = knots
+             .iter()
+             .map(|v| number(*v))
+@@ -719,7 +791,7 @@
+             .collect::<Vec<_>>()
+             .join(",");
+         let pcurve_curve = entities.add(format!(
+-            "B_SPLINE_CURVE_WITH_KNOTS('',1,({point_refs}),.UNSPECIFIED.,.U.,.U.,({multi_text}),({knots_text}),.UNSPECIFIED.)"
++            "B_SPLINE_CURVE_WITH_KNOTS('',{degree},({point_refs}),.UNSPECIFIED.,.U.,.U.,({multi_text}),({knots_text}),.UNSPECIFIED.)"
+         ));
+         let representation = entities.add(format!(
+             "DEFINITIONAL_REPRESENTATION('',(#{pcurve_curve}),#{context_2d})"
+@@ -838,6 +910,7 @@
+                 &vertex_ids,
+                 context_2d,
+                 curves,
++                &face_surfaces,
+             )?);
+         } else {
+             *slot = Some(write_edge(entities, &mut points, body, index, &vertex_ids)?);

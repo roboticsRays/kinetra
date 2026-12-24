@@ -181,7 +181,7 @@ impl Editor {
                 ui.horizontal(|ui| {
                     let w = (ui.available_width() / 3. - 26.).max(32.);
                     for (axis, d) in ["X", "Y", "Z"].into_iter().zip(&mut f.direction) {
-                        ui.colored_label(MUTED, axis);
+                        ui.colored_label(ui.colors().muted, axis);
                         ui.add_sized(
                             [w, ui.spacing().interact_size.y],
                             DragValue::new(d).speed(0.01).max_decimals(6),

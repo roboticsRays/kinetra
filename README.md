@@ -1,12 +1,16 @@
 # Кинетра
 
-**0.8.0-preview.12** · [Сайт](https://kinetra3d.ru/) · [Описание выпуска и контрольные суммы](https://github.com/roboticsRays/kinetra/releases/tag/v0.8.0-preview.12)
+**0.8.0-preview.13** · [Сайт](https://kinetra3d.ru/) · [Описание выпуска и контрольные суммы](https://github.com/roboticsRays/kinetra/releases/tag/v0.8.0-preview.13)
 
-В preview.12 проверка обновлений идёт через [сайт Кинетры](https://kinetra3d.ru/updates.json). GitHub остаётся резервным источником. Если прежняя версия сообщает о лимите GitHub, установите preview.12 вручную.
+В preview.13 появились связанные кривошипно-ползунные механизмы, новые разрезы на чертежах ЕСКД, общие параметры из Excel, командная работа в общей папке и тёмная тема.
 
-- **Windows x64** · [Скачать EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.12/Kinetra-Setup-0.8.0-preview.12-win64.exe) · [Установка и обновление](docs/windows-release.md)
-- **Arch Linux x86_64** · [Скачать пакет](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.12/kinetra-0.8.0preview12-1-x86_64.pkg.tar.zst) · [SHA-256](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.12/kinetra-0.8.0preview12-1-x86_64.pkg.tar.zst.sha256) · [Установка и обновление](docs/arch.md) · [Сборка пакета pacman](packaging/README.md)
-- **РЕД ОС 7.3 «Муром» x86-64** · [Скачать RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.12/kinetra-0.8.0-0.preview.12.1.redos7_3.x86_64.rpm) · [SHA-256](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.12/kinetra-0.8.0-0.preview.12.1.redos7_3.x86_64.rpm.sha256) · [Установка и обновление](docs/redos.md) · [Сборка RPM](packaging/README.md)
+[Чертежи по ЕСКД](docs/eskd-editor.md) · [Параметры и формулы](docs/parameter-formulas.md) · [Правка истории](docs/timeline-repair.md) · [Командная работа](docs/team-projects.md)
+
+Чтобы обновиться с preview.12, выберите **Справка → Проверить обновления → Скачать обновление**. Если в старой версии GitHub ограничивает запросы, скачайте пакет вручную с [сайта Кинетры](https://kinetra3d.ru/#start).
+
+- **Windows x64** · [Скачать EXE](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.13/Kinetra-Setup-0.8.0-preview.13-win64.exe) · [Установка и обновление](docs/windows-release.md)
+- **Arch Linux x86_64** · [Скачать пакет](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.13/kinetra-0.8.0preview13-1-x86_64.pkg.tar.zst) · [SHA-256](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.13/kinetra-0.8.0preview13-1-x86_64.pkg.tar.zst.sha256) · [Установка и обновление](docs/arch.md) · [Сборка пакета pacman](packaging/README.md)
+- **РЕД ОС 7.3 «Муром» x86-64** · [Скачать RPM](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.13/kinetra-0.8.0-0.preview.13.1.redos7_3.x86_64.rpm) · [SHA-256](https://github.com/roboticsRays/kinetra/releases/download/v0.8.0-preview.13/kinetra-0.8.0-0.preview.13.1.redos7_3.x86_64.rpm.sha256) · [Установка и обновление](docs/redos.md) · [Сборка RPM](packaging/README.md)
 
 [Построения в 3D](docs/construction-3d.md) · [Изменение детали](docs/modify-3d.md) · [Стенд ServoBench](examples/ServoBench)
 
@@ -16,17 +20,23 @@
 
 [Робот на двух моторах DriveBot](examples/DriveBot) · [Симуляция на полигоне и привязка STEP к сборке](docs/robot-simulation.md)
 
-Этот справочник содержит ссылки на локальные результаты сборки. После сборки в Windows можно [запустить «Кинетру»](Kinetra.cmd), [открыть ZIP](output/Kinetra-0.8.0-preview.12-win64-desktop.zip) или [посмотреть интерфейс](output/Kinetra-UI/Кинетра.html).
+Этот справочник содержит ссылки на локальные результаты сборки. После сборки в Windows можно [запустить «Кинетру»](Kinetra.cmd), [открыть ZIP](output/Kinetra-0.8.0-preview.13-win64-desktop.zip) или [посмотреть интерфейс](output/Kinetra-UI/Кинетра.html).
 
 ![Кинетра](assets/ui/kinetra-logo.png)
 
 Меню **Рабочая среда** вверху слева переключает [проектирование](output/Kinetra-desktop/workspace-model-100.png), [чертёж](output/Kinetra-desktop/workspace-drawing-100.png) и [программирование](output/Kinetra-desktop/workspace-code-100.png). В [скетчере](output/Kinetra-desktop/workspace-sketch-100.png) перед переходом можно завершить эскиз, выйти без изменений или остаться в редакторе.
 
+## Светлая и тёмная темы
+
+В настольном приложении нажмите на луну в верхней панели, чтобы включить тёмную тему. Солнце возвращает светлую. Выбор действует во всех разделах и сохраняется для следующих запусков отдельно от проекта. При первом запуске используется светлая тема.
+
+В тёмной теме ЕСКД можно включить «Белая бумага» в панели «Свойства». Это меняет только вид листа на экране. Цвета материалов и проводов, а также оформление PDF и SVG от темы не зависят.
+
 ## ЕСКД · Чертежи с размерами
 
-[Открыть фланец в ЕСКД](Кинетра-ESKD.cmd) · [Сборка для Windows x64](output/Kinetra-0.8.0-preview.12-win64-desktop.zip) · [Инструкция](docs/eskd-editor.md) · [Пример чертежа](output/pdf/ESKD-flange.pdf) · [Ручные размеры](examples/eskd-manual.sldrcad) · [Образцы линий](examples/eskd-styles.sldrcad)
+[Открыть местные разрезы в ЕСКД](Кинетра-ESKD.cmd) · [Предварительная сборка ЕСКД для Windows x64](output/Kinetra-0.8.0-preview.13-win64-desktop.zip) · [Инструкция](docs/eskd-editor.md) · [Местные разрезы](output/pdf/ESKD-local.pdf) · [Ступенчатый и ломаный разрезы](output/pdf/ESKD-compound.pdf) · [Разрез и два сечения](output/pdf/ESKD-cuts.pdf) · [Чертёж корпуса](output/pdf/ESKD-housing.pdf) · [Фланец](output/pdf/ESKD-flange.pdf) · [Ручные размеры](examples/eskd-manual.sldrcad) · [Образцы линий](examples/eskd-styles.sldrcad)
 
-«Автосборка» размещает три связанных вида и размеры. В режиме «Выбор» перетащите вид или размерное число. Для своего размера укажите две точки и место размерной линии. На листе доступны девять типов линий и шрифты OpenGost А и Б.
+«Автосборка» размещает три связанных вида и размеры. В режиме «Выбор» перетащите вид или размерное число. Для своего размера укажите две точки и место размерной линии. На листе доступны девять типов линий и шрифты OpenGost А и Б. В «Оформлении листа» настройте наклон шрифта, боковые графы и цвет рамки при печати. Для разреза или сечения проведите линию по проекции, щёлкните в сторону взгляда и укажите центр нового вида. За стрелку можно сдвинуть секущую плоскость. В инструментах «Ступенчатый» и «Ломаный» задайте точки на проекции и завершите линию клавишей Enter. Тяните за угол, чтобы перестроить разрез. Инструмент «Местный» позволяет обвести область, задать глубину и перетаскивать узлы волнистой границы. Для увеличенного вида нажмите «Фрагмент», укажите участок детали и щёлкните в свободном месте листа.
 
 ### Принципиальные схемы Arduino в ЕСКД
 
@@ -44,11 +54,17 @@
 
 [Лента инструментов](output/Kinetra-desktop/00-3D-100.png) · [Меню «Создание»](output/Kinetra-desktop/01-create-100.png) · [Меню «Изменение»](output/Kinetra-desktop/02-modify-100.png) · [135 значков в SVG](output/SolidarCAD-3D-icons.zip)
 
-[Вращение](output/Kinetra-0.8.0-preview.12-win64-desktop/Revolve.cmd) · [Объединение тел выдавливанием](output/Kinetra-0.8.0-preview.12-win64-desktop/MultiJoin.cmd) · [Вырез в нескольких телах](output/Kinetra-0.8.0-preview.12-win64-desktop/MultiCut.cmd) · [Выдавливание на плите](output/Kinetra-0.8.0-preview.12-win64-desktop/AutoExtrude.cmd) · [Поворотный стол](output/Kinetra-0.8.0-preview.12-win64-desktop/Planar.cmd) · [Шаровая опора](output/Kinetra-0.8.0-preview.12-win64-desktop/Spherical.cmd) · [Винт с рычагом](output/Kinetra-0.8.0-preview.12-win64-desktop/Screw.cmd) · [Вал во втулке](output/Kinetra-0.8.0-preview.12-win64-desktop/Cylinder.cmd) · [Каретка с ограничением хода](output/Kinetra-0.8.0-preview.12-win64-desktop/LimitedSlide.cmd) · [Пластина с ограничением угла](output/Kinetra-0.8.0-preview.12-win64-desktop/LimitedRotation.cmd) · [Открыть «Манипулятор»](Кинетра-3D.cmd) · [Сборка для Windows x64](output/Kinetra-0.8.0-preview.12-win64-desktop.zip) · [Галерея интерфейса](output/ui-r71/index.html)
+[Вращение](output/Kinetra-0.8.0-preview.13-win64-desktop/Revolve.cmd) · [Объединение тел выдавливанием](output/Kinetra-0.8.0-preview.13-win64-desktop/MultiJoin.cmd) · [Вырез в нескольких телах](output/Kinetra-0.8.0-preview.13-win64-desktop/MultiCut.cmd) · [Выдавливание на плите](output/Kinetra-0.8.0-preview.13-win64-desktop/AutoExtrude.cmd) · [Поворотный стол](output/Kinetra-0.8.0-preview.13-win64-desktop/Planar.cmd) · [Шаровая опора](output/Kinetra-0.8.0-preview.13-win64-desktop/Spherical.cmd) · [Винт с рычагом](output/Kinetra-0.8.0-preview.13-win64-desktop/Screw.cmd) · [Вал во втулке](output/Kinetra-0.8.0-preview.13-win64-desktop/Cylinder.cmd) · [Каретка с ограничением хода](output/Kinetra-0.8.0-preview.13-win64-desktop/LimitedSlide.cmd) · [Пластина с ограничением угла](output/Kinetra-0.8.0-preview.13-win64-desktop/LimitedRotation.cmd) · [Открыть «Манипулятор»](Кинетра-3D.cmd) · [Сборка для Windows x64](output/Kinetra-0.8.0-preview.13-win64-desktop.zip) · [Галерея интерфейса](output/ui-r71/index.html)
 
 Для отверстия начертите окружность на грани и выберите **Выдавливание → Вырезать**. Возвращение команды «Создать форму» отложено и отмечено в [рабочем плане](docs/rust-plan.md).
 
-**Сборка**. Перетаскивайте свободные компоненты левой кнопкой мыши. Для фиксации выберите **Закрепить** в контекстном меню компонента в дереве. Рядом с именем появится якорь. В [примере с рычагом и ползуном](Кинетра-Сборка.cmd) выберите **Сборка → Исследование движения → Движение 1** и нажмите **Пуск**. При повороте рычага на −60° ползун проходит 3 мм. [Руководство по сборкам](docs/assembly-tools.md) · [Модель](examples/linked-motion.sldrcad)
+**Сборка**. Перетаскивайте свободные компоненты левой кнопкой мыши. Для фиксации выберите **Закрепить** в контекстном меню компонента в дереве. Рядом с именем появится якорь. В [примере с рычагом и ползуном](Кинетра-Сборка.cmd) выберите **Сборка → Исследование движения → Движение 1** и нажмите **Пуск**. При повороте рычага на −60° ползун проходит 3 мм. [Первый шарнир со скриншотами](docs/assembly-guide.md) · [Руководство по сборкам](docs/assembly-tools.md) · [Модель](examples/linked-motion.sldrcad)
+
+**Параметры и Excel**. В [эскизе пластины](examples/parameter-formulas.sldrcad) дважды щёлкните правый диаметр, выберите левый, введите `+` и выберите средний. Нажмите Enter. Через **Правка → Параметры документа** можно менять размеры всей детали. При сохранении рядом с моделью создаётся книга `.parameters.xlsx`. [Как вводить формулы и обновлять модель из Excel](docs/parameter-formulas.md)
+
+**Общие параметры проекта**. Откройте [пример с пластиной и планкой](examples/Общие%20параметры/project.sldrproj). Обе детали и сборка используют одну книгу `Параметры проекта.xlsx`. После изменения B4 с 55 на 65 мм ширина обеих деталей вырастет со 110 до 120 мм. [Как связать файлы и обновить проект](docs/shared-parameters.md)
+
+**Командная работа**. Откройте один проект из общей сетевой папки на нескольких компьютерах. При первой правке Кинетра блокирует деталь и показывает коллегам имя редактора. В панели **Команда** можно закрепить деталь за собой между сохранениями. [О блокировках, автосохранении и синхронизации](docs/team-projects.md)
 
 **Конфигурации**. Откройте [пример с тремя исполнениями](Кинетра-Конфигурации.cmd) и переключите вариант над деревом построений. [Работа с таблицей и сериями размеров](docs/configurations.md) · [Модель](examples/configuration-family.sldrcad)
 
@@ -77,13 +93,13 @@
 
 В дереве двойной щелчок по названию открывает переименование, глаз управляет видимостью, а правая кнопка открывает меню объекта.
 
-Откройте [пример с рычагом и ползуном](output/Kinetra-0.8.0-preview.12-win64-desktop/Pairs.cmd), выберите подвижную деталь и задайте приращение в «Приводе соединений». [Как создать пару и задать движение](docs/view3d-r57.md) · [Команды и ограничения R56](docs/view3d-r56.md)
+Откройте [пример с рычагом и ползуном](output/Kinetra-0.8.0-preview.13-win64-desktop/Pairs.cmd), выберите подвижную деталь и задайте приращение в «Приводе соединений». [Как создать пару и задать движение](docs/view3d-r57.md) · [Команды и ограничения R56](docs/view3d-r56.md)
 
 На вкладке «Тела» нажмите название группы под значками, чтобы увидеть все команды. На примере из 16 компонентов можно проверить смещение грани, оболочку и построение плоскости под углом. Для прежней раскладки выберите «Вид → Расширенный интерфейс».
 
 ## Проекты с деталями, сборкой и Arduino
 
-[Запустить Arduino](Кинетра-Uno.cmd) · [Сборка Uno и Nano для Windows x64](output/Kinetra-0.8.0-preview.12-win64-desktop.zip) · [Собрать схему с нуля](docs/arduino-uno.md) · [Скетч Blink](examples/Blink/Blink.ino) · [Схема](examples/Blink/Blink.sldrcircuit)
+[Запустить Arduino](Кинетра-Uno.cmd) · [Сборка Uno и Nano для Windows x64](output/Kinetra-0.8.0-preview.13-win64-desktop.zip) · [Собрать схему с нуля](docs/arduino-uno.md) · [Скетч Blink](examples/Blink/Blink.ino) · [Схема](examples/Blink/Blink.sldrcircuit)
 
 Во вкладке [Примеры](docs/arduino-examples.png) собраны девятнадцать схем со скетчами для света, аналоговых сигналов и моторов. Нажмите на карточку, чтобы открыть редактируемую копию, или на треугольник, чтобы сразу запустить симуляцию. [Что проверить в каждом примере](docs/arduino-uno.md#вкладка-примеры)
 

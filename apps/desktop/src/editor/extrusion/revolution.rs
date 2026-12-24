@@ -331,12 +331,12 @@ impl Command {
                 ui.allocate_exact_size(vec2(ui.available_width() - h - 6., h), Sense::hover());
             let (button, response) = ui.allocate_exact_size(Vec2::splat(h), Sense::click());
             let hot = response.hovered() || t.angle < 0.;
-            let color = if hot { BLUE } else { INK };
+            let color = if hot { BLUE } else { ui.colors().ink };
             ui.painter().rect(
                 button,
                 5.,
-                if hot { PALE } else { WHITE },
-                Stroke::new(1., if hot { BLUE } else { LINE }),
+                if hot { ui.colors().active } else { ui.colors().panel },
+                Stroke::new(1., if hot { BLUE } else { ui.colors().line }),
                 StrokeKind::Inside,
             );
             for s in [-1., 1.] {
@@ -385,7 +385,7 @@ impl Command {
                 let menu = ComboBox::from_id_salt("revolve-axis")
                     .width(w)
                     .truncate()
-                    .selected_text(RichText::new(title).color(BLUE))
+                    .selected_text(RichText::new(title).color(ui.colors().accent))
                     .show_ui(ui, |ui| {
                         let mut prev = None;
                         for (i, c) in self.spin.axes.iter().enumerate() {
@@ -424,7 +424,7 @@ impl Command {
         }
         if self.pick == Pick::Axis {
             ui.label(
-                RichText::new("Укажите прямое ребро или ось в плоскости эскиза.").color(MUTED),
+                RichText::new("Укажите прямое ребро или ось в плоскости эскиза.").color(ui.colors().muted),
             );
         }
     }

@@ -337,7 +337,7 @@ impl Editor {
                     Align2::LEFT_TOP,
                     t.title(&key, name),
                     FontId::proportional(13.),
-                    Color32::from_rgb(171, 88, 0),
+                    p.colors().warning,
                 );
             }
         }

@@ -20,14 +20,31 @@ fn center(sheet: &Sheet, key: &str) -> Pt {
 fn open_page(
     page: usize,
 ) -> Result<(
+    tempfile::TempDir,
     Editor,
     Rect,
     impl Fn(&mut Editor, Vec<Event>) -> eframe::egui::FullOutput,
 )> {
+    // Concurrent editors of the same assembly must respect the team checkout.
+    // Give each interaction test its own writable project and lock directory.
+    let project = tempfile::tempdir()?;
+    let source = std::path::Path::new(PROJECT).parent().unwrap();
+    std::fs::create_dir(project.path().join("Arduino"))?;
+    for file in [
+        "project.sldrproj",
+        "Сборка.sldrcad",
+        "Фланец.sldrcad",
+        "Arduino/Blink.ino",
+        "Arduino/Blink.sldrcircuit",
+        "Arduino/ServoKnob.ino",
+        "Arduino/ServoKnob.sldrcircuit",
+    ] {
+        std::fs::copy(source.join(file), project.path().join(file))?;
+    }
     let mut e = Editor::new(Studio::new(build(Plate::SAMPLE)?));
     let ctx = Context::default();
     theme(&ctx);
-    e.open_drawing(PROJECT);
+    e.open_drawing(&project.path().join("project.sldrproj").to_string_lossy());
     e.sheet.page = page;
     let frame = move |e: &mut Editor, events: Vec<Event>| {
         ctx.run(
@@ -55,7 +72,7 @@ fn open_page(
             _ => None,
         })
         .expect("electrical page");
-    Ok((e, rect, frame))
+    Ok((project, e, rect, frame))
 }
 
 fn press(pos: Pos2, pressed: bool) -> Event {
@@ -69,7 +86,7 @@ fn press(pos: Pos2, pressed: bool) -> Event {
 
 #[test]
 fn drag_device_and_label_on_third_sheet() -> Result<()> {
-    let (mut e, rect, frame) = open_page(2)?;
+    let (_project, mut e, rect, frame) = open_page(2)?;
     let drag = |e: &mut Editor, key: &str, delta: Pt| {
         let at = center(e.sheet.current().unwrap(), key);
         let scale = rect.width() / 210.;
@@ -246,7 +263,7 @@ fn separate_crossing_and_tee_have_different_connectivity() -> Result<()> {
 
 #[test]
 fn rotate_and_edit_wires_on_paper() -> Result<()> {
-    let (mut e, rect, frame) = open_page(1)?;
+    let (_project, mut e, rect, frame) = open_page(1)?;
     let pos = |[x, y]: Pt| rect.min + vec2(x as f32, y as f32) * (rect.width() / 210.);
     let pointer = |e: &mut Editor, a: Pt, b: Pt| {
         let old = e.doc.drawing.clone();

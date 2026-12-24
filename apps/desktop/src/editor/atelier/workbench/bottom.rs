@@ -1,14 +1,14 @@
 use super::*;
 fn divider(ui: &Ui, x: f32, y: f32) {
     ui.painter()
-        .vline(x, (y - 11.)..=(y + 11.), Stroke::new(1., LINE));
+        .vline(x, (y - 11.)..=(y + 11.), Stroke::new(1., ui.colors().line));
 }
 impl Editor {
     pub(super) fn sketch_footer(&mut self, ui: &mut Ui, m: Metrics) {
         let r = ui.available_rect_before_wrap();
         let y = r.center().y;
         ui.painter()
-            .hline(r.x_range(), r.top(), Stroke::new(1., LINE));
+            .hline(r.x_range(), r.top(), Stroke::new(1., ui.colors().line));
         let compact = r.width() < 1150.;
         let mut x = r.left() + if compact { 6. } else { 16. };
         let size = if m.small { 13. } else { 15. };
@@ -28,9 +28,9 @@ impl Editor {
                     rect,
                     0.,
                     if on {
-                        Color32::from_rgb(248, 251, 255)
+                        ui.colors().canvas
                     } else {
-                        WASH
+                        ui.colors().wash
                     },
                 );
             }
@@ -47,7 +47,7 @@ impl Editor {
                     name,
                     size,
                     true,
-                    if on { BLUE } else { NAVY },
+                    if on { ui.colors().accent } else { ui.colors().ink },
                 );
             }
             if res.clicked() {
@@ -83,15 +83,15 @@ impl Editor {
             let enabled = model && key == "snap" || key == "fit" || key == "grid" || sketch && key != "units";
             let res = hit(ui, area, ("foot", key), enabled);
             if res.hovered() && enabled {
-                ui.painter().rect_filled(area, 4., WASH);
+                ui.painter().rect_filled(area, 4., ui.colors().wash);
             }
             let active = key == "grid" && grid || key == "snap" && snap;
             let ink = if !enabled {
-                MUTED
+                ui.colors().muted
             } else if active {
-                BLUE
+                ui.colors().accent
             } else {
-                NAVY
+                ui.colors().ink
             };
             if !g.is_empty() {
                 glyph(
@@ -150,13 +150,13 @@ impl Editor {
         if model {
             let (g,t)=self.solid_status();
             let at=pos2(right-width(ui,t,13.5,false)-18.,y);
-            if at.x>x+28.{solid_icon(ui,g,at-vec2(17.,0.),17.);left(ui,at,t,13.5,false,MUTED);}
+            if at.x>x+28.{solid_icon(ui,g,at-vec2(17.,0.),17.);left(ui,at,t,13.5,false,ui.colors().muted);}
             return
         }
         let (state, col) = self
             .pen()
-            .map_or(("Выбор плоскости", MUTED), |a| a.definition());
-        let t = if col == GREEN {
+            .map_or(("Выбор плоскости", ui.colors().muted), |a| a.definition(ui));
+        let t = if col == ui.colors().good {
             "Эскиз определён"
         } else {
             state
@@ -164,7 +164,7 @@ impl Editor {
         let start = right - width(ui, t, 13.5, true) - 24.;
         if start > x + 25. {
             left(ui, pos2(start, y), t, 13.5, true, col);
-            if col == GREEN {
+            if col == ui.colors().good {
                 ui.painter()
                     .circle_stroke(pos2(start - 17., y), 7., Stroke::new(1., col));
                 check(ui, pos2(start - 17., y), col);
@@ -183,7 +183,7 @@ impl Editor {
         let r = ui.available_rect_before_wrap();
         let y = r.center().y;
         ui.painter()
-            .hline(r.x_range(), r.top(), Stroke::new(1., LINE));
+            .hline(r.x_range(), r.top(), Stroke::new(1., ui.colors().line));
         let mut x = r.left() + 28.;
         let draft = self.draft.is_some();
         if self.sk_ui.playing {
@@ -260,14 +260,14 @@ impl Editor {
             x += 27.;
         }
         ui.painter()
-            .vline(x, (y - 12.)..=(y + 13.), Stroke::new(1.7, MUTED));
+            .vline(x, (y - 12.)..=(y + 13.), Stroke::new(1.7, ui.colors().muted));
         ui.painter().add(Shape::convex_polygon(
             vec![
                 pos2(x - 5., y - 13.),
                 pos2(x + 5., y - 13.),
                 pos2(x, y - 7.),
             ],
-            MUTED,
+            ui.colors().muted,
             Stroke::NONE,
         ));
         if image_button(
@@ -297,9 +297,9 @@ impl Editor {
             "Текстовые команды",
             13.,
             false,
-            if draft { NAVY } else { OFF },
+            if draft { ui.colors().ink } else { OFF },
         );
-        chev(ui, c + vec2(77., 0.), true, MUTED);
+        chev(ui, c + vec2(77., 0.), true, ui.colors().muted);
         if res.clicked() {
             self.sk_command("$search");
         }
@@ -310,7 +310,7 @@ impl Editor {
                 Align2::LEFT_CENTER,
                 &self.message,
                 font(ui, 12., false),
-                MUTED,
+                ui.colors().muted,
             );
             hit(ui, clip, "message", false).on_hover_text(&self.message);
         }

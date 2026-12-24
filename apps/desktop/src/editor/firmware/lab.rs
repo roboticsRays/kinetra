@@ -202,16 +202,18 @@ impl Lab {
         }
         Ok(Some(self.scene.encode()?))
     }
-    pub(super) fn persist(&mut self, path: &Path, data: String, replace: bool) -> Result<()> {
-        project::write_file(
-            &Self::path(path),
-            data.as_bytes(),
-            replace && self.disk.is_some(),
-        )?;
+    pub(super) fn stage(&self, save: &mut storage::Batch, path: &Path, same: bool) -> Result<Option<String>> {
+        let data = self.prepare(path, same)?;
+        if let Some(ref data) = data {
+            let expected = self.disk.as_ref().filter(|_| same).map(|s| storage::digest(s.as_bytes()));
+            save.add(&Self::path(path), data.as_bytes(), expected)?;
+        }
+        Ok(data)
+    }
+    pub(super) fn saved_scene(&mut self, data: String) {
         self.disk = Some(data);
         self.load_error = None;
         self.saved = self.scene.clone();
-        Ok(())
     }
     pub(super) fn stop(&mut self) {
         self.sim = None;
@@ -435,7 +437,7 @@ impl Lab {
         if let Some(msg) = &self.load_error {
             ui.colored_label(ERROR, msg);
         } else if !self.note.is_empty() {
-            ui.colored_label(if self.error { ERROR } else { GREEN }, &self.note);
+            ui.colored_label(if self.error { ERROR } else { ui.colors().good }, &self.note);
         } else if let Some(sim) = &self.sim {
             let count = self
                 .scene
@@ -445,7 +447,7 @@ impl Lab {
                 .count();
             let lit = sim.signals.led.iter().filter(|l| **l > 0).count();
             ui.colored_label(
-                if self.running { GREEN } else { MUTED },
+                if self.running { ui.colors().good } else { ui.colors().muted },
                 if self.running {
                     "Выполняется"
                 } else {
@@ -579,7 +581,7 @@ impl Lab {
             ui.colored_label(ERROR, e);
         } else {
             ui.colored_label(
-                MUTED,
+                ui.colors().muted,
                 if self.title() == "Без платы" {
                     "Автономное питание • скетч не выполняется"
                 } else {

@@ -1,11 +1,14 @@
 use super::*;
 mod finish;
 mod cap;
+mod rebind;
 type V = [f64; 3];
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct EdgeKey {
     pub(super) ends: [V; 2],
     pub(super) mid: V,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    stock:Option<topology::Bounds>,
 }
 impl EdgeKey {
     pub fn from(m: &Mesh, i: usize) -> Result<Self> {
@@ -22,30 +25,11 @@ impl EdgeKey {
         let b = at(pts.len() / 2);
         Ok(Self {
             ends,
+            stock:None,
             mid: std::array::from_fn(|k| (a[k] + b[k]) * 0.5),
         })
     }
-    fn locate(&self, m: &Mesh) -> Result<usize> {
-        let same = |a: V, b: V| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
-        let [a, b] = self.ends;
-        let mut found = None;
-        for i in 0..m.edges.len() {
-            if let Ok(e) = Self::from(m, i) {
-                let [u, v] = e.ends;
-                if same(self.mid, e.mid)
-                    && ((same(a, u) && same(b, v)) || (same(a, v) && same(b, u)))
-                {
-                    if found.is_some() {
-                        return Err("Ребро неоднозначно. Выберите его заново".into());
-                    }
-                    found = Some(i);
-                }
-            }
-        }
-        found.ok_or_else(|| {
-            "Геометрия ребра изменилась. Удалите обработку и выберите ребро заново".into()
-        })
-    }
+
 }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(super) enum Layout2 {
@@ -263,10 +247,7 @@ impl Detail {
                 if edges.is_empty() || edges.len() > 64 {
                     return Err("Выберите от 1 до 64 рёбер".into());
                 }
-                let ids = edges
-                    .iter()
-                    .map(|e| e.locate(mesh))
-                    .collect::<Result<Vec<_>>>()?;
+                let (ids,first)=rebind::resolve(edges,mesh,options)?;
                 if *round && options.full {
                     return cap::apply(body, mesh, &ids);
                 }
@@ -275,7 +256,7 @@ impl Detail {
                     &body,
                     &ids,
                     actual,
-                    options.treatment(*round, &edges[0])?,
+                    options.treatment(*round, &first)?,
                     options.tangent,
                 )?;
             }
@@ -328,6 +309,7 @@ pub(super) fn apply_feature(
 }
 #[derive(Default)]
 pub(super) struct Controls {
+    pub(super) missing: Option<binding::Failure>,
     expressions: [String; 4],
     initial: Option<Kind>,
     folded: [bool; 2],
@@ -529,7 +511,11 @@ impl Editor {
         self.preview_finish(i, ui.ctx());
         let enabled = (!self.controls.picking() || !self.controls.picked.is_empty())
             && !self.controls.finish.invalid();
-        form.finish(ui, enabled, &self.controls.error);
+        form.finish_or_repair(ui, enabled, &self.controls.error, !enabled && self.controls.missing.is_some());
+        if form.apply && !enabled && let Some(issue)=self.controls.missing.clone() {
+            self.show_binding(issue);
+            return;
+        }
         if form.cancel {
             self.reset_detail();
         } else if form.apply {
@@ -601,7 +587,7 @@ impl Editor {
                     if options.full {
                         ui.label("Выберите плоский торец между двумя стенками. Для другой пары наведите указатель ближе к общему ребру.");
                         if ctl.picked.len()==2 || ctl.slot.is_some(){
-                            ui.colored_label(BLUE,format!("Радиус в середине · {:.3} мм",*size));
+                            ui.colored_label(ui.colors().accent,format!("Радиус в середине · {:.3} мм",*size));
                         }
                         return;
                     }
@@ -614,10 +600,10 @@ impl Editor {
                     };
                     settings::field(ui, "Выбор", |ui| {
                         if ctl.slot.is_some() {
-                            ui.colored_label(BLUE, format!("Рёбер · {n}"));
+                            ui.colored_label(ui.colors().accent, format!("Рёбер · {n}"));
                             return;
                         }
-                        ui.visuals_mut().widgets.inactive.weak_bg_fill = PALE;
+                        ui.visuals_mut().widgets.inactive.weak_bg_fill = ui.colors().active;
                         ui.visuals_mut().widgets.inactive.bg_stroke =
                             Stroke::new(1., Color32::from_rgb(159, 199, 255));
                         let text = if n == 0 {
@@ -627,7 +613,7 @@ impl Editor {
                         };
                         let clear = if n == 0 { 0. } else { 31. };
                         ComboBox::from_id_salt("edges").width(ui.available_width()-clear).truncate()
-                            .selected_text(RichText::new(text).color(BLUE)).show_ui(ui,|ui|{
+                            .selected_text(RichText::new(text).color(ui.colors().accent)).show_ui(ui,|ui|{
                         ui.set_max_width(235.);
                         ui.checkbox(&mut ctl.add,"Добавить к выбору");
                         ui.checkbox(&mut ctl.holes,"С отверстиями");
@@ -680,7 +666,7 @@ impl Editor {
                             RichText::new(
                                 "Выберите рёбра или грань целиком. Повторный щелчок снимает выбор.",
                             )
-                            .color(MUTED)
+                            .color(ui.colors().muted)
                             .size(13.),
                         );
                     }
@@ -915,11 +901,12 @@ impl Editor {
             spec.details[k].kind = kind;
         } else {
             if let Kind::Finish { edges, .. } = &mut kind {
+                let stock=topology::bounds(self.doc.parts[i].local());
                 *edges = self
                     .controls
                     .picked
                     .iter()
-                    .map(|&id| EdgeKey::from(self.doc.parts[i].local(), id))
+                    .map(|&id| EdgeKey::from(self.doc.parts[i].local(), id).map(|mut key|{key.stock=Some(stock);key}))
                     .collect::<Result<Vec<_>>>()?;
             }
             spec.insert_detail(Detail {
@@ -936,12 +923,13 @@ impl Editor {
         self.replace_part(i, self.detail_spec(i)?)
     }
     pub(super) fn replace_part(&mut self, i: usize, spec: Profile) -> Result<()> {
-        let part = spec.make()?;
         let mut doc = self.doc.clone();
-        doc.parts[i] = Rc::new(part);
         doc.selected = Some(i);
-        doc.solve()?;
-        self.change(doc);
+        if let Err(e) = doc.edit_profile(i, spec) {
+            self.offer_binding(&*e);
+            return Err(e);
+        }
+        if !self.apply_rebuilt_model(doc) {return Err(self.message.clone().into());}
         self.message = "Операция выполнена".into();
         Ok(())
     }
@@ -1039,6 +1027,8 @@ mod tests {
     fn grid_and_link() {
         let mut p = base();
         p.features.push(Feature {
+            outer_support: false,
+            reserve: None,
             pull: None,
             id: 0,
             witness: None,
@@ -1137,6 +1127,9 @@ fn reflected(input: &Profile, axis: usize, offset: f64) -> Profile {
             Kind::Model(_) | Kind::Exclude => {}
             Kind::Finish { edges, .. } => {
                 for key in edges {
+                    if let Some([lo,hi])=&mut key.stock{
+                        (lo[axis],hi[axis])=(2.*offset-hi[axis],2.*offset-lo[axis]);
+                    }
                     for q in key.ends.iter_mut().chain([&mut key.mid]) {
                         q[axis] = 2. * offset - q[axis];
                     }

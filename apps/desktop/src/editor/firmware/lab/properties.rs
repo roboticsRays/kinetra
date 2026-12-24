@@ -109,7 +109,7 @@ impl Lab {
         }
         if matches!(kind, Voltmeter | Ammeter) {
             let (prefix, name) = self.designation(id);
-            ui.colored_label(BLUE, RichText::new(prefix).strong());
+            ui.colored_label(ui.colors().accent, RichText::new(prefix).strong());
             ui.label(name);
             ui.separator();
             let measure = self.sim.as_ref().and_then(|s| s.signals.meter[id - 1]);
@@ -123,7 +123,7 @@ impl Lab {
                 (Voltmeter, false) => "Подключите параллельно участку цепи.",
                 _ => "Подключите последовательно, в разрыв ветви.",
             };
-            ui.add(Label::new(RichText::new(tip).small().color(MUTED)).truncate());
+            ui.add(Label::new(RichText::new(tip).small().color(ui.colors().muted)).truncate());
             return true;
         }
         if !matches!(
@@ -151,7 +151,7 @@ impl Lab {
         let mut dragging = false;
         let (prefix, _) = self.designation(id);
         ui.spacing_mut().item_spacing.x = 6.;
-        ui.colored_label(BLUE, RichText::new(prefix).strong());
+        ui.colored_label(ui.colors().accent, RichText::new(prefix).strong());
         ui.separator();
         let wide = ui.available_width() > 430.;
         ui.push_id(("part-value", id, kind), |ui| match kind {
@@ -228,9 +228,9 @@ impl Lab {
                 if wide {
                     ui.label("Положение");
                 }
-                ui.visuals_mut().widgets.inactive.bg_fill = Color32::from_rgb(210, 225, 249);
-                ui.visuals_mut().widgets.inactive.fg_stroke = Stroke::new(1.7, BLUE);
-                ui.visuals_mut().selection.bg_fill = BLUE;
+                ui.visuals_mut().widgets.inactive.bg_fill = ui.colors().pair(Color32::from_rgb(210, 225, 249), ui.colors().border);
+                ui.visuals_mut().widgets.inactive.fg_stroke = Stroke::new(1.7, ui.colors().accent);
+                ui.visuals_mut().selection.bg_fill = ui.colors().accent;
                 if wide {
                     ui.spacing_mut().slider_width = 165.;
                 }

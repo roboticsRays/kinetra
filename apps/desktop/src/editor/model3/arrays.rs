@@ -167,7 +167,7 @@ impl Profile {
         let owner = link.owner;
         if let Some(def) = &link.definition {
             def.check()?;
-            if let Some(updated) = def.refreshed_guides(d)? {
+            if let Some(updated) = def.refreshed_guides(d).map_err(|e|binding::pattern(e,owner))? {
                 *link = Rc::new(Link {
                     owner,
                     carrier: link.carrier,
@@ -215,7 +215,7 @@ impl Document {
         if self.views.empty_patterns.is_empty() {
             return Ok(());
         }
-        let mut empty = std::mem::take(&mut self.views.empty_patterns);
+        let mut empty = self.views.empty_patterns.clone();
         for (&owner, def) in &mut empty {
             def.check()?;
             if owner == 0
@@ -247,7 +247,7 @@ impl Document {
                         return Err("Ось используется в массиве с исключёнными копиями".into());
                     }
                 }
-                if let Some(updated) = def.refreshed_guides(self)? {
+                if let Some(updated) = def.refreshed_guides(self).map_err(|e|binding::capture(binding::pattern(e,owner),self))? {
                     *def = updated;
                 }
             }

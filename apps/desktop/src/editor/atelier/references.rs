@@ -14,6 +14,7 @@ pub(super) fn match_edge(
 ) -> Result<(usize, Op)> {
     const EPS: f64 = 1e-5;
     let mut candidates = Vec::new();
+    let mut overlaps = 0;
     for (i, p) in paths.iter().enumerate() {
         if p.len() < 2 {
             continue;
@@ -23,11 +24,14 @@ pub(super) fn match_edge(
         let mut op = Studio2::project_op(p, guide);
         // Keep the vertex IDs of older sampled projections. Converting
         // them in place would invalidate dimensions on their endpoints.
-        if old.0 == "line" && p.len() > 2
+        if old.0 == "line"
+            && p.len() > 2
             && let Some(v) = pts(&old.1["points"])
             && v.len() == p.len()
             && (v.iter().zip(p).all(|(&x, &y)| dist(x, y) <= EPS)
-                || v.iter().zip(p.iter().rev()).all(|(&x, &y)| dist(x, y) <= EPS))
+                || v.iter()
+                    .zip(p.iter().rev())
+                    .all(|(&x, &y)| dist(x, y) <= EPS))
         {
             candidates.push((0., i, old.clone()));
             continue;
@@ -35,6 +39,7 @@ pub(super) fn match_edge(
         if op.0 != old.0 {
             continue;
         }
+        let mut supported = false;
         let err = match old.0.as_str() {
             "circle.center" => {
                 let a = point(&old.1["center"]).ok_or("Нет центра")?;
@@ -42,6 +47,7 @@ pub(super) fn match_edge(
                 if dist(a, b) > EPS {
                     continue;
                 }
+                supported = true;
                 dist(a, b)
                     + (old.1["radius"].as_f64().unwrap_or(0.)
                         - op.1["radius"].as_f64().unwrap_or(0.))
@@ -80,7 +86,15 @@ pub(super) fn match_edge(
                     if cross.abs() > 1e-6 * dist(a, b) * dist(c, d) {
                         continue;
                     }
-                    if dist(a, c).max(dist(b, d)) > 0.45 * dist(a, b).max(dist(c, d)) {
+                    if v.len() == 2
+                        && let Some(t) = crate::editor::topology::overlap([a, b], [c, d])
+                    {
+                        overlaps += 1;
+                        supported = crate::editor::topology::carries_middle(t)
+                            && (dist(a, c) < EPS || dist(b, d) < EPS);
+                    }
+                    if !supported && dist(a, c).max(dist(b, d)) > 0.45 * dist(a, b).max(dist(c, d))
+                    {
                         continue;
                     }
                 } else if point(&old.1["through"])
@@ -104,9 +118,9 @@ pub(super) fn match_edge(
             }
             _ => continue,
         };
-        // Once the topology changes, a short neighbouring edge may be a fragment
-        // of a split. Require a unique unchanged curve, independent of list order.
-        if err.is_finite() && (previous_count == paths.len() || err <= EPS) {
+        // Preserve the start vertex on an unambiguous extension or trim.
+        // A projected sketch segment cannot represent two distinct pieces.
+        if err.is_finite() && (previous_count == paths.len() || err <= EPS || supported) {
             candidates.push((err, i, op))
         }
     }
@@ -114,7 +128,9 @@ pub(super) fn match_edge(
     if candidates.is_empty() {
         return Err("Потеряно ребро. Заморозьте связь или укажите источник заново".into());
     }
-    if candidates.len() > 1 && (candidates[0].0 > EPS || candidates[1].0 <= EPS) {
+    if (overlaps > 1 && candidates[0].0 > EPS)
+        || (candidates.len() > 1 && (candidates[0].0 > EPS || candidates[1].0 <= EPS))
+    {
         return Err("Неоднозначная проекция".into());
     }
     let (_, i, next) = candidates.remove(0);
@@ -132,10 +148,17 @@ impl Matches {
         }
         // Model contours have already had coincident opposite edges merged.
         // Rechecking an unchanged edge does not require scanning the whole part.
-        if l.model_edge && l.count == paths.len()
+        if l.model_edge
+            && l.count == paths.len()
             && Studio2::project_op(&paths[l.edge], op.1["construction"] == true) == *op
-            && self.old_for_new.get(&l.edge).is_none_or(|&old| old == l.edge)
-            && self.new_for_old.get(&l.edge).is_none_or(|&new| new == l.edge)
+            && self
+                .old_for_new
+                .get(&l.edge)
+                .is_none_or(|&old| old == l.edge)
+            && self
+                .new_for_old
+                .get(&l.edge)
+                .is_none_or(|&new| new == l.edge)
         {
             self.old_for_new.insert(l.edge, l.edge);
             self.new_for_old.insert(l.edge, l.edge);

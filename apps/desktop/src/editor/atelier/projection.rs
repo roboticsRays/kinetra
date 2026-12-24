@@ -116,12 +116,12 @@ pub(super) fn face_paths(face: &Support) -> Vec<Vec<Pt>> {
     .collect()
 }
 
-fn curves(part: &Part, frame: &extrusion::Frame) -> Vec<Curve> {
+fn curves(part: &Part, frame: &extrusion::Frame, previous_count: Option<usize>) -> Vec<Curve> {
     let mesh = &part.mesh;
     if mesh.display_only_edges {
         return Vec::new();
     }
-    geometry::curves(
+    geometry::body_curves(
         mesh.edges
             .iter()
             .enumerate()
@@ -133,6 +133,8 @@ fn curves(part: &Part, frame: &extrusion::Frame) -> Vec<Curve> {
                     .collect(),
                 faces: mesh.edge_faces.get(i).cloned().unwrap_or_default(),
             }),
+        Some(&part.spec),
+        previous_count,
     )
 }
 
@@ -140,9 +142,13 @@ pub(super) fn linked_paths(
     doc: &Document,
     source: usize,
     frame: &extrusion::Frame,
+    previous_count: Option<usize>,
 ) -> Result<Vec<Vec<Pt>>> {
     let part = doc.parts.get(source).ok_or("Не найден источник проекции")?;
-    Ok(curves(part, frame).into_iter().map(|c| c.path).collect())
+    Ok(curves(part, frame, previous_count)
+        .into_iter()
+        .map(|c| c.path)
+        .collect())
 }
 
 impl Picker {
@@ -291,7 +297,7 @@ impl Studio2 {
         };
         for &source in visible {
             let part = &doc.parts[source];
-            let curves = curves(part, frame);
+            let curves = curves(part, frame, None);
             let count = curves.len();
             for (index, c) in curves.into_iter().enumerate() {
                 picker.edges.push(Edge {
@@ -402,7 +408,7 @@ impl Studio2 {
                         && l.source == e.source
                         && l.level.is_none()
                         && (l.source_id == 0 || l.source_id == e.source_id)
-                        && ((l.model_edge && !l.frozen && l.edge == e.index)
+                        && ((l.model_edge && !l.frozen && l.count == e.count && l.edge == e.index)
                             || b.ops.get(l.op) == Some(&op))
                 })
             {
@@ -482,5 +488,47 @@ impl Studio2 {
             self.cache = Some(b.clone());
         }
         self.choose("@select");
+    }
+}
+
+impl Document {
+    pub(in crate::editor) fn repair_projection(&mut self,id:u64,step:u64,index:usize,part:&Part,edge:usize)->Result<()> {
+        let update=|b:&mut Book,plane:extrusion::Frame,offset:f64|->Result<()>{
+            let frame=preview3d::canvas_frame(plane,b.frame,offset);
+            let link=b.links.get_mut(index).ok_or("Проекция удалена")?;
+            if !link.model_edge || link.frozen || self.parts.get(link.source).is_none_or(|p|p.spec.model_id!=part.spec.model_id){
+                return Err("Источник проекции изменился".into())
+            }
+            let op=b.ops.get_mut(link.op).ok_or("Элемент эскиза удалён")?;
+            let paths=linked_paths(self,link.source,&frame,None)?;
+            let projected:Vec<_>=part.mesh.edges.get(edge).ok_or("Ребро не найдено")?.iter()
+                .map(|q|preview3d::plane_point(&frame,[q.x,q.y,q.z])).collect();
+            let wanted=primitive(&projected,op.1["construction"]==true).ok_or("Ребро не проецируется на эскиз")?;
+            if wanted.0!=op.0{return Err("Выберите ребро того же типа, чтобы сохранить размеры эскиза".into())}
+            let (j,replacement)=references::match_edge(&wanted,&paths,paths.len())?;
+            link.edge=j;
+            link.count=paths.len();
+            link.source_id=part.spec.model_id;
+            *op=replacement;
+            Ok(())
+        };
+        if let Some(i)=self.sketches.iter().position(|p|p.model_id==id) {
+            let mut s=self.sketches[i].clone();
+            let plane=s.component.pose.compose(assembly::Pose::from_frame(s.sketch_frame())).frame();
+            update(s.book.as_mut().ok_or("Нет эскиза")?,plane,s.offset)?;
+            self.sketches[i]=s;
+        }else{
+            let i=self.row_id(id).ok_or("Тело эскиза удалено")?;
+            let mut s=self.parts[i].spec.clone();
+            if step==0 {
+                let plane=s.component.pose.compose(assembly::Pose::from_frame(s.sketch_frame())).frame();
+                update(s.book.as_mut().ok_or("Нет эскиза")?,plane,s.offset)?;
+            }else{
+                let f=s.features.iter_mut().find(|f| f.id==step).ok_or("Шаг удалён")?;
+                update(f.book.as_mut().ok_or("Нет эскиза операции")?,f.frame,0.)?;
+            }
+            self.parts[i]=Rc::new(self.parts[i].with_local_geometry(s)?);
+        }
+        Ok(())
     }
 }

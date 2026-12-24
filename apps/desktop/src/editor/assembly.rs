@@ -1,5 +1,11 @@
 mod supports;
 mod mechanism;
+mod kinematics;
+#[cfg(test)]
+thread_local! {
+    // A/B tests use the same binary and the same driver, on the benchmark thread only.
+    pub(in crate::editor) static BANK_VARIANT: std::cell::Cell<&'static str> = const {std::cell::Cell::new("current")};
+}
 mod angle;
 mod position;
 mod shape;
@@ -101,7 +107,8 @@ impl Pose {
     }
     pub(in crate::editor) fn validate(self) -> Result<()> {
         let [x, y, z] = self.r;
-        if length(sub(cross(x, y), z)) > 1e-7
+        if self.r.iter().flatten().chain(&self.t).any(|x| !x.is_finite())
+            || length(sub(cross(x, y), z)) > 1e-7
             || self.r.iter().any(|&v| (length(v) - 1.).abs() > 1e-7)
             || dot(x, y).abs() > 1e-7
             || self.t.iter().any(|v| v.abs() > 1e6)
@@ -608,6 +615,22 @@ impl Document {
         Ok(changed)
     }
 }
+#[derive(Clone, Copy)]
+enum Rebuild {
+    Changed,
+    Edited(u64),
+    All,
+}
+impl Rebuild {
+    fn includes(self, body: u64) -> bool {
+        match self {
+            Self::Changed => false,
+            Self::Edited(id) => id == body,
+            Self::All => true,
+        }
+    }
+}
+
 impl Document {
     pub(super) fn solve(&mut self) -> Result<()> {
         self.solve_with_outputs(None)
@@ -618,20 +641,68 @@ impl Document {
         self.solve_with_outputs(Some(self.next_id()))
     }
     pub(in crate::editor) fn solve_with_outputs(&mut self, floor: Option<u64>) -> Result<()> {
-        self.solve_trial(floor, &[])
+        self.solve_trial(floor, None)
     }
     // Joint creation, previews and movement start from a solved assembly.
     // Refresh dependencies as usual, but don't replay an identical, already
     // validated sketch journal on each pointer event or animation frame.
     fn solve_pose(&mut self, start: &Document) -> Result<()> {
-        self.solve_trial(None, &start.sketches)
+        self.solve_trial(None, Some((start, start, &[])))
     }
-    fn solve_trial(&mut self, floor: Option<u64>, validated: &[Profile]) -> Result<()> {
+    fn solve_trial(&mut self, floor: Option<u64>, motion: Option<kinematics::MotionStep<'_>>) -> Result<()> {
+        self.solve_rebuild(floor, motion, Rebuild::Changed)
+    }
+
+    // Stage definitions only. Building them in tree order would combine new
+    // dimensions with the previous cutter, seed or projected sketch. Only the
+    // dependency walk is allowed to consume geometry from the staged document.
+    pub(in crate::editor) fn rebuild_profiles(
+        &mut self,
+        resize: bool,
+        mut edit: impl FnMut(&mut Profile) -> Result<()>,
+    ) -> Result<()> {
+        let mut trial = self.clone();
+        let floor = resize.then(|| trial.next_id());
+        for part in &mut trial.parts {
+            let mut profile = part.spec.clone();
+            edit(&mut profile)?;
+            *part = Rc::new(part.with_local_geometry(profile)?);
+        }
+        // Rolled-back rows aren't providers in the live graph. Keep their
+        // saved inputs usable until their history marker is advanced.
+        if !trial.deferred.is_empty() {
+            let sources = Document { sketches: trial.stored_sketches(), ..Default::default() };
+            for (part, _) in &mut trial.deferred {
+                let mut profile = part.spec.clone();
+                edit(&mut profile)?;
+                profile.sync_sketch_inputs(Some(&sources))?;
+                *part = Rc::new(profile.make()?);
+            }
+        }
+        trial.solve_rebuild(floor, None, Rebuild::All)?;
+        *self = trial;
+        Ok(())
+    }
+
+    // Inline sketch edits need a rebuild even if there are no external links.
+    // The old solid remains private to this trial until its inputs are ready.
+    pub(super) fn edit_profile(&mut self, row: usize, profile: Profile) -> Result<()> {
+        let mut trial = self.clone();
+        let id = profile.model_id;
+        let part = trial.parts.get_mut(row).ok_or("Тело не найдено")?;
+        *part = Rc::new(part.with_local_geometry(profile)?);
+        trial.solve_rebuild(Some(trial.next_id()), None, Rebuild::Edited(id))?;
+        *self = trial;
+        Ok(())
+    }
+
+    fn solve_rebuild(&mut self, floor: Option<u64>, motion: Option<kinematics::MotionStep<'_>>, force: Rebuild) -> Result<()> {
+        let validated = motion.map_or(&[][..], |(start, _, _)| start.sketches.as_slice());
         self.check_configurations()?;
         let mut trial = self.clone();
         trial.check_build_endpoints()?;
         trial.reconcile_outputs()?;
-        trial.solve_graph(floor, validated)?;
+        trial.solve_graph(floor, validated, motion, force).map_err(|e| binding::capture(e,&trial))?;
         trial.rebuild_datums()?;
         // A datum can depend on an upstream body, while a downstream
         // extrusion can itself provide another datum. Resolve on the copy
@@ -646,11 +717,12 @@ impl Document {
             if pass == limit {
                 return Err("Цикл зависимостей вспомогательной геометрии, эскиза или массива".into());
             }
-            trial.solve_graph(floor, validated)?;
+            trial.solve_graph(floor, validated, None, Rebuild::Changed).map_err(|e| binding::capture(e,&trial))?;
             trial.rebuild_datums()?;
         }
         trial.sync_empty_patterns()?;
         trial.sync_join_visibility();
+        if motion.is_none() { trial.refresh_dimensions(Some(self)); }
         *self = trial;
         Ok(())
     }
@@ -663,17 +735,18 @@ impl Document {
         self.parts[row] = Rc::new(self.make_instance_or_part(spec)?);
         Ok(changed)
     }
-    fn solve_graph(&mut self, floor: Option<u64>, validated: &[Profile]) -> Result<()> {
+    fn solve_graph(&mut self, floor: Option<u64>, validated: &[Profile], motion: Option<kinematics::MotionStep<'_>>, force: Rebuild) -> Result<()> {
         // A changed output set invalidates the indices in both ready lists.
         // Restart only after committing the updated producer on the trial.
-        for _ in 0..=100 {
-            if !self.graph_pass(floor, validated)? {
+        for pass in 0..=100 {
+            let solved = self.solve_kinematics(if pass == 0 { motion } else { None })?;
+            if !self.graph_pass(floor, validated, &solved, force)? {
                 return Ok(());
             }
         }
         Err("Не удалось стабилизировать состав связанных частей".into())
     }
-    fn graph_pass(&mut self, floor: Option<u64>, validated: &[Profile]) -> Result<bool> {
+    fn graph_pass(&mut self, floor: Option<u64>, validated: &[Profile], solved: &[bool], force: Rebuild) -> Result<bool> {
         let mut done = vec![false; self.parts.len()];
         let mut free = vec![false; self.sketches.len()];
         for _ in 0..self.parts.len() + self.sketches.len() {
@@ -693,7 +766,10 @@ impl Document {
                             spec.validate_sketch()
                         }
                     })
-                    .map_err(|e| format!("Эскиз #{} · {e}", spec.model_id))?;
+                    .map_err(|e| {
+                        if e.is::<binding::Failure>() {binding::locate(e,[spec.model_id,0])}
+                        else {format!("Эскиз #{} · {e}",spec.model_id).into()}
+                    })?;
                 self.sketches[i] = spec;
                 free[i] = true;
                 advanced = true;
@@ -711,11 +787,13 @@ impl Document {
                 {
                     return Err("Некорректная ссылка сопряжения".into());
                 }
+                let context = |e: Box<dyn std::error::Error>| format!("Тело {} · #{} · {e}", i + 1, self.parts[i].spec.model_id);
                 if !c
                     .mates
                     .iter()
-                    .all(|m| (m.disabled && m.kind != Parent) || done[m.target])
-                    || !self.parts[i].spec.dependencies_ready(self, &done, &free)?
+                    .all(|m| (m.disabled && m.kind != Parent) || done[m.target]
+                        || (solved.get(i) == Some(&true) && m.kinematic_edge()))
+                    || !self.parts[i].spec.dependencies_ready(self, &done, &free).map_err(context)?
                 {
                     continue;
                 }
@@ -726,11 +804,15 @@ impl Document {
                             .iter()
                             .find(|p| p.model_id == id)
                             .ok_or("Связанный эскиз не найден")?,
-                    )?;
+                    ).map_err(context)?;
                 }
-                spec.sync_pulls(self)?;
-                if spec.update_links(self)? || spec != self.parts[i].spec {
-                    if self.rebuild_node(i, spec, floor)? {
+                spec.sync_pulls(self).map_err(|e| binding::context(e, i, spec.model_id))?;
+                let updated = spec.update_links(self).map_err(|e|binding::context(e,i,spec.model_id))?;
+                if force.includes(spec.model_id) || updated || spec != self.parts[i].spec {
+                    let id = spec.model_id;
+                    if self.rebuild_node(i, spec, floor)
+                        .map_err(|e| binding::context(e,i,id))?
+                    {
                         return Ok(true);
                     }
                 }
@@ -747,11 +829,13 @@ impl Document {
                 }
                 let refs = mates
                     .iter_mut()
-                    .filter(|m| !m.disabled)
-                    .map(|m| {
+                    .enumerate()
+                    .filter(|(_,m)| !m.disabled)
+                    .map(|(index,m)| {
                         let target = &self.parts[m.target];
                         m.refresh_faces(&self.parts[i], target).map_err(|e| {
-                            format!("{} и {} · {e}", self.name(i), self.name(m.target))
+                            if e.is::<binding::Failure>() {binding::mate(e,self.parts[i].spec.model_id,index)}
+                            else {format!("{} и {} · {e}", self.name(i), self.name(m.target)).into()}
                         })?;
                         if m.info.mount.is_some() || matches!(m.kind, Rigid | Parent) {
                             let q = Ref {
@@ -846,9 +930,14 @@ impl Document {
         &self,
     ) -> Vec<(usize, usize, std::result::Result<f64, String>)> {
         let mut hits = vec![];
-        let finished = self.finished_parts().collect::<Vec<_>>();
-        for (k, &(i, a)) in finished.iter().enumerate() {
-            for &(j, b) in &finished[k + 1..] {
+        let finished = self.finished_parts()
+            .map(|(i, part)| (i, part, part.contact_box()))
+            .collect::<Vec<_>>();
+        for (k, &(i, a, bounds)) in finished.iter().enumerate() {
+            for &(j, b, other) in &finished[k + 1..] {
+                if Part::definitely_apart(bounds, other) {
+                    continue;
+                }
                 let v = a.body().and_then(|left| solidarcad_step::overlap(left, b.body()?))
                     .map_err(|e| e.to_string());
                 if !matches!(v,Ok(x) if x<=1e-7) {
@@ -1119,7 +1208,7 @@ impl Editor {
                 }
                 let mut isolate = None;
                 if let Some(rows) = &self.assembly.report {
-                    let n = self.doc.parts.len();
+                    let n = self.doc.finished_parts().count();
                     ui.label(format!(
                         "Пар {} · пересечений {} · ошибок {}",
                         n * n.saturating_sub(1) / 2,
@@ -1134,7 +1223,7 @@ impl Editor {
                             isolate = Some((*i, *j));
                         }
                         ui.colored_label(
-                            Color32::DARK_RED,
+                            ui.colors().error,
                             format!(
                                 "{} / {} · {}",
                                 self.doc.name(*i),
@@ -1288,6 +1377,52 @@ mod tests {
             .unwrap()
     }
     #[test]
+    fn collision_filter_matches_exact_rotated_solids_and_missing_bounds() -> Result<()> {
+        let mut d = Document::default();
+        for (index, x) in [0., 4., 25., 35., 50., 92., 96., 180.].into_iter().enumerate() {
+            let mut profile = cube(0.);
+            profile.model_id = index as u64 + 1;
+            let pose = &mut profile.component.pose;
+            pose.rotate([0., 0., 1.], index as f64 * 0.41, [5., 5., 5.]);
+            pose.t[0] += x;
+            let mut part = profile.make()?;
+            if index == 1 { part.local_box = None; }
+            d.parts.push(Rc::new(part));
+        }
+        let mut expected = Vec::new();
+        for (i, a) in d.parts.iter().enumerate() {
+            for (j, b) in d.parts.iter().enumerate().skip(i + 1) {
+                let v = solidarcad_step::overlap(a.body()?, b.body()?)?;
+                if v > 1e-7 { expected.push((i, j, v)); }
+            }
+        }
+        let hits = d.collisions();
+        assert!(!expected.is_empty());
+        assert_eq!(hits.len(), expected.len());
+        for ((i,j,v),(a,b,r)) in expected.into_iter().zip(hits) {
+            assert_eq!((i,j),(a,b));
+            assert!((r.unwrap() - v).abs() < 1e-6);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn collision_filter_rejects_all_distant_pairs_without_world_solids() -> Result<()> {
+        let mut d = Document::default();
+        let original = cube(0.).make()?;
+        for i in 0..100 {
+            let mut profile = original.spec.clone();
+            profile.model_id = i + 1;
+            profile.component.pose.t[0] = (i + 1) as f64 * 20.;
+            d.parts.push(Rc::new(original.with_local_geometry(profile)?));
+        }
+        assert!(d.parts.iter().all(|p| p.world_body.get().is_none()));
+        assert!(d.collisions().is_empty());
+        assert!(d.parts.iter().all(|p| p.world_body.get().is_none()));
+        Ok(())
+    }
+
+    #[test]
     fn rigid_motion_preserves_local_geometry_and_refreshes_world_caches() -> Result<()> {
         let start = cube(2.).make()?;
         let source = start.step()?.clone();
@@ -1436,6 +1571,8 @@ mod tests {
             let mut s = cube(0.);
             let [x, y] = w.map(|a| a * sign);
             s.features.push(super::super::face::Feature {
+                outer_support: false,
+                reserve: None,
                 pull: None,
                 id: 1,
                 book: None,
@@ -1633,6 +1770,8 @@ mod tests {
             s.component.code = format!("КП.00{}", d.parts.len() + 1);
             s.component.group = "Подвижные звенья".into();
             s.features.push(super::super::face::Feature {
+                outer_support: false,
+                reserve: None,
                 pull: None,
                 id: s.next_stage.max(1),
                 book: None,
@@ -1867,6 +2006,7 @@ mod tests {
                 ];
             }
             let f = File {
+                parameter_workbook: false,
                 views: Default::default(),
                 variables: vec![],
                 selected: Some(0),
@@ -2011,11 +2151,13 @@ impl Profile {
             })
     }
 
+    #[cfg(test)]
     pub(in crate::editor) fn driver(&self) -> Option<(&'static str, &'static str)> {
         let k = self.component.mates[self.driver_index()?].kind;
         Some((match k { Cylindrical => "Цилиндрическая пара · ход", Screw => "Винтовая пара · ход", Spherical => "Сферическая пара · X", Planar => "Плоская пара · U", _ => k.label() }, k.unit()?))
     }
 
+    #[cfg(test)]
     pub(in crate::editor) fn drive(&mut self, delta: f64) -> Result<()> {
         let i = self
             .driver_index()

@@ -285,6 +285,7 @@ impl Lab {
         let s = v.scale;
         let mode = self.sim.as_ref();
         if self.grid {
+            let dot = p.colors().border;
             // Screen-sized loops keep the grid cost independent of pan and zoom.
             let rect = p.clip_rect();
             let step = 20. * s;
@@ -296,7 +297,7 @@ impl Lab {
                     p.circle_filled(
                         first + vec2(col as f32, row as f32) * step,
                         1.,
-                        Color32::from_rgb(209, 222, 235),
+                        dot,
                     );
                 }
             }
@@ -341,8 +342,8 @@ impl Lab {
             let center = screen(bounds.center_bottom().into()) + vec2(0., (19. * s).max(14.));
             if center.y < p.clip_rect().bottom() - 7. && s > 0.48 {
                 let font = FontId::proportional((13. * s).clamp(10., 17.));
-                let code = p.layout_no_wrap(code, font.clone(), BLUE);
-                let name = p.layout_no_wrap(title, font, MUTED);
+                let code = p.layout_no_wrap(code, font.clone(), p.colors().accent);
+                let name = p.layout_no_wrap(title, font, p.colors().muted);
                 let gap = (8. * s).clamp(5., 10.);
                 let size = vec2(code.size().x + gap + name.size().x, name.size().y);
                 // Slide the caption sideways to avoid wires leaving the lower headers.
@@ -365,8 +366,8 @@ impl Lab {
                 else {
                     continue;
                 };
-                p.galley(label.min, code, BLUE);
-                p.galley(label.right_top() - vec2(name.size().x, 0.), name, MUTED);
+                p.galley(label.min, code, p.colors().accent);
+                p.galley(label.right_top() - vec2(name.size().x, 0.), name, p.colors().muted);
             }
         }
         for (i, c) in self.scene.parts.iter().enumerate() {
@@ -387,13 +388,13 @@ impl Lab {
             p.rect_stroke(
                 border.expand(5.),
                 8.,
-                Stroke::new(1.7, BLUE),
+                Stroke::new(1.7, p.colors().accent),
                 StrokeKind::Outside,
             );
         }
         if let Some((from, path)) = &self.tools.pending {
             let pos = pin(*from);
-            p.circle_stroke(pos, 9. * s, Stroke::new(2., BLUE));
+            p.circle_stroke(pos, 9. * s, Stroke::new(2., p.colors().accent));
             let mut line = vec![Pos2::from(at(&self.scene, *from))];
             line.extend(path.iter().copied().map(Pos2::from));
             if let Some(q) = hover.map(|k| at(&self.scene, k)).or(pointer) {
@@ -402,7 +403,7 @@ impl Lab {
             wire::stroke(p, v, &line, COLORS[self.tools.color], false);
         }
         if let Some(h) = hover {
-            p.circle_stroke(pin(h), 8. * s + 1., Stroke::new(2., BLUE));
+            p.circle_stroke(pin(h), 8. * s + 1., Stroke::new(2., p.colors().accent));
         }
     }
 }

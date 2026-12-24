@@ -5,15 +5,22 @@ use solidcraft_engine::doc::{
     expr::{self, Kind},
 };
 use std::collections::BTreeSet;
+mod formula;
+pub(in crate::editor) mod workbook;
+mod xlsx;
+
+pub(in crate::editor) fn checkpoint_sheet(vars: &[Variable]) -> Result<Vec<u8>> {
+    xlsx::write(vars)
+}
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(in crate::editor) struct Variable {
-    pub(super) id: u64,
+    pub(in crate::editor) id: u64,
     pub(in crate::editor) name: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(in crate::editor) favorite: bool,
-    pub(super) expression: String,
-    pub(super) unit: String,
+    pub(in crate::editor) expression: String,
+    pub(in crate::editor) unit: String,
     #[serde(default)]
     comment: String,
 }
@@ -355,7 +362,10 @@ impl Profile {
         self.resolve_pull_values()
     }
     pub(in crate::editor) fn inherit(&mut self, src: &Profile) -> Result<()> {
-        let mut b = src.book.clone().ok_or("Источник без журнала")?;
+        let mut b = match &src.book {
+            Some(book) => book.clone(),
+            None => extrusion::raw_profile(src.clone())?.book.ok_or("Источник без журнала")?,
+        };
         let prev = self
             .book
             .as_ref()
@@ -498,6 +508,7 @@ impl Document {
             .chain(self.deferred.iter().map(|(p, _)| &p.spec))
             .map(|p| p.model_id.max(p.array_link().map_or(0, |a| a.owner)))
             .chain(self.views.empty_patterns.keys().copied())
+            .chain(self.dimension_bodies())
             .max()
             .unwrap_or(0)
             + 1
@@ -573,35 +584,19 @@ impl Document {
                 b.rename_inputs(&changes)
             }
         };
-        for (i, p) in doc
-            .sketches
-            .iter_mut()
-            .chain(&mut doc.deferred_sketches)
-            .enumerate()
-        {
+        for p in &mut doc.sketches {
+            // Live sketches are validated after the projection sources are ready.
             update(p);
-            p.validate_sketch()
-                .map_err(|e| format!("Эскиз {} · {e}", i + 1))?;
         }
-        // Rebuild section inputs before evaluating a body with renamed parameters.
-        let sources = Document {
-            sketches: doc.stored_sketches(),
-            ..Document::default()
-        };
-        for (i, p) in doc
-            .parts
-            .iter_mut()
-            .chain(doc.deferred.iter_mut().map(|(p, _)| p))
-            .enumerate()
-        {
-            let mut s = p.spec.clone();
-            update(&mut s);
-            edit(&mut s)?;
-            s.sync_sketch_inputs(Some(&sources))?;
-            *p = Rc::new(s.make().map_err(|e| format!("Тело {} · {e}", i + 1))?);
+        for p in &mut doc.deferred_sketches {
+            update(p);
+            p.validate_sketch().map_err(|e| format!("Эскиз #{} · {e}", p.model_id))?;
         }
-        doc.variables = vars;
-        doc.solve()?;
+        doc.variables = vars.clone();
+        doc.rebuild_profiles(true, |s| {
+            update(s);
+            edit(s)
+        })?;
         Ok(doc)
     }
 }
@@ -615,25 +610,53 @@ impl Editor {
         }
         let mut open = true;
         let mut apply = false;
-        Window::new("Параметры документа").default_width((ctx.screen_rect().width()-60.).clamp(320.,800.)).open(&mut open).resizable(true).show(ctx,|ui|{
+        let mut reload = false;
+        Window::new("Параметры документа").default_width((ctx.screen_rect().width()-60.).clamp(320.,800.)).default_height(490.).open(&mut open).resizable(true).vscroll(true).show(ctx,|ui|{
+            let owner = self.edit_owner().map(str::to_owned);
+            ui.horizontal_wrapped(|ui| {
+                if ui.link("Параметры и формулы · инструкция со скриншотами").clicked() {
+                    self.shell.guide.parameters();
+                }
+                if let Some(owner) = &owner {
+                    ui.strong(format!("Только просмотр · редактирует {owner}"));
+                }
+            });
+            if owner.is_some() {ui.disable();}
+            let current=rows==self.doc.variables;
+            reload = self.shared_controls(ui, &rows);
+            if current && rows!=self.doc.variables {rows=self.doc.variables.clone();}
+            if !self.shared_member() && !self.shared_setup_open() && self.workbook_bar(ui, &rows) {
+                match self.reload_parameters(){
+                    Ok(())=>{rows=self.doc.variables.clone();self.message="Модель обновлена из Excel".into();}
+                    Err(e)=>self.message=e.to_string(),
+                }
+            }
+            ui.separator();
             ui.small("Числа допускают запятую. В функциях используйте точку и разделяйте аргументы запятой.");
             let mut edited = false;
             let mut remove=None;
             let mut movement=None;
             let total=rows.len();
             let mut design=Design::new("Значения");
-            if let Err(e)=self.doc.prepare_variables(&mut rows.clone(),&mut design){ui.colored_label(Color32::DARK_RED,e.to_string());}
+            if let Err(e)=self.doc.prepare_variables(&mut rows.clone(),&mut design){ui.colored_label(ui.colors().error,e.to_string());}
             egui::ScrollArea::both().id_salt("document_parameter_rows").max_height(380.).show(ui,|ui|{
                 egui::Grid::new("parameters").striped(true).show(ui,|ui|{
-                    for h in ["Имя","Выражение","Ед.","мм / ° / число","Комментарий","Избр.","Порядок",""]{ui.strong(h);}ui.end_row();
+                    for h in ["Имя","Выражение","Ед.","Значение","Комментарий","Избр.","Порядок",""]{ui.strong(h);}ui.end_row();
                     for (i,v) in rows.iter_mut().enumerate(){
                         for (field,s,w) in [("name",&mut v.name,90.),("expression",&mut v.expression,140.),("unit",&mut v.unit,42.)]{
                             let cell = ui.add_sized([w,19.],egui::TextEdit::singleline(s).id(Id::new(("document_parameter",v.id,field))));
                             edited |= cell.changed();
                             if !s.is_empty(){cell.on_hover_text(s.as_str());}
                         }
-                        ui.label(design.eval(&v.name,Kind::from_unit(&v.unit)).map_or("—".into(),|x|{let x=if Kind::from_unit(&v.unit)==Kind::Angle{x.to_degrees()}else{x};format!("{x:.4}")}));
+                        let display = expr::unit_info(&v.unit).and_then(|(kind,scale)| {
+                            design.eval(&v.name,kind).ok().map(|x|format!("{:.4}", x/scale))
+                        });
+                        let number=display.as_deref().unwrap_or("—");
+                        if self.shared_id(v.id) {
+                            ui.colored_label(ui.visuals().hyperlink_color,format!("{number} · общ.")).on_hover_text("Общий параметр проекта");
+                        } else {ui.label(number);}
                         let note = ui.add_sized([180., 19.], egui::TextEdit::singleline(&mut v.comment).id(Id::new(("document_parameter",v.id,"comment"))));
+                        edited |= note.changed();
                         if !v.comment.is_empty() { note.on_hover_text(&v.comment); }
                         edited |= ui.checkbox(&mut v.favorite,"").on_hover_text("Избранный параметр").changed();
                         ui.horizontal(|ui|{
@@ -672,29 +695,53 @@ impl Editor {
             ui.collapsing("Где используются параметры",|ui|{for p in &self.doc.variables{ui.collapsing(&p.name,|ui|{for item in self.doc.consumers(&p.name){ui.label(item);}});}});
             ui.horizontal(|ui|{
                 if ui.button("+ Параметр").clicked(){
-                    let id=rows.iter().chain(&self.doc.variables).map(|p|p.id).max().unwrap_or(0)+1;
+                    let mut id=rows.iter().chain(&self.doc.variables).map(|p|p.id).max().unwrap_or(0)+1;
+                    while rows.iter().chain(&self.doc.variables).any(|p|p.name==format!("P{id}")) {id+=1;}
                     rows.push(Variable::length(id,&format!("P{id}"),"10"));
                     edited = true;
                 }
                 apply=ui.button("Перестроить всё").clicked();
             });
-            if edited { self.message.clear(); }
+            if edited {
+                if self.begin_edit() { self.message.clear(); }
+                else {rows=self.doc.variables.clone(); apply=false;}
+            }
             ui.label(&self.message);
         });
-        if apply {
+        if reload {
+            match self.reload_shared(true) {
+                Ok(()) => {
+                    rows = self.doc.variables.clone();
+                    self.message = "Проект обновлён из Excel".into();
+                }
+                Err(e) => self.message = e.to_string(),
+            }
+        } else if apply {
             match self.doc.reparameterize(rows.clone()) {
                 Ok(doc) => {
                     if doc.variables != self.doc.variables {
-                        self.change(doc)
+                        match self.apply_shared_edits(&doc) {
+                            Ok(true)=>return,
+                            Ok(false)=>(),
+                            Err(e)=>{self.message=e.to_string();self.parameter_panel=Some(rows);return;}
+                        }
+                        let rev = self.doc.revision;
+                        self.change(doc);
+                        if self.doc.revision == rev {
+                            self.parameter_panel = Some(rows);
+                            return;
+                        }
                     }
                     self.message = "Параметры проверены".into();
                     return;
                 }
-                Err(e) => self.message = e.to_string(),
+                Err(e) => { self.offer_binding(&*e); self.message = e.to_string(); },
             }
         }
         if open {
             self.parameter_panel = Some(rows)
+        } else if let Some(p) = &mut self.folder {
+            p.shared.close_setup();
         }
     }
 }

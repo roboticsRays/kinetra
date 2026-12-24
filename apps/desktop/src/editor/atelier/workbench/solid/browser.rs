@@ -365,6 +365,16 @@ impl Editor {
                 )
             })
             .inner;
+        if let Some(issue)=self.missing_binding() {
+            let owner=issue.key[0];
+            if matches!(row.kind,Body(i) if self.doc.parts[i].spec.model_id==owner)
+                || matches!(row.kind,Joint(i,k) if self.doc.parts[i].spec.model_id==owner && matches!(issue.slot,binding::Slot::Mate(j,_,_) if j==k))
+                || matches!(row.kind,Kind::Pattern(id) if id==owner)
+                || matches!(row.kind,Sketch(i) if self.doc.sketches[i].model_id==owner) {
+                ui.painter().rect_filled(res.rect,4.,Color32::from_rgba_unmultiplied(240,75,15,37));
+                ui.painter().vline(res.rect.left()+2.,res.rect.y_range(),Stroke::new(3.,Color32::from_rgb(226,76,15)));
+            }
+        }
         let mut act = None;
         let arrow = res.interact_pointer_pos().is_some_and(|p| {
             p.x < res.rect.left()

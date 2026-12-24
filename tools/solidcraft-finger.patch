@@ -1,0 +1,17 @@
+--- a/crates/feature-fabrication/src/finger_joint.rs
++++ b/crates/feature-fabrication/src/finger_joint.rs
+@@ -129,8 +129,12 @@
+         return Err(Refused::invalid(OP, "clearance must be a finite non-negative length"));
+     }
+     let half_clearance = clearance * 0.5;
+-    let lower = [interval.start - half_clearance, plate_y0 - MINIMUM_SEGMENT, overlap_z0 - half_clearance];
+-    let upper = [interval.end + half_clearance, plate_y1 + MINIMUM_SEGMENT, overlap_z1 + half_clearance];
++    // Kinetra: put the caps of the through cutter well outside the plate.
++    // The old extension was inside the boolean merge tolerance, leaving
++    // cutter vertices on plate edges. Keep the fit and pattern unchanged.
++    let through = 1e-3_f64;
++    let lower = [interval.start - half_clearance, plate_y0 - through, overlap_z0 - half_clearance];
++    let upper = [interval.end + half_clearance, plate_y1 + through, overlap_z1 + half_clearance];
+     let [x0, y0, z0] = lower;
+     let [x1, y1, z1] = upper;
+     let size = [x1 - x0, y1 - y0, z1 - z0];

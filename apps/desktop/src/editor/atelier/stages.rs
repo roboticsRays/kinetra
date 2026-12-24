@@ -502,15 +502,15 @@ impl Editor {
                         *action = Some(Roll::Sequence(0));
                     }
                     for (i, key) in order.iter().enumerate() {
-                        if let Some(title) = names.get(key)
-                            && ui
-                                .selectable_label(
-                                    current == Some(i + 1),
-                                    format!("{} · {title}", i + 1),
-                                )
-                                .clicked()
-                        {
-                            *action = Some(Roll::Sequence(i + 1));
+                        if let Some(title) = names.get(key) {
+                            let row = ui.selectable_label(
+                                current == Some(i + 1),
+                                format!("{} · {title}", i + 1),
+                            );
+                            if row.clicked() {
+                                *action = Some(Roll::Sequence(i + 1));
+                            }
+                            history_context(&row, build::BuildEvent::Operation(*key), action);
                         }
                     }
                 });
@@ -518,7 +518,17 @@ impl Editor {
     }
 }
 
+fn history_context(row: &Response, event: build::BuildEvent, action: &mut Option<Roll>) {
+    row.context_menu(|ui| {
+        if ui.button("Редактировать…").clicked() {
+            *action = Some(Roll::Edit(event));
+            ui.close_menu();
+        }
+    });
+}
+
 enum Roll {
+    Edit(build::BuildEvent),
     Build(usize),
     Sequence(usize),
     Body(usize, usize),
@@ -582,21 +592,23 @@ impl Editor {
                             .iter()
                             .position(|s| Some(s.id(&p.spec)) == cursor)
                             .unwrap_or(order.len());
-                        if ui.selectable_label(now == 0, "0 · Основа").clicked() {
+                        let base = ui.selectable_label(now == 0, "0 · Основа");
+                        if base.clicked() {
                             action = Some(Roll::Body(i, 0));
                         }
+                        history_context(&base, build::BuildEvent::Base(p.spec.model_id), &mut action);
                         for (n, s) in order.into_iter().enumerate() {
                             let title = match s {
                                 Stage::Feature(k) => p.spec.features[k].name().to_owned(),
                                 Stage::Detail(k) => p.spec.details[k].title(),
                             };
                             let line = p.spec.display_step(s.id(&p.spec), title);
-                            if ui
-                                .selectable_label(now == n + 1, format!("{} · {line}", n + 1))
-                                .clicked()
-                            {
+                            let row = ui.selectable_label(now == n + 1, format!("{} · {line}", n + 1));
+                            if row.clicked() {
                                 action = Some(Roll::Body(i, n + 1));
                             }
+                            let key = [p.spec.model_id, s.id(&p.spec)];
+                            history_context(&row, build::BuildEvent::Operation(key), &mut action);
                         }
                     }
                     for (p, _) in &self.doc.deferred {
@@ -614,11 +626,13 @@ impl Editor {
             let result = match a {
                 Roll::Body(i, position) => self.roll_body(i, position),
                 Roll::Sequence(k) => self.roll_sequence(k),
+                Roll::Edit(event) => self.edit_event(event),
                 Roll::Build(k) => self.roll_build(k),
                 Roll::All(end) => self.rebuild_scene(Some(end)),
                 Roll::Recompute => self.rebuild_scene(None),
             };
             if let Err(e) = result {
+                self.offer_binding(&*e);
                 self.message = e.to_string();
             }
         }
@@ -626,26 +640,28 @@ impl Editor {
     pub(in crate::editor) fn rebuild_scene(&mut self, end: Option<bool>) -> Result<()> {
         let mut d = self.doc.clone();
         let mut changed = false;
-        for p in d
-            .parts
-            .iter_mut()
-            .chain(d.deferred.iter_mut().map(|(p, _)| p))
-        {
-            let mut s = p.spec.clone();
+        d.rebuild_profiles(end.is_none(), |s| {
             if let Some(to_end) = end {
-                let next = if to_end {
-                    None
-                } else {
-                    s.order().first().map(|q| q.id(&s))
-                };
+                let next = if to_end { None } else { s.order().first().map(|q| q.id(s)) };
                 changed |= next != s.resume_at;
                 s.resume_at = next;
             }
-            *p = Rc::new(s.make()?);
-        }
-        d.solve()?;
+            Ok(())
+        })?;
+        // A full replay can repair a stale pattern, a projected sketch or
+        // a drawing even when the history marker has not moved. Commit those
+        // changes through the same contact and lattice checks as an edit.
+        changed |= d.sketches != self.doc.sketches
+            || d.views != self.doc.views
+            || d.drawing != self.doc.drawing
+            || d.hidden != self.doc.hidden
+            || d.parts.iter().map(|p| &p.spec).ne(self.doc.parts.iter().map(|p| &p.spec))
+            || d.deferred.iter().map(|(p, _)| &p.spec)
+                .ne(self.doc.deferred.iter().map(|(p, _)| &p.spec));
         if changed {
-            self.change(d)
+            if !self.apply_rebuilt_model(d) {
+                return Err(self.message.clone().into());
+            }
         } else {
             self.doc = d;
             self.texture = None;
@@ -754,8 +770,11 @@ impl Editor {
         } else {
             format!("Отложено тел · {}", self.doc.deferred.len())
         };
-        let step = |ui: &mut Ui, to: &mut usize| {
-            if ui.selectable_label(now == 0, "Основа").clicked() {
+        let mut action = None;
+        let mut step = |ui: &mut Ui, to: &mut usize| {
+            let base = ui.selectable_label(now == 0, "Основа");
+            history_context(&base, build::BuildEvent::Base(spec.model_id), &mut action);
+            if base.clicked() {
                 if !side {
                     ui.close_menu();
                 }
@@ -766,13 +785,13 @@ impl Editor {
                     Stage::Feature(j) => spec.features[j].name().to_owned(),
                     Stage::Detail(j) => spec.details[j].title(),
                 };
-                if ui
-                    .selectable_label(
-                        n + 1 == now,
-                        format!("#{} · {}", s.id(spec), spec.display_step(s.id(spec), title)),
-                    )
-                    .clicked()
-                {
+                let row = ui.selectable_label(
+                    n + 1 == now,
+                    format!("#{} · {}", s.id(spec), spec.display_step(s.id(spec), title)),
+                );
+                let key = [spec.model_id, s.id(spec)];
+                history_context(&row, build::BuildEvent::Operation(key), &mut action);
+                if row.clicked() {
                     *to = n + 1;
                     if !side {
                         ui.close_menu();
@@ -816,7 +835,7 @@ impl Editor {
                     });
                     manage = ui.small_button("Порядок и группы…").clicked();
                     if now != end {
-                        ui.colored_label(BLUE, &pause);
+                        ui.colored_label(ui.colors().accent, &pause);
                     }
                 }
             });
@@ -838,10 +857,16 @@ impl Editor {
                     });
                 }
                 if now != end {
-                    ui.colored_label(BLUE, &pause);
+                    ui.colored_label(ui.colors().accent, &pause);
                 }
             }
         });
+        if let Some(Roll::Edit(event)) = action {
+            if let Err(e) = self.edit_event(event) {
+                self.message = e.to_string();
+            }
+            return;
+        }
         if manage {
             self.step_list = Some(StepList {
                 owner: spec.model_id,
@@ -1212,7 +1237,7 @@ impl Editor {
                 if ui.button("Переместить").clicked(){act=Some(Action::Move);}
                 if ui.button("Переместить и сменить группу").clicked(){act=Some(Action::MoveAndGroup);}
             });
-            if !f.error.is_empty(){ui.colored_label(Color32::DARK_RED,&f.error);}
+            if !f.error.is_empty(){ui.colored_label(ui.colors().error,&f.error);}
         });
         if let Some(how) = transfer {
             if matches!(how, Transfer::Copy) {

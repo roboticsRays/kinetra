@@ -307,9 +307,9 @@ impl Editor {
             let color = if hot {
                 Color32::from_rgb(241, 140, 21)
             } else if selected {
-                BLUE
+                ui.colors().accent
             } else {
-                BLUE
+                ui.colors().accent
             };
             if contours && (selected || hot) {
                 tint(
@@ -376,7 +376,7 @@ impl Editor {
             Align2::CENTER_CENTER,
             label,
             FontId::proportional(15.),
-            INK,
+            ui.colors().ink,
         );
     }
 }
@@ -416,7 +416,7 @@ pub(super) fn arrow(p: &Painter, base: Pos2, axis: Vec2, size: f32, hot: bool) {
     let color = if hot {
         Color32::from_rgb(0, 83, 196)
     } else {
-        BLUE
+        p.colors().accent
     };
     let pts = vec![
         at(0., -0.14),

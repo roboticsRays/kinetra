@@ -384,7 +384,7 @@ impl Panel {
                 }
                 ui.checkbox(&mut self.movable, "Перемещать окно");
                 if self.error {
-                    ui.colored_label(Color32::DARK_RED, &self.result);
+                    ui.colored_label(ui.colors().error, &self.result);
                 } else {
                     ui.label(&self.result);
                 }

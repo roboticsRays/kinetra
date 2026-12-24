@@ -121,7 +121,7 @@ impl Editor {
                         Stroke::new(
                             2.,
                             if selected {
-                                BLUE
+                                ui.colors().accent
                             } else {
                                 Color32::from_rgb(66, 125, 170)
                             },

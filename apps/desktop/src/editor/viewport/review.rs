@@ -381,7 +381,7 @@ impl Editor {
         for (j, origin, a) in self.review_positions(r) {
             let n = &self.doc.views.notes[j];
             let selected = self.nav.review.chosen == Some(j);
-            let color = if selected { BLUE } else { n.status().color() };
+            let color = if selected { ui.colors().accent } else { n.status().color() };
             p.line_segment([origin, a], Stroke::new(1.6, color));
             p.circle_filled(origin, 2.5, color);
             p.circle_filled(a, if selected { 13. } else { 11. }, color);
@@ -401,7 +401,7 @@ impl Editor {
                     Align2::LEFT_CENTER,
                     n.text(),
                     FontId::proportional(14.),
-                    INK,
+                    ui.colors().ink,
                 );
             }
         }

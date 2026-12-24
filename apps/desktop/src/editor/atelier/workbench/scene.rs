@@ -101,7 +101,7 @@ impl Editor {
                 let over = datum.is_none() && surface.is_none()
                     && pos.is_some_and(|p| workspace::in_quad(p, &quad));
                 let color = if over {
-                    BLUE
+                    painter.colors().accent
                 } else {
                     Color32::from_rgb(207, 145, 39)
                 };
@@ -126,10 +126,10 @@ impl Editor {
             painter.add(Shape::convex_polygon(
                 plane.corners.to_vec(),
                 Color32::from_rgba_unmultiplied(22, 126, 255, 48),
-                Stroke::new(2., BLUE),
+                Stroke::new(2., painter.colors().accent),
             ));
             if let Some(label) = plane.label {
-                painter.rect_stroke(label, 3., Stroke::new(1.5, BLUE), StrokeKind::Outside);
+                painter.rect_stroke(label, 3., Stroke::new(1.5, painter.colors().accent), StrokeKind::Outside);
             }
             res.clone()
                 .on_hover_cursor(CursorIcon::PointingHand)
@@ -242,7 +242,7 @@ impl Editor {
         let at = r.min + vec2(16., 15.);
         let home = Rect::from_min_size(at, vec2(34., 32.));
         let normal = Rect::from_min_size(at + vec2(40., 0.), vec2(88., 32.));
-        outline(ui, home, 6., WHITE, LINE);
+        outline(ui, home, 6., ui.colors().panel, ui.colors().line);
         if image_button(ui, home, "House", "Показать весь эскиз", false, true).clicked()
         {
             self.sk_command("$fit");
@@ -252,8 +252,8 @@ impl Editor {
             ui,
             normal,
             6.,
-            if res.hovered() { WASH } else { WHITE },
-            LINE,
+            if res.hovered() { ui.colors().wash } else { ui.colors().panel },
+            ui.colors().line,
         );
         left(
             ui,
@@ -261,9 +261,9 @@ impl Editor {
             title,
             13.,
             false,
-            NAVY,
+            ui.colors().ink,
         );
-        chev(ui, normal.right_center() - vec2(15., 0.), false, NAVY);
+        chev(ui, normal.right_center() - vec2(15., 0.), false, ui.colors().ink);
         if res.clicked() {
             self.sk_ui.toggle("normal", normal.left_bottom());
         }
@@ -278,19 +278,19 @@ impl Editor {
             center(ui, origin + vec2(-2., -70.), labels.1, 12., false, Y);
             let rect = centered(c, 58.);
             let res = hit(ui, rect, "view-face", true).on_hover_text("Вид по нормали");
-            outline(ui, rect, 4., WHITE, Color32::from_rgb(134, 165, 212));
+            outline(ui, rect, 4., ui.colors().panel, Color32::from_rgb(134, 165, 212));
             outline(
                 ui,
                 rect.shrink(4.),
                 2.,
                 if res.hovered() {
-                    PALE
+                    ui.colors().active
                 } else {
-                    Color32::from_rgb(228, 239, 255)
+                    ui.colors().pair(Color32::from_rgb(228, 239, 255), ui.colors().active)
                 },
                 Color32::from_rgb(152, 182, 222),
             );
-            center(ui, c, &title.to_uppercase(), 9., true, NAVY);
+            center(ui, c, &title.to_uppercase(), 9., true, ui.colors().ink);
             if res.clicked() {
                 self.sk_command("$normal");
             }
@@ -302,7 +302,7 @@ impl Editor {
             45.,
             h * 5. + 14.,
         );
-        outline(ui, rail, 9., WHITE, LINE);
+        outline(ui, rail, 9., ui.colors().panel, ui.colors().line);
         for (i, (g, name)) in [
             ("Orbit", "Орбита"),
             ("Hand", "Панорама"),
@@ -319,7 +319,7 @@ impl Editor {
                 ui.painter().hline(
                     (c.x - 13.)..=(c.x + 13.),
                     c.y - h * 0.5 - 3.,
-                    Stroke::new(1., LINE),
+                    Stroke::new(1., ui.colors().line),
                 );
             }
             let on =
@@ -380,7 +380,7 @@ impl Editor {
         self.nav.scene_frame = Some((r, ui.ctx().pixels_per_point()));
         self.navigate_scene(ui, &res, r);
         let painter = ui.painter_at(r);
-        painter.rect_filled(r, 0., Color32::from_rgb(248, 251, 255));
+        painter.rect_filled(r, 0., ui.colors().canvas);
         let cam = self.camera;
         let c = r.center() - vec2(0., r.height() * 0.07)
             + Vec2::from(cam.pan) * r.width().min(r.height());
@@ -402,9 +402,9 @@ impl Editor {
                         Stroke::new(
                             1.,
                             if i % 5 == 0 {
-                                Color32::from_rgb(207, 223, 246)
+                                ui.colors().major
                             } else {
-                                Color32::from_rgb(228, 237, 250)
+                                ui.colors().grid
                             },
                         ),
                     );
@@ -447,7 +447,7 @@ impl Editor {
             }
             let on = i == self.plane;
             let col = if on {
-                BLUE
+                ui.colors().accent
             } else {
                 Color32::from_rgb(228, 137, 19)
             };
@@ -479,8 +479,8 @@ impl Editor {
                     col,
                 );
             }
-            painter.circle(c, 7., WHITE, Stroke::new(2., NAVY));
-            painter.circle_filled(c, 3., NAVY);
+            painter.circle(c, 7., ui.colors().panel, Stroke::new(2., ui.colors().ink));
+            painter.circle_filled(c, 3., ui.colors().ink);
         }
         for i in 0..3 {
             if visible(i) {
@@ -490,9 +490,9 @@ impl Editor {
                     PLANES[i],
                     font(ui, if scale > 140. { 24. } else { 17. }, true),
                     if i == self.plane {
-                        Color32::from_rgb(0, 72, 177)
+                        ui.colors().accent
                     } else {
-                        Color32::from_rgb(161, 84, 5)
+                        ui.colors().warning
                     },
                 );
             }
@@ -513,7 +513,7 @@ impl Editor {
         let msg =
             Rect::from_center_size(bar.center() - vec2(0., 63.), vec2(r.width().min(364.), 45.));
         if r.width() > 375. && r.height() > 300. {
-            outline(ui, msg, 7., WHITE, LINE);
+            outline(ui, msg, 7., ui.colors().panel, ui.colors().line);
             glyph(
                 ui,
                 "MousePointer2",
@@ -528,24 +528,24 @@ impl Editor {
                 "Выберите плоскость или плоскую грань",
                 13.,
                 false,
-                INK,
+                ui.colors().ink,
             );
             let esc = centered(msg.right_center() - vec2(28., 0.), 24.);
-            outline(ui, esc, 4., WASH, LINE);
-            center(ui, esc.center(), "Esc", 11., false, MUTED);
+            outline(ui, esc, 4., ui.colors().wash, ui.colors().line);
+            center(ui, esc.center(), "Esc", 11., false, ui.colors().muted);
             if hit(ui, esc, "cancel-plane", true).clicked() {
                 self.cancel_model_tool();
                 self.message.clear();
                 return;
             }
         }
-        outline(ui, bar, 8., WHITE, LINE);
+        outline(ui, bar, 8., ui.colors().panel, ui.colors().line);
         for (i, t) in NORMAL.into_iter().enumerate() {
             let w = (bar.width() - 10.) / 3.;
             let tile = box_at(bar.left() + 5. + w * i as f32, bar.top() + 5., w, 35.);
             let res = hit(ui, tile, ("choose-plane", i), true);
             if self.plane == i || res.hovered() {
-                ui.painter().rect_filled(tile, 6., PALE);
+                ui.painter().rect_filled(tile, 6., ui.colors().active);
             }
             center(
                 ui,
@@ -553,7 +553,7 @@ impl Editor {
                 &format!("{}  {t}", PLANES[i]),
                 if w < 90. { 11. } else { 13. },
                 false,
-                if i == self.plane { BLUE } else { INK },
+                if i == self.plane { ui.colors().accent } else { ui.colors().ink },
             );
             if res.clicked() {
                 pick = Some(i);

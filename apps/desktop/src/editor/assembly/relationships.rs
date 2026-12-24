@@ -331,7 +331,7 @@ impl Editor {
             ui.checkbox(&mut r.flip, "Обратить направление");
             ui.checkbox(&mut r.preview, "Предпросмотр");
             if !r.error.is_empty() {
-                ui.colored_label(Color32::DARK_RED, &r.error);
+                ui.colored_label(ui.colors().error, &r.error);
             }
             let (ok, close) = motion::buttons(ui, "Применить", ready && plan.is_some());
             apply = ok;

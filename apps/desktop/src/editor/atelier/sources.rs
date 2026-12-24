@@ -57,9 +57,14 @@ impl Book {
 }
 impl Profile {
     fn source_ids(&self) -> impl Iterator<Item = u64> + '_ {
+        // An inherited journal is a snapshot, not an additional provider.
+        // Its former references can even point back to this consumer.
         self.book
             .iter()
-            .chain(self.features.iter().filter_map(|f| f.book.as_ref()))
+            .filter(|_| self.shared.is_none())
+            .chain(self.features.iter()
+                .filter(|f| f.pull.as_ref().and_then(|p| p.source).is_none())
+                .filter_map(|f| f.book.as_ref()))
             .flat_map(Book::sketch_sources)
             .chain(self.features.iter().filter_map(|f| f.pull.as_ref()?.source))
             .chain(self.operations3().filter_map(|op| op.chain_source()))

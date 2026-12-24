@@ -3,6 +3,7 @@ use section::Frame2;
 use solidarcad_step::Projection;
 use std::rc::Weak;
 
+const GAPS: Pt = [48., 36.];
 pub(super) const NAMES: [&str; 3] = ["Спереди", "Сверху", "Слева"];
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -20,14 +21,14 @@ impl Default for Placement {
             top_view: true,
             left_view: true,
             shift: [0.; 2],
-            spacing: [30.; 2],
+            spacing: GAPS,
         }
     }
 }
 impl Placement {
     pub fn reset(&mut self) {
         self.shift = [0.; 2];
-        self.spacing = [30.; 2];
+        self.spacing = GAPS;
     }
 }
 impl Frame2 {
@@ -65,6 +66,8 @@ impl Frame2 {
 pub(super) struct Projections {
     parts: Vec<Weak<Part>>,
     views: Vec<Projection>,
+    pub(super) cuts: placed::Cache,
+    all: bool,
 }
 impl Projections {
     pub fn get(&mut self, d: &Document, c: &Settings) -> Result<Vec<Projection>> {
@@ -84,15 +87,19 @@ impl Projections {
         if parts.is_empty() {
             return Err("Нет видимых тел".into());
         }
-        if self.parts.len() != parts.len()
+        if self.all != c.all
+            || self.parts.len() != parts.len()
             || !self
                 .parts
                 .iter()
                 .zip(&parts)
                 .all(|(a, b)| a.as_ptr() == Rc::as_ptr(b))
         {
-            self.views =
-                solidarcad_step::views(&parts.iter().map(|p| p.body()).collect::<Result<Vec<_>>>()?)?;
+            self.views = solidarcad_step::views(
+                &parts.iter().map(|p| p.body()).collect::<Result<Vec<_>>>()?,
+            )?;
+            self.all = c.all;
+            self.cuts = placed::Cache::new(&self.views);
             self.parts = parts.into_iter().map(Rc::downgrade).collect();
         }
         Ok(self.views.clone())
@@ -146,21 +153,50 @@ pub(super) fn arrange(
     let area = [20. + border, 5. + border, w - 5. - right, h - 78.];
     let aw = area[2] - area[0];
     let ah = area[3] - area[1];
-    let fit = ((aw - extra_x) / (dx + cols)).min((ah - extra_y) / (dz + rows));
+    // On A3 the area to the left of the title block can accommodate
+    // the lower view and its dimensions. Only use it to gain a scale step.
+    let beside_stamp = |scale: f64| {
+        let needed = (dz + rows) * scale + extra_y;
+        top_view
+            && !c.a4
+            && needed > ah + 1e-8
+            && needed <= h - 24. - area[1]
+            && dz * scale + extra_y <= ah
+            && area[0] + dx * scale + 27. <= w - 190.
+    };
     let (label, s) = SCALES
         .iter()
         .enumerate()
         .skip(1)
-        .find(|(i, (_, s))| *s <= fit + 1e-8 && (c.scale == 0 || c.scale == *i))
+        .find(|(i, (_, s))| {
+            (c.scale == 0 || c.scale == *i)
+                && (dx + cols) * s + extra_x <= aw + 1e-8
+                && ((dz + rows) * s + extra_y <= ah + 1e-8 || beside_stamp(*s))
+        })
         .map(|(_, item)| *item)
         .ok_or("Виды не помещаются. Выберите автомасштаб, уменьшите интервалы или выберите А3.")?;
     // Keep the main view fixed when only the spacing is edited.
-    let origin = |start: f64, space: f64, length: f64, gap: f64, shift: f64| {
+    let origin = |axis: usize, space: f64, length: f64, gap: f64| {
         let free = (space - length * s - gap).max(0.);
-        start + ((free + if gap > 0. { gap - 30. } else { 0. }) * 0.5 + shift).clamp(0., free)
+        let baseline = if gap > 0. { gap - GAPS[axis] } else { 0. };
+        area[axis] + ((free + baseline) * 0.5 + p.shift[axis]).clamp(0., free)
     };
-    let l = origin(area[0], aw, dx + cols, extra_x, p.shift[0]);
-    let top = origin(area[1], ah, dz + rows, extra_y, p.shift[1]);
+    let mut l = origin(0, aw, dx + cols, extra_x);
+    let mut top = origin(1, ah, dz + rows, extra_y);
+    if beside_stamp(s) {
+        l = l.min(w - 190. - 27. - dx * s);
+        top = origin(1, h - 24. - area[1], dz + rows, extra_y).min(area[3] - dz * s);
+    }
+    // Leave room for the repeated designation above the first extension.
+    let limit = if beside_stamp(s) { h - 24. } else { area[3] };
+    if c.finish.duplicate
+        && l < 92.
+        && c.dims
+        && top < 38.
+        && 38. + (dz + rows) * s + extra_y <= limit
+    {
+        top = 38.;
+    }
     let r = l + dx * s;
     Ok((
         Frame2 {

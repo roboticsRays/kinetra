@@ -43,7 +43,7 @@ impl Editor {
         let mut place = false;
         let mut code = false;
         TopBottomPanel::top("simulation-actions")
-            .frame(white(9))
+            .frame(panel_frame(ctx, 9))
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     if self.code.circuit_picker(ui) {
@@ -460,13 +460,13 @@ fn devices(ui: &mut Ui, stage: &Stage, scene: &mut Scene, sim: Option<&Simulatio
                         sim.map_or((0., 0.), |s| (s.motors[i].angle, s.motors[i].rpm));
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(18.), Sense::hover());
                     ui.painter()
-                        .circle_stroke(r.center(), 7., Stroke::new(1.5, MUTED));
+                        .circle_stroke(r.center(), 7., Stroke::new(1.5, ui.colors().muted));
                     ui.painter().line_segment(
                         [
                             r.center(),
                             r.center() + vec2(angle.sin(), -angle.cos()) * 7.,
                         ],
-                        Stroke::new(2., BLUE),
+                        Stroke::new(2., ui.colors().accent),
                     );
                     ui.monospace(format!("{rpm:.0} об/мин"));
                 } else if k.servo() || k == Kind::Nema17 {
@@ -485,7 +485,7 @@ fn devices(ui: &mut Ui, stage: &Stage, scene: &mut Scene, sim: Option<&Simulatio
                         probe.forward, probe.right, probe.height
                     ));
                     if sim.is_some_and(|s| s.signals.unpowered[i]) {
-                        ui.colored_label(Color32::from_rgb(183, 83, 16), "Нет питания · VCC / GND");
+                        ui.colored_label(ui.colors().warning, "Нет питания · VCC / GND");
                     } else if let Some(beam) = sim.and_then(|s| s.sonar(i)) {
                         if let Some(mm) = beam.mm {
                             ui.colored_label(
@@ -522,10 +522,10 @@ fn devices(ui: &mut Ui, stage: &Stage, scene: &mut Scene, sim: Option<&Simulatio
                         probe.forward, probe.right, probe.height
                     ));
                     if sim.is_some_and(|s| s.signals.unpowered[i]) {
-                        ui.colored_label(Color32::from_rgb(180, 77, 32), "Нет питания · VCC / GND");
+                        ui.colored_label(ui.colors().warning, "Нет питания · VCC / GND");
                     } else if probe.spot(bot).is_none() {
                         ui.colored_label(
-                            Color32::from_rgb(180, 77, 32),
+                            ui.colors().warning,
                             "Вне зоны · Направьте вниз, до 15 мм",
                         );
                     } else {
@@ -535,7 +535,7 @@ fn devices(ui: &mut Ui, stage: &Stage, scene: &mut Scene, sim: Option<&Simulatio
                             ui.add(
                                 ProgressBar::new(v as f32 / 1023.)
                                     .desired_width(90.)
-                                    .fill(INK),
+                                    .fill(ui.colors().accent),
                             );
                             ui.small(match v {
                                 0..=100 => "Белый",
@@ -569,9 +569,9 @@ fn devices(ui: &mut Ui, stage: &Stage, scene: &mut Scene, sim: Option<&Simulatio
                     };
                     ui.colored_label(
                         if tire.touches() {
-                            GREEN
+                            ui.colors().good
                         } else {
-                            Color32::from_rgb(180, 77, 32)
+                            ui.colors().warning
                         },
                         format!("{label} · Ø {:.1} мм · {state}", tire.radius * 2.),
                     );
@@ -587,7 +587,7 @@ fn devices(ui: &mut Ui, stage: &Stage, scene: &mut Scene, sim: Option<&Simulatio
                         let slip = rim - (cos * vx + sin * vy - rate * tire.right);
                         if slip.abs() > 15. {
                             ui.colored_label(
-                                Color32::from_rgb(183, 83, 16),
+                                ui.colors().warning,
                                 format!("Скольжение {:.0} мм/с", slip.abs()),
                             );
                         }
@@ -613,7 +613,7 @@ fn devices(ui: &mut Ui, stage: &Stage, scene: &mut Scene, sim: Option<&Simulatio
             {
                 for d in doc.views.modules.drives.iter().filter(|d| d.matches(m)) {
                     if let Some(i) = doc.parts.iter().position(|p| p.spec.model_id == d.part) {
-                        ui.label(RichText::new(format!("На валу · {}", doc.name(i))).color(BLUE));
+                        ui.label(RichText::new(format!("На валу · {}", doc.name(i))).color(ui.colors().accent));
                     }
                 }
                 if k.dc()
@@ -705,7 +705,7 @@ impl Lab {
         SidePanel::right("live-devices")
             .default_width(282.)
             .width_range(235.0..=390.)
-            .frame(white(12))
+            .frame(panel_frame(ctx, 12))
             .show(ctx, |ui| {
                 ScrollArea::vertical().show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -803,7 +803,7 @@ impl Lab {
                 });
             });
         CentralPanel::default()
-            .frame(Frame::new().fill(PAPER).inner_margin(12))
+            .frame(Frame::new().fill(ctx.colors().canvas).inner_margin(12))
             .show(ctx, |ui| {
                 if stage.arena
                     && stage.road.active
@@ -972,7 +972,7 @@ impl Stage {
                 bot.travel
             ));
             if bot.blocked {
-                ui.colored_label(Color32::from_rgb(186, 72, 33), "Контакт");
+                ui.colored_label(ui.colors().warning, "Контакт");
             }
         });
         let (space, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
@@ -984,25 +984,25 @@ impl Stage {
         let pos = |[x, y]: [f32; 2]| rect.min + vec2(x, y) * scale;
         let world = |p: Pos2| -> [f32; 2] { ((rect.clamp(p) - rect.min) / scale).into() };
         let paint = ui.painter().with_clip_rect(rect);
-        paint.rect_filled(rect, 4., WHITE);
+        paint.rect_filled(rect, 4., ui.colors().canvas);
         for x in 0..=20 {
             paint.vline(
                 pos([x as f32 * 50., 0.]).x,
                 rect.y_range(),
-                Stroke::new(1., WASH),
+                Stroke::new(1., ui.colors().grid),
             );
         }
         for y in 0..=12 {
             paint.hline(
                 rect.x_range(),
                 pos([0., y as f32 * 50.]).y,
-                Stroke::new(1., WASH),
+                Stroke::new(1., ui.colors().grid),
             );
         }
         for line in &w.lines {
             paint.add(Shape::line(
                 line.iter().copied().map(pos).collect(),
-                Stroke::new(w.width * scale, Color32::from_rgb(22, 25, 30)),
+                Stroke::new(w.width * scale, ui.colors().pair(Color32::from_rgb(22, 25, 30), Color32::from_rgb(206, 221, 240))),
             ));
         }
         if let Some(c) = &mut w.chassis {
@@ -1042,7 +1042,7 @@ impl Stage {
                     let start = world(a);
                     if self.tool == 1 {
                         let r = Rect::from_two_pos(pos(start), pos(end));
-                        paint.rect_stroke(r, 2., Stroke::new(2., BLUE), StrokeKind::Inside);
+                        paint.rect_stroke(r, 2., Stroke::new(2., ui.colors().accent), StrokeKind::Inside);
                         if res.drag_stopped() && r.width().min(r.height()) >= 5. * scale {
                             let [x, y] = world(r.center());
                             c.blocks.push([x, y, r.width() / scale, r.height() / scale]);
@@ -1050,7 +1050,7 @@ impl Stage {
                     } else {
                         paint.line_segment(
                             [pos(start), pos(end)],
-                            Stroke::new(w.width * scale, BLUE),
+                            Stroke::new(w.width * scale, ui.colors().accent),
                         );
                         if res.drag_stopped() && start != end {
                             w.lines.push(vec![start, end]);
@@ -1078,7 +1078,7 @@ impl Stage {
         if self.trail.len() > 1 {
             paint.add(Shape::line(
                 self.trail.iter().copied().map(pos).collect(),
-                Stroke::new(2., BLUE),
+                Stroke::new(2., ui.colors().accent),
             ));
         }
         let (a, b, tracks) = w.chassis.as_ref().map_or((60., 50., false), |c| {
@@ -1162,6 +1162,6 @@ impl Stage {
             rover::draw_probes(&paint, w, bot, pos);
             rover::draw_sonars(&paint, w, bot, |[x, y, _]| pos([x, y]));
         }
-        paint.rect_stroke(rect, 4., Stroke::new(1., LINE), StrokeKind::Inside);
+        paint.rect_stroke(rect, 4., Stroke::new(1., ui.colors().border), StrokeKind::Inside);
     }
 }

@@ -1,0 +1,445 @@
+{
+  "views": {
+    "mechanism": {
+      "all": false,
+      "enabled": false,
+      "sets": [],
+      "links": [],
+      "studies": [],
+      "position": {
+        "2": {
+          "Free": {
+            "r": [
+              [
+                1.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                1.0
+              ]
+            ],
+            "t": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          }
+        }
+      },
+      "next": 0
+    },
+    "local_edits": [],
+    "home": null,
+    "axes": null,
+    "notes": [],
+    "named": {}
+  },
+  "variables": [
+    {
+      "id": 1,
+      "name": "Левая",
+      "expression": "55",
+      "unit": "mm",
+      "comment": "От центра до левого края"
+    },
+    {
+      "id": 2,
+      "name": "Правая",
+      "expression": "55",
+      "unit": "mm",
+      "comment": "От центра до правого края"
+    },
+    {
+      "id": 3,
+      "name": "Ширина",
+      "expression": "Левая + Правая",
+      "unit": "mm",
+      "comment": "Полная ширина пластины"
+    },
+    {
+      "id": 4,
+      "name": "Высота",
+      "expression": "Ширина / 2",
+      "unit": "mm",
+      "comment": ""
+    },
+    {
+      "id": 5,
+      "name": "Толщина",
+      "expression": "Ширина / 10",
+      "unit": "mm",
+      "comment": ""
+    },
+    {
+      "id": 6,
+      "name": "Малое",
+      "expression": "12",
+      "unit": "mm",
+      "comment": "Первый диаметр"
+    },
+    {
+      "id": 7,
+      "name": "Среднее",
+      "expression": "16",
+      "unit": "mm",
+      "comment": "Второй диаметр"
+    },
+    {
+      "id": 8,
+      "name": "ВысотаПланки",
+      "expression": "Ширина / 5",
+      "unit": "mm",
+      "comment": "Высота прямоугольника"
+    }
+  ],
+  "selected": 1,
+  "drawing": {
+    "placement": {
+      "top_view": true,
+      "left_view": true,
+      "shift": [
+        0.0,
+        0.0
+      ],
+      "spacing": [
+        48.0,
+        36.0
+      ]
+    },
+    "diameters": true,
+    "axes": true,
+    "measurements": [],
+    "adjustments": [],
+    "font": "B",
+    "lines": [],
+    "marks": [],
+    "spec": false,
+    "arduino": true,
+    "model": true,
+    "cut": {
+      "mode": 0,
+      "view": 0,
+      "level": 0.0,
+      "gap": 0.0
+    },
+    "leaders": [],
+    "all": true,
+    "a4": false,
+    "hidden": true,
+    "dims": true,
+    "scale": 0,
+    "name": "",
+    "code": "",
+    "author": "",
+    "check": "",
+    "material": "",
+    "org": "",
+    "note": "",
+    "date": ""
+  },
+  "versions": [],
+  "sketches": [],
+  "hidden": [],
+  "format": "solidarcad.sketch/21",
+  "profiles": [
+    {
+      "next_stage": 0,
+      "model_id": 1,
+      "shared": null,
+      "suppressed": [],
+      "book": {
+        "depth_expr": "Толщина",
+        "offset_expr": "",
+        "source_plane": 0,
+        "source_world": false,
+        "ops": [
+          [
+            "rectangle.two_point",
+            {
+              "p0": [
+                "-Левая",
+                "-Высота / 2"
+              ],
+              "p1": [
+                "Ширина - Левая",
+                "Высота / 2"
+              ]
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                -34,
+                0
+              ],
+              "radius": 6
+            }
+          ],
+          [
+            "dimension",
+            {
+              "entities": [
+                "c1"
+              ],
+              "text_at": [
+                -34,
+                18
+              ],
+              "type": "diameter",
+              "value": "Малое"
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                0
+              ],
+              "radius": 8
+            }
+          ],
+          [
+            "dimension",
+            {
+              "entities": [
+                "c2"
+              ],
+              "text_at": [
+                0,
+                18
+              ],
+              "type": "diameter",
+              "value": "Среднее"
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                34,
+                0
+              ],
+              "radius": 14
+            }
+          ],
+          [
+            "dimension",
+            {
+              "entities": [
+                "c3"
+              ],
+              "text_at": [
+                34,
+                18
+              ],
+              "type": "diameter",
+              "value": "d1 + d2"
+            }
+          ]
+        ],
+        "region": 0,
+        "boundary": [
+          "l1",
+          "l2",
+          "l3",
+          "l4"
+        ],
+        "choices": [
+          {
+            "outer": [
+              "l1",
+              "l2",
+              "l3",
+              "l4"
+            ],
+            "holes": [
+              [
+                "c1"
+              ],
+              [
+                "c2"
+              ],
+              [
+                "c3"
+              ]
+            ],
+            "witness": [
+              0.0,
+              -9.611301447321864
+            ]
+          }
+        ],
+        "frame": null
+      },
+      "component": {
+        "source": {
+          "file": "Пластина.sldrcad",
+          "bodies": [
+            1
+          ],
+          "offset": 0,
+          "members": [
+            1
+          ]
+        },
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 11.0,
+      "offset": 0.0
+    },
+    {
+      "next_stage": 0,
+      "model_id": 2,
+      "shared": null,
+      "suppressed": [],
+      "book": {
+        "depth_expr": "Ширина / 10",
+        "offset_expr": "",
+        "source_plane": 0,
+        "source_world": false,
+        "ops": [
+          [
+            "draw.dimensioned",
+            {
+              "command": "sketch.rectangle.two_point",
+              "dimensions": {
+                "height": "ВысотаПланки",
+                "width": "Ширина"
+              },
+              "params": {
+                "p0": [
+                  1,
+                  1
+                ],
+                "p1": [
+                  81,
+                  41
+                ]
+              }
+            }
+          ]
+        ],
+        "region": 0,
+        "boundary": [
+          "l1",
+          "l2",
+          "l3",
+          "l4"
+        ],
+        "choices": [
+          {
+            "outer": [
+              "l1",
+              "l2",
+              "l3",
+              "l4"
+            ],
+            "holes": [],
+            "witness": [
+              41.0,
+              21.0
+            ]
+          }
+        ],
+        "frame": null
+      },
+      "component": {
+        "source": {
+          "file": "Планка.sldrcad",
+          "bodies": [
+            1
+          ],
+          "offset": 0,
+          "members": [
+            2
+          ]
+        },
+        "no_cut": false,
+        "category": 0,
+        "format": "",
+        "zone": "",
+        "remark": "",
+        "pose": {
+          "r": [
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ]
+          ],
+          "t": [
+            -56.0,
+            43.0,
+            0.0
+          ]
+        },
+        "mates": [],
+        "name": "",
+        "code": "",
+        "group": "",
+        "fixed": false
+      },
+      "plane": 0,
+      "tool": "Poly",
+      "points": [],
+      "depth": 11.0,
+      "offset": 0.0
+    }
+  ]
+}

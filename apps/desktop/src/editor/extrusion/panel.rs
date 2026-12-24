@@ -20,7 +20,7 @@ impl Command {
             .filter(|&&i| self.includes(doc, i))
             .count();
         eframe::egui::Frame::new()
-            .stroke(Stroke::new(1., LINE))
+            .stroke(Stroke::new(1., ui.colors().line))
             .corner_radius(6)
             .inner_margin(eframe::egui::Margin::symmetric(10, 5))
             .show(ui, |ui| {
@@ -43,7 +43,7 @@ impl Command {
                         }
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.colored_label(BLUE, format!("{count} из {total}"));
+                        ui.colored_label(ui.colors().accent, format!("{count} из {total}"));
                         if ui.available_width() > 38.
                             && small_icon(ui, "MousePointer2", "Переключить тело в 3D").clicked()
                         {
@@ -218,7 +218,7 @@ impl Command {
                 });
             }
             if !self.pick_message.is_empty() {
-                ui.colored_label(Color32::DARK_RED, &self.pick_message);
+                ui.colored_label(ui.colors().error, &self.pick_message);
             }
             if self.faces_only && !faces {
                 field(ui, "Грани", |ui| {
@@ -239,12 +239,12 @@ impl Command {
                     _ => format!("Выбрано · {n}"),
                 };
                 let w = ui.available_width() - if n == 0 { 45. } else { 32. };
-                ui.visuals_mut().widgets.inactive.weak_bg_fill = PALE;
+                ui.visuals_mut().widgets.inactive.weak_bg_fill = ui.colors().active;
                 ui.visuals_mut().widgets.inactive.bg_stroke =
                     Stroke::new(1., Color32::from_rgb(159, 199, 255));
                 let menu = ComboBox::from_id_salt("profiles")
                     .width(w)
-                    .selected_text(RichText::new(text).color(BLUE))
+                    .selected_text(RichText::new(text).color(ui.colors().accent))
                     .show_ui(ui, |ui| {
                         if ui.button("Все").clicked() {
                             self.input.selected = (0..self.profiles.len()).collect();
@@ -285,7 +285,7 @@ impl Command {
             }
             if self.profiles.is_empty() && !self.faces_only {
                 ui.colored_label(
-                    Color32::DARK_RED,
+                    ui.colors().error,
                     "Нет замкнутых областей. Проверьте эскиз.",
                 );
             }
@@ -365,17 +365,17 @@ impl Command {
                     ui.painter().rect(
                         r,
                         5.,
-                        if on { PALE } else { WHITE },
-                        Stroke::new(1., if on { BLUE } else { LINE }),
+                        if on { ui.colors().active } else { ui.colors().panel },
+                        Stroke::new(1., if on { BLUE } else { ui.colors().line }),
                         StrokeKind::Inside,
                     );
                     for s in [-1., 1.] {
                         let color = if !enabled {
-                            LINE
+                            ui.colors().line
                         } else if on {
-                            BLUE
+                            ui.colors().accent
                         } else {
-                            INK
+                            ui.colors().ink
                         };
                         let delta = vec2(0., s * (h * 0.22).min(7.));
                         ui.painter().arrow(
@@ -543,7 +543,12 @@ impl Editor {
             if !cmd.delay.pending() { ui.ctx().request_repaint(); }
         }
         let enabled = cmd.preview.is_some() && cmd.previous.as_ref() == Some(&cmd.input);
-        form.finish(ui, enabled, &cmd.error);
+        form.finish_or_repair(ui, enabled, &cmd.error, !enabled && cmd.missing.is_some());
+        if form.apply && !enabled && let Some(issue)=cmd.missing.clone() {
+            self.show_binding(issue);
+            self.pull=Some(cmd);
+            return;
+        }
         if form.cancel {
             self.message.clear();
             return;

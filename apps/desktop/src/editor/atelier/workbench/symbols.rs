@@ -1,7 +1,5 @@
 use super::*;
-pub(super) const NAVY: Color32 = Color32::from_rgb(25, 57, 104);
 pub(super) const OFF: Color32 = Color32::from_rgb(155, 169, 192);
-pub(super) const TINT: Color32 = Color32::from_rgb(242, 247, 255);
 pub(super) fn box_at(x: f32, y: f32, w: f32, h: f32) -> Rect {
     Rect::from_min_size(pos2(x, y), vec2(w, h))
 }
@@ -42,7 +40,7 @@ pub(super) fn font(ui: &Ui, h: f32, medium: bool) -> FontId {
 }
 pub(super) fn width(ui: &Ui, t: &str, h: f32, m: bool) -> f32 {
     ui.painter()
-        .layout_no_wrap(t.into(), font(ui, h, m), INK)
+        .layout_no_wrap(t.into(), font(ui, h, m), ui.colors().ink)
         .size()
         .x
 }
@@ -101,7 +99,7 @@ pub(super) fn image_button(
         enabled,
     );
     if on || enabled && res.hovered() {
-        ui.painter().rect_filled(r, 5., PALE);
+        ui.painter().rect_filled(r, 5., ui.colors().active);
     }
     glyph(
         ui,
@@ -114,8 +112,8 @@ pub(super) fn image_button(
 }
 pub(super) fn glyph(ui: &Ui, key: &str, c: Pos2, size: f32, enabled: bool) {
     let p = ui.painter();
-    let a = if enabled { NAVY } else { OFF };
-    let b = if enabled { BLUE } else { OFF };
+    let a = if enabled { ui.colors().ink } else { OFF };
+    let b = if enabled { ui.colors().accent } else { OFF };
     let s = size / 24.;
     let pt = |x: f32, y: f32| c + vec2(x - 12., y - 12.) * s;
     let path = |points: &[(f32, f32)], col| {
@@ -125,7 +123,7 @@ pub(super) fn glyph(ui: &Ui, key: &str, c: Pos2, size: f32, enabled: bool) {
         ));
     };
     let circle = |x, y, d: f32, col| {
-        p.circle(pt(x, y), d * s, WHITE, Stroke::new(s * 1.45, col));
+        p.circle(pt(x, y), d * s, ui.colors().panel, Stroke::new(s * 1.45, col));
     };
     match key {
         "Play" | "StepBack" | "StepForward" | "SkipBack" | "SkipForward" => {
@@ -258,7 +256,7 @@ pub(super) fn glyph(ui: &Ui, key: &str, c: Pos2, size: f32, enabled: bool) {
             path(&[(8., 5.), (3., 5.), (3., 19.), (8., 19.)], a);
             path(&[(16., 5.), (21., 5.), (21., 19.), (16., 19.)], b);
             for y in [2., 8., 14., 20.] {
-                path(&[(12., y), (12., y + 3.)], MUTED);
+                path(&[(12., y), (12., y + 3.)], ui.colors().muted);
             }
         }
         "Rule" => {

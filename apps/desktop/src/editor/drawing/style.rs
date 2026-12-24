@@ -64,14 +64,31 @@ impl Lettering {
         height: f32,
         text: &str,
         vertical: bool,
+        reversed: bool,
+        skew: f32,
         color: Color32,
     ) {
         let size = self.em(height as f64) as f32;
-        let g = painter.layout_no_wrap(text.into(), FontId::new(size, self.family()), color);
+        let mut g = painter.layout_no_wrap(text.into(), FontId::new(size, self.family()), color);
         // Align the centre of the capital band with the paper coordinate.
         let baseline = self.face().ascender() as f32 * height / self.cap() as f32;
         let offset = vec2(g.size().x * 0.5, baseline - height * 0.5);
+        if skew != 0. {
+            // Shear about the middle of the cap band, just as in PDF and SVG.
+            // The font atlas and cached galley remain untouched.
+            for row in &mut std::sync::Arc::make_mut(&mut g).rows {
+                let v = &mut row.visuals;
+                for vertex in &mut v.mesh.vertices {
+                    vertex.pos.x += skew * (offset.y - vertex.pos.y);
+                }
+                v.mesh_bounds = v.mesh.calc_bounds();
+            }
+        }
         let mut shape = epaint::TextShape::new(center - offset, g, color);
+        if reversed {
+            shape.pos = center + offset;
+            shape.angle = std::f32::consts::PI;
+        }
         if vertical {
             shape.pos = center - vec2(offset.y, -offset.x);
             shape.angle = -std::f32::consts::FRAC_PI_2;
@@ -219,7 +236,7 @@ pub(super) fn choose_pen(ui: &mut Ui, current: &mut u8) {
                                 .map(|p| r.left_center() + vec2(p[0] as f32, p[1] as f32) * 2.)
                                 .collect(),
                             2.,
-                            INK,
+                            ui.colors().ink,
                         );
                     }
                     ui.selectable_value(current, i as u8, pen.name);

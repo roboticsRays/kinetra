@@ -3,6 +3,7 @@ import csv
 import hashlib
 import json
 import os
+import platform
 from pathlib import Path
 import re
 import shutil
@@ -76,6 +77,8 @@ def package_files(packages, binary, work, guide, helper, helper_dest):
     add("assets/ui/kinetra-icon.png", "/usr/share/icons/hicolor/128x128/apps/kinetra.png")
     for name in (guide, "project-workflow.md", "eskd-editor.md", "sketcher-ui-r55.md",
                  "arrays-3d.md", "assembly-tools.md", "assembly-performance.md", "configurations.md",
+                 "parameter-formulas.md", "shared-parameters.md", "parametric-rebuild.md",
+                 "timeline-repair.md", "team-projects.md", "assembly-guide.md",
                  "modify-3d.md", "construction-3d.md", "assembly-simulation.png", "assembly-placement.png",
                  "extrude-3d.md", "view3d-tools.md", "step-stl.md", "arduino-uno.md", "robot-simulation.md"):
         add(Path("docs") / name, f"{DOC}/{name}")
@@ -83,6 +86,10 @@ def package_files(packages, binary, work, guide, helper, helper_dest):
         if not path.name.startswith(("arduino-", "line-", "sonar-", "rover-", "tt-")):
             continue
         add(path, f"{DOC}/{path.name}")
+    for path in sorted(Path("docs/images").glob("*/*.png")):
+        add(path, f"{DOC}/{path.relative_to('docs').as_posix()}")
+    workbook = Path("examples/Общие параметры/Параметры проекта.xlsx")
+    add(workbook, f"{SHARE}/{workbook.as_posix()}")
     for path in sorted(Path("examples").rglob("*")):
         if path.suffix in {".sldrcad", ".sldrproj", ".sldrcircuit", ".ino", ".h", ".step", ".stl", ".json"}:
             add(path, f"{SHARE}/{path.as_posix()}")
@@ -121,5 +128,16 @@ def build(package, variable, revision):
     metadata = json.loads(subprocess.check_output(
         ["cargo", "metadata", *cargo, "--format-version", "1", "--filter-platform", TARGET]))
     binary = Path(metadata["target_directory"]) / TARGET / "release" / APP
+    # Native packages must pass the same checks as the portable Linux archive.
+    # A Windows cross-build cannot execute a Linux test binary.
+    if platform.system() == "Linux" and platform.machine() == "x86_64":
+        subprocess.run(["cargo", "test", *cargo, "--release", "--target", TARGET, "--workspace"],
+                       env=env, check=True)
+        Path("output").mkdir(exist_ok=True)
+        flavor = "rpm" if variable == "KINETRA_RPM_REVISION" else "arch"
+        with Path(f"output/kinetra-{flavor}-step.csv").open("wb") as report:
+            subprocess.run(["cargo", "run", *cargo, "--release", "--target", TARGET, "-p", APP,
+                            "--example", "audit_step", "--", binary, "--strict"],
+                           env=env, stdout=report, check=True)
     with tempfile.TemporaryDirectory(dir="tmp") as work:
         package(metadata, binary, Path(work).resolve().relative_to(ROOT))

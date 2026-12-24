@@ -157,9 +157,9 @@ fn card(ui: &mut Ui, entry: Entry, short: bool) -> Response {
     res.dnd_set_drag_payload(entry);
     let p = ui.painter();
     if res.hovered() || res.dragged() {
-        p.rect_filled(r, 6., PALE);
+        p.rect_filled(r, 6., ui.colors().active);
     }
-    p.hline(r.x_range(), r.bottom(), Stroke::new(1., WASH));
+    p.hline(r.x_range(), r.bottom(), Stroke::new(1., ui.colors().wash));
     let thumb = if short { 40. } else { 51. };
     paint::thumbnail(
         p,
@@ -176,7 +176,7 @@ fn card(ui: &mut Ui, entry: Entry, short: bool) -> Response {
         Align2::LEFT_CENTER,
         entry.title,
         if short { 12. } else { 13.5 },
-        INK,
+        ui.colors().ink,
     );
     label(
         ui,
@@ -184,7 +184,7 @@ fn card(ui: &mut Ui, entry: Entry, short: bool) -> Response {
         Align2::LEFT_CENTER,
         entry.detail,
         if short { 10.5 } else { 11.5 },
-        MUTED,
+        ui.colors().muted,
     );
     label(
         ui,
@@ -264,10 +264,10 @@ impl Lab {
         SidePanel::left("uno-components")
             .exact_width(width)
             .resizable(false)
-            .frame(white(11))
+            .frame(panel_frame(ctx, 11))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Компоненты").strong().size(16.).color(INK));
+                    ui.label(RichText::new("Компоненты").strong().size(16.).color(ui.colors().ink));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if small_icon(ui, "PanelLeft", "Скрыть библиотеку").clicked()
                         {
@@ -278,7 +278,7 @@ impl Lab {
                 Frame::new()
                     .inner_margin(5)
                     .corner_radius(6.)
-                    .stroke(Stroke::new(1., LINE))
+                    .stroke(Stroke::new(1., ui.colors().line))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             let (r, _) = ui.allocate_exact_size(Vec2::splat(16.), Sense::hover());
@@ -365,17 +365,17 @@ impl Lab {
                                 ui.painter().rect_filled(
                                     rect,
                                     5.,
-                                    if active { PALE } else { WASH },
+                                    if active { ui.colors().active } else { ui.colors().wash },
                                 );
                             }
-                            let c = if active { BLUE } else { INK };
+                            let c = if active { ui.colors().accent } else { ui.colors().ink };
                             label(
                                 ui,
                                 rect.left_center() + vec2(6., 0.),
                                 Align2::LEFT_CENTER,
                                 &prefix,
                                 11.5,
-                                MUTED,
+                                ui.colors().muted,
                             );
                             label(
                                 ui,

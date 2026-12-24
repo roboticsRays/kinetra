@@ -8,30 +8,42 @@ pub(super) fn empty(saved: &Saved) -> bool {
     saved.is_empty()
 }
 
-#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(super) enum Position {
     Free(Pose),
-    Joint {
-        target: u64,
-        kind: Joint,
-        values: V,
-        spin: Option<f64>,
-    },
+    Joint(JointState),
+    Several(Vec<JointState>),
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub(super) struct JointState {
+    target: u64,
+    kind: Joint,
+    values: V,
+    spin: Option<f64>,
 }
 
 impl Position {
-    fn compatible(self, other: Self) -> bool {
+    fn joints(&self) -> &[JointState] {
+        match self {
+            Self::Free(_) => &[],
+            Self::Joint(one) => std::slice::from_ref(one),
+            Self::Several(many) => many,
+        }
+    }
+
+    fn compatible(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Free(_), Self::Free(_)) => true,
-            (
-                Self::Joint {
-                    target: a, kind: x, ..
-                },
-                Self::Joint {
-                    target: b, kind: y, ..
-                },
-            ) => a == b && x == y,
-            _ => false,
+            (Self::Free(_), _) | (_, Self::Free(_)) => false,
+            _ => {
+                self.joints().len() == other.joints().len()
+                    && self
+                        .joints()
+                        .iter()
+                        .zip(other.joints())
+                        .all(|(a, b)| a.kind == b.kind && a.target == b.target)
+            }
         }
     }
 }
@@ -39,29 +51,27 @@ impl Position {
 impl Document {
     // Rigid followers and nested occurrences follow their parent through the
     // solver. Saving their world transforms would overconstrain a return.
-    fn independent_position(&self, i: usize) -> Option<(Position, Option<usize>)> {
+    fn independent_position(&self, i: usize) -> Option<Position> {
         let spec = &self.parts[i].spec;
         if self.views.modules.drive_pose(spec.model_id).is_some() {
             return None;
         }
         let c = &spec.component;
-        for (k, m) in c.mates.iter().enumerate().filter(|(_, m)| !m.disabled) {
-            if m.is_internal() || (m.kind == Rigid && m.info.mount.is_none()) {
-                return None;
-            }
-            if m.kind.is_pair() || m.kind == Rigid {
-                return Some((
-                    Position::Joint {
-                        target: self.parts.get(m.target)?.spec.model_id,
-                        kind: m.kind,
-                        values: m.coordinates(),
-                        spin: m.info.spin,
-                    },
-                    Some(k),
-                ));
-            }
+        let mut joints = vec![];
+        for m in c.mates.iter().filter(|m| m.has_angle() || m.draggable()) {
+            joints.push(JointState {
+                target: self.parts.get(m.target)?.spec.model_id,
+                kind: m.kind,
+                values: m.coordinates(),
+                spin: m.info.spin,
+            });
         }
-        Some((Position::Free(c.pose), None))
+        match joints.len() {
+            0 if c.mates.iter().any(Mate::kinematic_edge) => None,
+            0 => Some(Position::Free(c.pose)),
+            1 => Some(Position::Joint(joints[0])),
+            _ => Some(Position::Several(joints)),
+        }
     }
 
     // Called once at commit, never on a drag frame or a preview. The map is
@@ -90,7 +100,7 @@ impl Document {
                 continue;
             }
             match (was, now) {
-                (Some((from, _)), Some((to, _))) if from.compatible(to) => {
+                (Some(from), Some(to)) if from.compatible(&to) => {
                     if saved.get(&id) == Some(&to) {
                         Rc::make_mut(&mut saved).remove(&id);
                     } else if !saved.contains_key(&id) && !self.grounded(i) {
@@ -109,12 +119,12 @@ impl Document {
 
     fn return_position(&self) -> Result<Self> {
         let mut d = self.clone();
-        for (&id, &saved) in self.views.mechanism.position.iter() {
+        for (&id, saved) in self.views.mechanism.position.iter() {
             let Some(i) = self.row_id(id) else { continue };
-            let Some((now, k)) = self.independent_position(i) else {
+            let Some(now) = self.independent_position(i) else {
                 continue;
             };
-            if !saved.compatible(now) || saved == now {
+            if !saved.compatible(&now) || saved == &now {
                 continue;
             }
             if self.grounded(i) {
@@ -122,39 +132,43 @@ impl Document {
                     format!("«{}» закреплён. Сначала снимите фиксацию.", self.name(i)).into(),
                 );
             }
-            match (saved, k) {
-                (Position::Free(pose), None) => {
-                    let mut s = self.parts[i].spec.clone();
-                    s.component.pose = pose;
-                    d.parts[i] = Rc::new(self.parts[i].with_local_geometry(s)?);
+            if let Position::Free(pose) = saved {
+                let mut s = self.parts[i].spec.clone();
+                s.component.pose = *pose;
+                d.parts[i] = Rc::new(self.parts[i].with_local_geometry(s)?);
+            }
+            let mates = self.parts[i]
+                .spec
+                .component
+                .mates
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| m.has_angle() || m.draggable());
+            for (
+                (k, m),
+                &JointState {
+                    values, kind, spin, ..
+                },
+            ) in mates.zip(saved.joints())
+            {
+                if m.info.spin != spin {
+                    let mut s = d.parts[i].spec.clone();
+                    s.component.mates[k].set_spin(spin.unwrap_or_default())?;
+                    d.parts[i] = Rc::new(d.parts[i].with_joint_spec(s)?);
                 }
-                (
-                    Position::Joint {
-                        values, kind, spin, ..
-                    },
-                    Some(k),
-                ) => {
-                    let m = &self.parts[i].spec.component.mates[k];
-                    if m.info.spin != spin {
-                        let mut s = self.parts[i].spec.clone();
-                        s.component.mates[k].set_spin(spin.unwrap_or_default())?;
-                        d.parts[i] = Rc::new(self.parts[i].with_joint_spec(s)?);
-                    }
-                    let axes = match kind {
-                        Rigid => 0,
-                        Screw => 1,
-                        _ => kind.coordinate_count(),
-                    };
-                    for (j, &v) in values.iter().take(axes).enumerate() {
-                        if m.coordinates()[j] != v {
-                            d.set_axis((i, k, j), v)?;
-                        }
+                let axes = match kind {
+                    Rigid => 0,
+                    Screw => 1,
+                    _ => kind.coordinate_count(),
+                };
+                for (j, &v) in values.iter().take(axes).enumerate() {
+                    if m.coordinates()[j] != v {
+                        d.set_axis((i, k, j), v)?;
                     }
                 }
-                _ => unreachable!(),
             }
         }
-        d.solve_movement(self)?;
+        d.solve_return(self)?;
         Ok(d)
     }
 }

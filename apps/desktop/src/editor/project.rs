@@ -102,10 +102,7 @@ impl Panel {
 }
 pub(super) fn write_file(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
     if !replace {
-        let mut f = std::fs::File::create_new(path)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-        return Ok(());
+        return storage::create(path, bytes);
     }
     replace_file(path, bytes, |temp, target| std::fs::rename(temp, target))
 }
@@ -581,7 +578,9 @@ impl Document {
         if self.parts.is_empty() {
             return Err("Добавьте тело".into());
         }
-        std::fs::create_dir(folder)?;
+        publish_package(folder, |dir| self.write_components(dir))
+    }
+    fn write_components(&self, folder: &Path) -> Result<()> {
         let mut csv = String::from(
             "\u{feff}Позиция;Обозначение;Наименование;Группа;Фиксация;Объём мм³;STEP\r\n",
         );
@@ -616,9 +615,32 @@ impl Document {
         write_file(&folder.join("components.csv"), csv.as_bytes(), false)
     }
 }
+// Do not expose a partial STEP set if a later conversion or the CSV fails.
+fn publish_package(folder: &Path, write: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
+    if folder.file_name().is_none() || folder.try_exists()? || folder.is_symlink() {
+        return Err("Для комплекта STEP выберите новую папку".into());
+    }
+    let parent = folder.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let pending = tempfile::Builder::new().prefix(".kinetra-step-").tempdir_in(parent)?;
+    write(pending.path())?;
+    if folder.try_exists()? || folder.is_symlink() {
+        return Err("Папка экспорта уже занята".into());
+    }
+    std::fs::rename(pending.path(), folder)?;
+    let _ = pending.keep();
+    Ok(())
+}
 impl Editor {
     pub(super) fn travel(&mut self, forward: bool) {
         if self.draft.is_some() {
+            return;
+        }
+        if (if forward {self.redo.is_empty()} else {self.undo.is_empty()}) || !self.begin_edit() {
+            return;
+        }
+        if let Some(previous) = (if forward {self.redo.last()} else {self.undo.last()})
+            && let Err(e) = self.check_shared_history(previous) {
+            self.message = e.to_string();
             return;
         }
         let (from, to) = if forward {
@@ -634,9 +656,11 @@ impl Editor {
             self.project.changed();
             self.project.dirty = self.saved_revision != self.doc.revision;
             self.reset_scene();
+            self.release_idle_edits();
         }
     }
     fn reset_scene(&mut self) {
+        self.binding = None;
         self.nav.reset_selection();
         self.step_list = None;
         self.controls = Controls::default();
@@ -687,18 +711,22 @@ impl Editor {
             None => doc.solve(),
         };
         if let Err(e) = result {
+            self.offer_binding(&*e);
             self.message = e.to_string();
             return;
         }
-        self.last_sketch = doc
+        let last_sketch = doc
             .sketches
             .get(d.saved.unwrap_or(doc.sketches.len() - 1))
             .map(|s| s.model_id);
         let edited = d.saved.is_some();
         let count = doc.parts.len();
         let previous = self.doc.parts.len();
+        if !self.apply_rebuilt_model(doc) {
+            return;
+        }
+        self.last_sketch = last_sketch;
         self.draft = None;
-        self.change(doc);
         self.message = if previous != count {
             format!("Эскиз обновлён · тел было {previous}, стало {count}")
         } else if edited {
@@ -775,6 +803,7 @@ impl Editor {
         ui.separator();
     }
     pub(super) fn edit_saved_sketch(&mut self, k: usize) {
+        if !self.begin_edit() { return; }
         self.cancel_model_tool();
         self.reset_scene();
         self.shell.mode = WorkspaceMode::Model;
@@ -984,7 +1013,7 @@ impl Editor {
             }
         });
         if !self.message.is_empty() {
-            ui.colored_label(BLUE, &self.message);
+            ui.colored_label(ui.colors().accent, &self.message);
         }
     }
 
@@ -1067,6 +1096,8 @@ impl Editor {
             if let Some(mods) = command_key(ctx, Key::S) {
                 if mods.shift && self.folder.is_some() {
                     self.save_all_ui();
+                } else if mods.shift {
+                    self.shell.save_path = Some(self.path.clone());
                 } else {
                     self.io(1)
                 }
@@ -1309,6 +1340,7 @@ impl Editor {
     fn restore_version(&mut self, k: usize) -> Result<()> {
         let v = self.doc.versions[k].clone();
         let d = File::restore(File {
+            parameter_workbook: false,
             views: v.views,
             selected: v.selected,
             drawing: v.drawing,
@@ -1381,6 +1413,22 @@ impl Draft {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn failed_step_package_leaves_no_partial_export_and_retry_succeeds() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let path = tmp.path().join("export");
+        let failed = publish_package(&path, |dir| {
+            std::fs::write(dir.join("part-001.step"), "first")?;
+            Err("second export failed".into())
+        });
+        assert!(failed.is_err() && !path.exists());
+        assert_eq!(std::fs::read_dir(tmp.path())?.count(), 0);
+        let doc = File::load(&home::sample_path("interference.sldrcad"))?;
+        doc.package(&path)?;
+        assert!(path.join("part-002.step").is_file() && path.join("components.csv").is_file());
+        assert!(doc.package(&path).is_err());
+        Ok(())
+    }
     use super::*;
     fn session() -> Editor {
         Editor::new(Studio::new(build(Plate::SAMPLE).unwrap()))

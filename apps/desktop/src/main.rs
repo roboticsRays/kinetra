@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod appearance;
+use appearance::Themed;
 mod editor;
 mod view;
 use eframe::egui::*;
@@ -9,7 +11,6 @@ use std::io::Write;
 use view::Camera;
 
 const INK: Color32 = Color32::from_rgb(18, 40, 77);
-const TEAL: Color32 = Color32::from_rgb(8, 101, 246);
 const MUTED: Color32 = Color32::from_rgb(85, 107, 141);
 
 struct Model {
@@ -109,15 +110,15 @@ impl Studio {
     }
     fn panel(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing = vec2(8., 10.);
-        ui.label(RichText::new("Пластина").size(23.).strong().color(INK));
-        ui.label(RichText::new("Два сквозных отверстия").color(MUTED));
+        ui.label(RichText::new("Пластина").size(23.).strong().color(ui.colors().ink));
+        ui.label(RichText::new("Два сквозных отверстия").color(ui.colors().muted));
         ui.add_space(5.);
         ui.separator();
         ui.label(
             RichText::new("РАЗМЕРЫ  /  мм")
                 .size(12.)
                 .strong()
-                .color(TEAL),
+                .color(ui.colors().accent),
         );
         Grid::new("dims")
             .min_col_width(86.)
@@ -147,7 +148,7 @@ impl Studio {
             if ui
                 .add_sized(
                     [140., 34.],
-                    Button::new(RichText::new("Применить").color(Color32::WHITE)).fill(TEAL),
+                    Button::new(RichText::new("Применить").color(Color32::WHITE)).fill(ui.colors().accent),
                 )
                 .clicked()
             {
@@ -165,19 +166,19 @@ impl Studio {
         let p = self.model.plate;
         let dirty = self.draft != p;
         if dirty {
-            ui.colored_label(MUTED, "На экране прежние размеры");
+            ui.colored_label(ui.colors().muted, "На экране прежние размеры");
         }
         ui.separator();
         ui.label(
             RichText::new("СВОЙСТВА ТЕЛА")
                 .size(12.)
                 .strong()
-                .color(TEAL),
+                .color(ui.colors().accent),
         );
         ui.label(format!("Межосевое     {:.2} мм", p.width - 2. * p.inset));
         ui.label(format!("Объём             {:.3} мм³", self.model.volume));
         ui.separator();
-        ui.label(RichText::new("ЭКСПОРТ STEP").size(12.).strong().color(TEAL));
+        ui.label(RichText::new("ЭКСПОРТ STEP").size(12.).strong().color(ui.colors().accent));
         ui.add_sized([226., 28.], TextEdit::singleline(&mut self.output))
             .on_hover_text("Имя файла или полный путь");
         if ui
@@ -191,9 +192,9 @@ impl Studio {
         }
         ui.colored_label(
             if self.error {
-                Color32::from_rgb(181, 54, 30)
+                ui.colors().warning
             } else {
-                TEAL
+                ui.colors().accent
             },
             &self.message,
         );
@@ -218,7 +219,7 @@ impl Studio {
                 painter.circle_filled(
                     c + vec2(x as f32, y as f32) * 24.,
                     1.,
-                    Color32::from_rgb(199, 213, 225),
+                    ui.colors().pair(Color32::from_rgb(199, 213, 225), ui.colors().border),
                 );
             }
         }
@@ -250,7 +251,7 @@ impl Studio {
         let origin = rect.left_bottom() + vec2(68., -70.);
         for (dir, name, col) in [
             ([1., 0., 0.], "X", Color32::from_rgb(195, 70, 62)),
-            ([0., 1., 0.], "Y", TEAL),
+            ([0., 1., 0.], "Y", ui.colors().accent),
             ([0., 0., 1.], "Z", Color32::from_rgb(35, 103, 193)),
         ] {
             let [x, y, _] = self.camera.project(dir);
@@ -275,20 +276,20 @@ impl Studio {
                 p.width, p.height, p.thickness, p.diameter
             ),
             FontId::proportional(16.),
-            MUTED,
+            ui.colors().muted,
         );
     }
 }
 impl Studio {
     fn status(&self, ctx: &Context) {
-        TopBottomPanel::bottom("status").frame(Frame::new().fill(Color32::WHITE).inner_margin(9)).show(ctx,|ui|{
-            ui.label(RichText::new("ЛКМ — вращение     •     Колесо — масштаб     •     Двойной щелчок — исходный вид").size(13.).color(MUTED));
+        TopBottomPanel::bottom("status").frame(Frame::new().fill(ctx.colors().panel).inner_margin(9)).show(ctx,|ui|{
+            ui.label(RichText::new("ЛКМ — вращение     •     Колесо — масштаб     •     Двойной щелчок — исходный вид").size(13.).color(ui.colors().muted));
         });
     }
 
     fn viewport(&mut self, ctx: &Context) {
         CentralPanel::default()
-            .frame(Frame::new().fill(Color32::from_rgb(236, 242, 247)))
+            .frame(Frame::new().fill(ctx.colors().pair(Color32::from_rgb(236, 242, 247), ctx.colors().wash)))
             .show(ctx, |ui| {
                 ui.add_space(10.);
                 ui.horizontal(|ui| {

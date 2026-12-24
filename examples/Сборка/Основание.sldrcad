@@ -1,0 +1,25 @@
+{
+  "format": "solidarcad.sketch/8",
+  "selected": 0,
+  "profiles": [
+    {
+      "model_id": 1,
+      "component": {"name": "Основание"},
+      "plane": 0,
+      "offset": 0,
+      "depth": 10,
+      "tool": "Poly",
+      "points": [],
+      "book": {
+        "region": 0,
+        "ops": [
+          ["rectangle.two_point", {"p0":[-48,-33], "p1":[48,33]}],
+          ["circle.center", {"center":[-36,-21], "radius":5}],
+          ["circle.center", {"center":[36,-21], "radius":5}],
+          ["circle.center", {"center":[36,21], "radius":5}],
+          ["circle.center", {"center":[-36,21], "radius":5}]
+        ]
+      }
+    }
+  ]
+}

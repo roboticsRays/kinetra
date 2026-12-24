@@ -9,6 +9,15 @@ __pycache__/
 
 # Local projects and scratch sketches. Distributed samples live in examples/.
 /Проекты/
+/*.sldrcad
+*.bak.sldrcad
+*.bak.sldrcircuit
+*.bak.ino
+*.bak.h
+*.bak.hpp
+*.bak.c
+*.bak.cpp
+.kinetra-locks/
 /*.ino
 /*.sldrcircuit
 
@@ -22,6 +31,8 @@ __pycache__/
 /output/Kinetra-UI/*
 !/output/Kinetra-UI/*.png
 !/output/Kinetra-UI/Кинетра.html
+!/output/Kinetra-UI/Кинетра-Тёмная.html
+!/output/Kinetra-UI/Чертёж.html
 !/output/pdf/
 /output/pdf/*
 !/output/pdf/ESKD-*.pdf

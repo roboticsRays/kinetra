@@ -210,7 +210,7 @@ impl Trace {
     }
 }
 impl Studio2 {
-    pub(super) fn wire_labels(&mut self, ui: &mut Ui, paint: &Painter, z: f32, o: Pos2) {
+    pub(super) fn wire_labels(&mut self, ui: &mut Ui, paint: &Painter, z: f32, o: Pos2, clicked: &mut Option<(String, bool)>) {
         let Some(s) = self.session.as_ref() else {
             return;
         };
@@ -255,9 +255,9 @@ impl Studio2 {
                 text = format!("({text})");
             }
             let col = if c.driven {
-                MUTED
+                ui.colors().muted
             } else if self.picks.contains(&c.id) {
-                BLUE
+                ui.colors().accent
             } else {
                 Color32::from_rgb(99, 55, 142)
             };
@@ -284,26 +284,15 @@ impl Studio2 {
                 } else {
                     "Двойной щелчок для изменения размера 3D"
                 });
-            if response.double_clicked()
-                && !c.driven
-                && let Some(n) = n
-                && let Some(p) = self.scene.params.iter().find(|p| &p.0 == n)
-            {
-                self.editing = Some((n.clone(), p.1.clone()));
-                self.report.clear();
-            } else if response.clicked() {
-                if let Some(i) = self.picks.iter().position(|k| k == &c.id) {
-                    self.picks.remove(i);
-                } else {
-                    self.picks.push(c.id.clone());
-                }
+            if response.clicked() {
+                *clicked = Some((c.id.clone(), response.double_clicked()));
             }
             paint.line_segment([anchor, r.center()], (1., col));
             captions.push((r, galley, col));
         }
         // Other leaders can cross a previously placed dimension.
         for (r, galley, col) in captions {
-            paint.rect_filled(r, 3., Color32::WHITE);
+            paint.rect_filled(r, 3., ui.colors().panel);
             paint.galley(r.center() - galley.size() * 0.5, galley, col);
         }
     }
@@ -452,7 +441,7 @@ impl Studio2 {
         });
         let px = 1. / z as f64;
         let size = paint
-            .layout_no_wrap(text.clone(), FontId::monospace(12.), TEAL)
+            .layout_no_wrap(text.clone(), FontId::monospace(12.), paint.colors().accent)
             .size()
             + vec2(12., 7.);
         let at = cad_values::Vec2::new(p[0], p[1]);
@@ -460,9 +449,9 @@ impl Studio2 {
         let layout = sketch::dim_layout(&f, Some(sketch::encode_text(&f, at)), px, half);
         let screen = |q: cad_values::Vec2| o + vec2(q.x as f32, -q.y as f32) * z;
         let col = if solve_error(&ss.report).is_some() {
-            Color32::DARK_RED
+            paint.colors().error
         } else {
-            TEAL
+            paint.colors().accent
         };
         for path in layout.lines {
             if path.len() > 1 {

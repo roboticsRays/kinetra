@@ -133,7 +133,7 @@ impl Editor {
                     vec2(width, if width < 200. { 70. } else { 84. }),
                     Sense::click(),
                 );
-                box_fill(ui, r, if res.hovered() { PALE } else { WHITE });
+                box_fill(ui, r, if res.hovered() { ui.colors().active } else { ui.colors().panel });
                 let compact = width < 208.;
                 let size = if compact { 31. } else { 43. };
                 icon(
@@ -152,7 +152,7 @@ impl Editor {
                     Align2::LEFT_CENTER,
                     name,
                     f,
-                    INK,
+                    ui.colors().ink,
                 );
                 label(
                     ui,
@@ -160,7 +160,7 @@ impl Editor {
                     Align2::LEFT_CENTER,
                     sub,
                     if compact { 10.5 } else { 12.5 },
-                    MUTED,
+                    ui.colors().muted,
                 );
                 if res.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                     self.navigate(m)
@@ -174,14 +174,14 @@ impl Editor {
             for (i, (name, _, sub)) in SAMPLES.iter().take(3).enumerate() {
                 let (r, response) = ui.allocate_exact_size(vec2(width, h), Sense::click());
                 let pic = Rect::from_min_max(r.min + vec2(1., 1.), r.max - vec2(1., 63.));
-                box_fill(ui, r, WHITE);
+                box_fill(ui, r, ui.colors().panel);
                 ui.painter().rect_filled(
                     pic,
                     7.,
                     if response.hovered() {
-                        PALE
+                        ui.colors().active
                     } else {
-                        Color32::from_rgb(240, 245, 252)
+                        ui.colors().pair(Color32::from_rgb(240, 245, 252), ui.colors().wash)
                     },
                 );
                 self.preview(ui, i, pic);
@@ -191,7 +191,7 @@ impl Editor {
                     Align2::LEFT_CENTER,
                     name,
                     16.,
-                    INK,
+                    ui.colors().ink,
                 );
                 label(
                     ui,
@@ -199,7 +199,7 @@ impl Editor {
                     Align2::LEFT_CENTER,
                     sub,
                     12.5,
-                    MUTED,
+                    ui.colors().muted,
                 );
                 icon(
                     ui,
@@ -221,7 +221,7 @@ impl Editor {
         SidePanel::left("home_nav")
             .exact_width(if compact { 192. } else { 233. })
             .resizable(false)
-            .frame(white(13))
+            .frame(panel_frame(ctx, 13))
             .show(ctx, |ui| {
                 if brand(ui) {
                     self.shell.home_page = 0
@@ -262,7 +262,7 @@ impl Editor {
                 });
             });
         TopBottomPanel::top("home_search")
-            .frame(white(14))
+            .frame(panel_frame(ctx, 14))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.add_space(6.);
@@ -281,6 +281,7 @@ impl Editor {
                         if small_icon(ui, "CircleHelp", "Справка").clicked() {
                             self.shell.about = true
                         }
+                        self.theme_button(ui);
                         ui.separator();
                         ui.label("Локальные проекты");
                         let (r, _) = ui.allocate_exact_size(Vec2::splat(18.), Sense::hover());
@@ -291,7 +292,7 @@ impl Editor {
         CentralPanel::default()
             .frame(
                 Frame::new()
-                    .fill(WASH)
+                    .fill(ctx.colors().base)
                     .inner_margin(if compact { 16 } else { 26 }),
             )
             .show(ctx, |ui| {
@@ -315,8 +316,8 @@ impl Editor {
                                 if ui
                                     .add_sized(
                                         [136., 38.],
-                                        Button::new(RichText::new("Открыть проект").color(BLUE))
-                                            .fill(WHITE),
+                                        Button::new(RichText::new("Открыть проект").color(ui.colors().accent))
+                                            .fill(ui.colors().panel),
                                     )
                                     .clicked()
                                 {
@@ -325,7 +326,7 @@ impl Editor {
                             });
                         });
                         if !self.message.is_empty() {
-                            ui.colored_label(BLUE, &self.message);
+                            ui.colored_label(ui.colors().accent, &self.message);
                         }
                         ui.spacing_mut().item_spacing = vec2(if compact { 8. } else { 16. }, 9.);
                         let q = self.shell.search.trim().to_lowercase();
@@ -357,8 +358,8 @@ impl Editor {
                             },
                         );
                         Frame::new()
-                            .fill(WHITE)
-                            .stroke(Stroke::new(1., LINE))
+                            .fill(ui.colors().panel)
+                            .stroke(Stroke::new(1., ui.colors().line))
                             .corner_radius(8.)
                             .inner_margin(10)
                             .show(ui, |ui| {

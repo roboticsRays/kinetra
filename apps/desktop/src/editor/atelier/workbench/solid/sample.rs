@@ -37,6 +37,62 @@ pub(super) fn part(id: u64, name: &str, mut bodies: Vec<Body>) -> Result<Rc<Part
     Ok(Rc::new(p))
 }
 #[cfg(test)]
+impl Document {
+    pub(in crate::editor) fn bank_parts() -> Result<Vec<Rc<Part>>> {
+        let circle = |x: f64, y: f64, radius: f64, z: f64, end: f64, count: usize| {
+            (0..count).map(|i| {
+                let (s,c) = (std::f64::consts::TAU * i as f64 / count as f64).sin_cos();
+                let (a,b) = (x+c*radius, y+s*radius);
+                shaft([a,b,z],[a,b,end], if count == 6 { 0.8 } else { 2.5 })
+            }).collect::<Result<Vec<_>>>()
+        };
+        let cap = |id,x,y| {
+            let mut pieces = circle(x,y,3.2,9.,10.5,6)?;
+            pieces.push(shaft([x,y,6.],[x,y,9.],4.6)?);
+            part(id,"Крышка пальца",pieces)
+        };
+        let rails = [-10.,10.].into_iter().flat_map(|y| (0..10).map(move |i| {
+            let x = 43.+i as f64*9.;
+            shaft([x,y,-23.],[x,y,-13.],3.)
+        })).collect::<Result<Vec<_>>>()?;
+        Ok(vec![
+            cap(6,24.,18.)?, cap(7,104.,0.)?,
+            part(8,"Опоры диска",circle(0.,0.,30.,-23.,-13.,20)?)?,
+            part(9,"Опоры направляющей",rails)?,
+            part(10,"Упор",vec![block(38.,42.,-9.,9.,-6.,-1.)?])?,
+        ])
+    }
+
+    pub(in crate::editor) fn crank_parts() -> Result<Self> {
+        let mut d = Self::default();
+        let mut rod = assembly::Pose::default();
+        rod.rotate([0.,0.,1.], (-18_f64).atan2(80.), [0.;3]);
+        rod.t = [24.,18.,0.];
+        for (id, name, color, shape) in [
+            (1, "Стойка", [62, 83, 119], shaft([0.,0.,-13.], [0.,0.,-6.], 37.)?),
+            (2, "Кривошип", [233, 166, 42], shaft([0.,0.,-6.], [0.,0.,0.], 34.)?),
+            (3, "Шатун", [163, 183, 212], block(-5.,87.,-5.,5.,0.,6.)?),
+            (4, "Ползун", [42, 105, 212], block(92.,116.,-10.,10.,-6.,0.)?),
+            (5, "Направляющая", [18, 156, 145], block(38.,130.,-15.,15.,-13.,-6.)?),
+        ] {
+            let p = part(id, name, vec![shape])?;
+            let mut s = p.spec.clone();
+            s.component.fixed = matches!(id, 1 | 5);
+            if id == 3 { s.component.pose = rod; }
+            d.parts.push(Rc::new(p.with_local_geometry(s)?));
+            d.views.tree.instances.insert(id);
+            d.solid_finish(id, color);
+        }
+        d.sync_sequence(&Self::default());
+        d.sync_build(&Self::default());
+        d.save_orientation(Camera { yaw: 0.18, tilt: 0.86, zoom: 1.04, ..Default::default() });
+        d.sync_items();
+        d.check_build()?;
+        Ok(d)
+    }
+}
+
+#[cfg(test)]
 fn robot() -> Result<Document> {
     let mut doc = Document::default();
     let navy = [37, 66, 119];

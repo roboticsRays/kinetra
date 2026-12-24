@@ -30,7 +30,7 @@ impl Editor {
         let pad = if tight { 10. } else { 18. };
         workspace::draw_brand(ui, brand.shrink2(vec2(pad, 4.)));
         ui.painter()
-            .vline(name_w, c - 15. ..=c + 15., Stroke::new(1., LINE));
+            .vline(name_w, c - 15. ..=c + 15., Stroke::new(1., ui.colors().line));
         let mut x = name_w + if tight { 7. } else { 20. };
         let h = if tight { 13. } else { 14.5 };
         for (i, (key, t)) in [
@@ -52,9 +52,9 @@ impl Editor {
             let key = if self.mode()==Model && !self.picking_plane { match key {"insert"=>"%insert", "tools"=>"%tools", "file"=>"%file","edit"=>"%edit","view"=>"%view","help"=>"%help", _=>key} } else {key};
             let res = hit(ui, rect, key, true);
             if res.hovered() || self.sk_ui.menu.is_some_and(|(k, _)| k == key) {
-                ui.painter().rect_filled(rect, 5., PALE);
+                ui.painter().rect_filled(rect, 5., ui.colors().active);
             }
-            center(ui, rect.center(), t, h, false, INK);
+            center(ui, rect.center(), t, h, false, ui.colors().ink);
             if res.clicked() {
                 self.sk_ui.toggle(key, rect.left_bottom());
             }
@@ -63,6 +63,7 @@ impl Editor {
         let mut right = r.right() - if tight { 7. } else { 20. };
         for (key, g, tip) in [
             ("$about", "CircleHelp", "Справка"),
+            ("theme", "", ""),
             ("tools", "Settings", "Настройки"),
             ("projects", "FolderOpen", "Проекты"),
             ("$redo", "Redo2", "Повторить"),
@@ -78,11 +79,16 @@ impl Editor {
                 40.
             };
             let rect = box_at(right - w, c - 17., w, 34.);
+            if key == "theme" {
+                self.shell.next_theme = appearance::switch(ui, rect);
+                right -= w;
+                continue;
+            }
             let enabled = matches!(key, "tools" | "projects") || self.available(key);
             let res = hit(ui, rect, ("hdr", key), enabled).on_hover_text(tip);
             let on = key == "projects" && self.sk_ui.projects;
             if on || enabled && res.hovered() {
-                ui.painter().rect_filled(rect, 5., PALE);
+                ui.painter().rect_filled(rect, 5., ui.colors().active);
             }
             glyph(
                 ui,
@@ -102,7 +108,7 @@ impl Editor {
                     "Проекты",
                     15.,
                     true,
-                    if on { BLUE } else { NAVY },
+                    if on { ui.colors().accent } else { ui.colors().ink },
                 );
             }
             if res.clicked() {
@@ -117,7 +123,7 @@ impl Editor {
             if matches!(key, "$undo" | "projects") && !tight {
                 right -= 15.;
                 ui.painter()
-                    .vline(right, c - 11. ..=c + 11., Stroke::new(1., LINE));
+                    .vline(right, c - 11. ..=c + 11., Stroke::new(1., ui.colors().line));
                 right -= 15.;
             }
         }
@@ -140,12 +146,12 @@ impl Editor {
                 shown.push('…');
             }
             let y = if m.small { c } else { c - 9. };
-            center(ui, pos2(cx - 9., y), &shown, 16., true, INK);
+            center(ui, pos2(cx - 9., y), &shown, 16., true, ui.colors().ink);
             chev(
                 ui,
                 pos2(cx + width(ui, &shown, 16., true) * 0.5 + 7., y),
                 false,
-                INK,
+                ui.colors().ink,
             );
             if hit(ui, box_at(cx - 60., 0., 120., m.head), "title", true)
                 .on_hover_text(name)
@@ -161,7 +167,7 @@ impl Editor {
                     let pt=pos2(cx-width(ui,&sub,12.5,false)/2.-6.,c+12.);
                     if space>width(ui,&sub,12.5,false)+30.{
                         solid_icon(ui,"Boxes",pt,15.);
-                        left(ui,pt+vec2(12.,0.),&sub,12.5,false,MUTED);
+                        left(ui,pt+vec2(12.,0.),&sub,12.5,false,ui.colors().muted);
                     }
                     return;
                 }
@@ -172,13 +178,13 @@ impl Editor {
                 };
                 let w = width(ui, t, 12., false);
                 let pt = pos2(cx - w / 2. - 6., c + 12.);
-                ui.painter().circle_stroke(pt, 6., Stroke::new(1., GREEN));
+                ui.painter().circle_stroke(pt, 6., Stroke::new(1., ui.colors().good));
                 if saved {
                     glyph(ui, "Check", pt, 9., true);
                 } else {
-                    ui.painter().circle_filled(pt, 1.3, GREEN);
+                    ui.painter().circle_filled(pt, 1.3, ui.colors().good);
                 }
-                left(ui, pt + vec2(12., 0.), t, 12., false, MUTED);
+                left(ui, pt + vec2(12., 0.), t, 12., false, ui.colors().muted);
             }
         }
     }
@@ -224,8 +230,8 @@ impl Editor {
             ui,
             tile,
             7.,
-            if res.hovered() || open { WASH } else { WHITE },
-            LINE,
+            if res.hovered() || open { ui.colors().wash } else { ui.colors().panel },
+            ui.colors().line,
         );
         glyph(
             ui,
@@ -244,7 +250,7 @@ impl Editor {
             (tile.height() * 0.21).min(11.)
         };
         if offset > 0. {
-            left(ui, base - vec2(0., offset + 1.), "Рабочая среда", 12., false, MUTED);
+            left(ui, base - vec2(0., offset + 1.), "Рабочая среда", 12., false, ui.colors().muted);
         }
         left(
             ui,
@@ -252,9 +258,9 @@ impl Editor {
             name,
             size * scale,
             true,
-            INK,
+            ui.colors().ink,
         );
-        chev(ui, arrow, false, INK);
+        chev(ui, arrow, false, ui.colors().ink);
         side
     }
 
@@ -268,24 +274,24 @@ impl Editor {
         if hit(ui, xr, "fold", true).clicked() {
             self.sk_ui.ribbon_folded ^= true;
         }
-        chev(ui, xr.center(), !self.sk_ui.ribbon_folded, MUTED);
+        chev(ui, xr.center(), !self.sk_ui.ribbon_folded, ui.colors().muted);
         let settings_width = if r.width() >= 1030. { 159. } else { 32. };
         if sketch {
             let settings = box_at(xr.left() - settings_width - 5., r.top(), settings_width, m.tabs);
             let res = hit(ui, settings, "edit-toolbar", true);
             if res.hovered() {
-                ui.painter().rect_filled(settings.shrink(1.), 4., WASH);
+                ui.painter().rect_filled(settings.shrink(1.), 4., ui.colors().wash);
             }
             glyph(ui, "Settings", settings.left_center() + vec2(15., 0.), 16., true);
             if settings_width > 100. {
-                left(ui, settings.left_center() + vec2(30., 0.), "Настроить панель", 12.5, false, NAVY);
+                left(ui, settings.left_center() + vec2(30., 0.), "Настроить панель", 12.5, false, ui.colors().ink);
             }
             if res.on_hover_text("Настроить панель инструментов").clicked() {
                 self.sk_command("$toolbar");
             }
         }
         ui.painter()
-            .hline(side..=r.right(), line - 0.5, Stroke::new(1., LINE));
+            .hline(side..=r.right(), line - 0.5, Stroke::new(1., ui.colors().line));
         let mut x = side + 3.;
         let model = model_tabs();
         let tabs = model.iter().copied().chain(sketch.then_some("Эскиз"));
@@ -319,11 +325,11 @@ impl Editor {
                 h,
                 true,
                 if sel {
-                    BLUE
+                    ui.colors().accent
                 } else if !enabled {
                     OFF
                 } else {
-                    MUTED
+                    ui.colors().muted
                 },
             );
             x += w;
@@ -351,7 +357,7 @@ impl Editor {
             let cap = box_at(x + 4., r.bottom() - h - 6., w - 8., h);
             if i > 0 {
                 ui.painter()
-                    .vline(x, line + 6. ..=r.bottom() - 7., Stroke::new(1., LINE));
+                    .vline(x, line + 6. ..=r.bottom() - 7., Stroke::new(1., ui.colors().line));
             }
             let max = ((w - 4.) / if m.small { 21. } else { 25. }).floor().max(1.) as usize;
             let pinned = if sketch {
@@ -426,7 +432,7 @@ impl Editor {
                     self.sk_ui.toolbar.open(i);
                 }
                 if active || res.hovered() && enabled {
-                    ui.painter().rect_filled(btn.shrink(1.), 5., PALE);
+                    ui.painter().rect_filled(btn.shrink(1.), 5., ui.colors().active);
                 }
                 let size = (cell - 4.).clamp(
                     8.,
@@ -461,7 +467,7 @@ impl Editor {
                 self.sk_ui.toolbar.open(i);
             }
             if res.hovered() || on {
-                ui.painter().rect_filled(cap, 5., PALE);
+                ui.painter().rect_filled(cap, 5., ui.colors().active);
             }
             let font = if full { 12. } else { 10.5 };
             let t = if width(ui, names[i], font, true) + 12. > w {
@@ -480,7 +486,7 @@ impl Editor {
                 names[i]
             };
             let tw = width(ui, t, font, true);
-            let col = if on { BLUE } else { MUTED };
+            let col = if on { ui.colors().accent } else { ui.colors().muted };
             let room = w > tw + 27.;
             center(
                 ui,
@@ -517,7 +523,7 @@ impl Editor {
                 if ready {
                     BLUE
                 } else {
-                    Color32::from_rgb(146, 175, 216)
+                    ui.colors().pair(Color32::from_rgb(146, 175, 216), ui.colors().border)
                 },
             );
             let more = box_at(rect.right() - 26., rect.top(), 26., rect.height());
@@ -642,8 +648,8 @@ impl Editor {
             .constrain(false)
             .show(ctx, |ui| {
                 Frame::new()
-                    .fill(WHITE)
-                    .stroke(Stroke::new(1., Color32::from_rgb(204, 218, 237)))
+                    .fill(ui.colors().panel)
+                    .stroke(Stroke::new(1., ui.colors().pair(Color32::from_rgb(204, 218, 237), ui.colors().border)))
                     .corner_radius(10.)
                     .shadow(Shadow {
                         offset: [0, 5],
@@ -675,7 +681,7 @@ impl Editor {
                                         ui.painter().hline(
                                             r.left() + 6. ..=r.right() - 6.,
                                             r.center().y,
-                                            Stroke::new(1., LINE),
+                                            Stroke::new(1., ui.colors().line),
                                         );
                                         continue;
                                     }
@@ -695,7 +701,7 @@ impl Editor {
                                         .sub
                                         .is_some_and(|(v, _)| v == id.trim_start_matches('>'));
                                     if enabled && (res.hovered() || open) {
-                                        ui.painter().rect_filled(r, 5., PALE);
+                                        ui.painter().rect_filled(r, 5., ui.colors().active);
                                     }
                                     if res.hovered() {
                                         over = Some(next);
@@ -707,7 +713,7 @@ impl Editor {
                                         let side = if nested && key.ends_with('.') { 27. } else { 24. };
                                         tool_icon(ui, id, g, centered(pos, side), enabled);
                                     }
-                                    let color = if enabled { INK } else { OFF };
+                                    let color = if enabled { ui.colors().ink } else { OFF };
                                     left(
                                         ui,
                                         r.left_center() + vec2(43., 0.),
@@ -741,14 +747,14 @@ impl Editor {
                                             r.right_center() - vec2(11. + w / 2., 0.),
                                             vec2(w, 22.),
                                         );
-                                        outline(ui, mark, 4., WASH, LINE);
+                                        outline(ui, mark, 4., ui.colors().wash, ui.colors().line);
                                         center(
                                             ui,
                                             mark.center(),
                                             hint,
                                             12.,
                                             true,
-                                            if enabled { MUTED } else { OFF },
+                                            if enabled { ui.colors().muted } else { OFF },
                                         );
                                     }
                                     if enabled {

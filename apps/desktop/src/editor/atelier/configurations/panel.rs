@@ -464,7 +464,7 @@ impl ConfigPanel {
                             let n = ui.selectable_label(
                                 id == self.selected,
                                 RichText::new(tag).color(if active {
-                                    BLUE
+                                    ui.colors().accent
                                 } else {
                                     ui.visuals().text_color()
                                 }),
@@ -492,7 +492,7 @@ impl ConfigPanel {
                                 TextEdit::singleline(&mut row.name)
                                     .id(Id::new(("edition", id)))
                                     .text_color(if active {
-                                        BLUE
+                                        ui.colors().accent
                                     } else {
                                         ui.visuals().text_color()
                                     }),
@@ -647,7 +647,7 @@ impl ConfigPanel {
         let i = self.selected_index();
         ui.horizontal_wrapped(|ui| {
             if ui
-                .add(Button::new(RichText::new("Применить").color(Color32::WHITE)).fill(BLUE))
+                .add(Button::new(RichText::new("Применить").color(Color32::WHITE)).fill(ui.colors().accent))
                 .on_hover_text("Активировать выбранное исполнение и закрыть таблицу")
                 .clicked()
             {

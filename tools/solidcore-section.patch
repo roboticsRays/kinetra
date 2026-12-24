@@ -1,0 +1,14 @@
+--- a/solidcore/crates/solidcore-kernel/src/prism/section.rs
++++ b/solidcore/crates/solidcore-kernel/src/prism/section.rs
+@@ -93,7 +93,10 @@
+     // itself. The section gives only some of such a face's edges, an open run; the runs along
+     // those faces' edges are left out and the faces taken whole.
+     let in_plane = planar_face_regions(k, b, frame, tol, |face, normal| {
+-        if normal.is_none() {
++        // A circular cap can have only seam vertices. All of them may
++        // lie on a diametral section even though the cap is perpendicular.
++        let Some(face_normal) = normal else { return Ok(false); };
++        if face_normal.dot(n).abs() < 1.0 - 1e-9 {
+             return Ok(false);
+         }
+         let loops = face_get_boundary_loops(b, face)?;

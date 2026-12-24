@@ -402,7 +402,7 @@ pub(super) fn highlight(e: &Editor, p: &Painter, a: &Anchor, xy: impl Fn(Q) -> P
     let color = if active {
         Color32::from_rgb(0, 168, 240)
     } else {
-        BLUE
+        p.colors().accent
     };
     if let Some(face) = a.face
         && let Some(part) = e

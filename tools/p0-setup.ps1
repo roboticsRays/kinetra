@@ -30,6 +30,7 @@ foreach($file in 'LICENSE','NOTICE','ATTRIBUTION.md'){
     $dest="tmp/sc/solidcore/crates/solidcore/$file"
     if (!(Test-Path $dest)) {Copy-Item "tmp/sc/solidcore/$file" $dest}
 }
+& ./tools/prepare-solidcraft.ps1
 $packages = @{
     'binutils-2.47-5'='A5E6DE675BCD9D47BDB94F555AB6AF9589A4C7DC813AB053C1C9C71F4AA03406'
     'gettext-runtime-1.0-1'='BE68D7F260633284B910C588C6D82EE304A81C8817A686D2CD9DF83F872C27AF'

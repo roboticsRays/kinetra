@@ -89,7 +89,7 @@ impl Pattern {
                         for j in 0..8 {
                             for k in [1, 2, 4] {
                                 if j & k == 0 {
-                                    p.line_segment([pts[j], pts[j + k]], Stroke::new(1.5, BLUE));
+                                    p.line_segment([pts[j], pts[j + k]], Stroke::new(1.5, p.colors().accent));
                                 }
                             }
                         }
@@ -169,7 +169,7 @@ fn draw_line(p: &Painter, line: &[P], xy: impl Fn(P) -> Pos2, highlight: bool) {
             if highlight {
                 Color32::from_rgb(0, 177, 229)
             } else {
-                BLUE
+                p.colors().accent
             },
         ),
     ));
@@ -182,7 +182,7 @@ fn axis_line(p: &Painter, g: &Guide, xy: impl Fn(P) -> Pos2, proj: Projection, h
         Stroke::new(
             2.,
             if hover {
-                BLUE
+                p.colors().accent
             } else {
                 Color32::from_rgb(227, 139, 27)
             },
@@ -190,7 +190,7 @@ fn axis_line(p: &Painter, g: &Guide, xy: impl Fn(P) -> Pos2, proj: Projection, h
         6.,
         4.,
     ));
-    p.circle(xy(g.origin), 4., BLUE, Stroke::new(1.5, WHITE));
+    p.circle(xy(g.origin), 4., p.colors().accent, Stroke::new(1.5, WHITE));
 }
 
 // The small orientation triad stays reachable when the model origin is offscreen.
@@ -253,7 +253,7 @@ fn base_axes(p: &Painter, e: &Editor, r: Rect, proj: Projection, q: Option<Pos2>
             });
         }
         let color = if hover {
-            BLUE
+            p.colors().accent
         } else {
             [
                 Color32::from_rgb(218, 65, 84),
@@ -316,7 +316,7 @@ impl Form {
             rect,
             5.,
             if active { BLUE } else { WHITE },
-            Stroke::new(1.5, BLUE),
+            Stroke::new(1.5, ui.colors().accent),
             StrokeKind::Inside,
         );
         p.text(
@@ -324,7 +324,7 @@ impl Form {
             Align2::CENTER_CENTER,
             format!("×{n}"),
             FontId::proportional(13.),
-            if active { WHITE } else { BLUE },
+            if active { WHITE } else { ui.colors().accent },
         );
         active
     }
@@ -363,7 +363,7 @@ impl Form {
             let q = xy(start);
             let p = ui.painter_at(r);
             let hot = res.hover_pos().is_some_and(|pos| pos.distance(q) < 10.);
-            p.circle(q, 7., if hot { BLUE } else { WHITE }, Stroke::new(2., BLUE));
+            p.circle(q, 7., if hot { ui.colors().accent } else { WHITE }, Stroke::new(2., ui.colors().accent));
             if hot && ui.input(|s| s.pointer.primary_pressed()) {
                 self.pattern.moving_start = true;
             }
@@ -409,7 +409,7 @@ impl Form {
             let grip = r.shrink(margin).clamp(c);
             if grip.distance(c) > 2. {
                 ui.painter_at(r)
-                    .line_segment([c, grip], Stroke::new(1., BLUE));
+                    .line_segment([c, grip], Stroke::new(1., ui.colors().accent));
             }
             c = grip;
         }

@@ -274,7 +274,8 @@ impl Params {
         Ok((body, volume))
     }
     fn update(&mut self, doc: &Document, frame: Frame, owner: u64) -> Result<()> {
-        for link in self.limits.iter_mut().flatten() {
+        for (side, limit) in self.limits.iter_mut().enumerate() {
+            let Some(link)=limit else {continue};
             if link.body == 0 || link.body == owner {
                 continue;
             }
@@ -283,7 +284,7 @@ impl Params {
                 .iter()
                 .find(|p| p.spec.model_id == link.body)
                 .ok_or("Объект ограничения удалён")?;
-            link.refresh(part.local(), &part.mesh, frame)?;
+            link.refresh(part.local(), &part.mesh, frame).map_err(|e| binding::mark(binding::Slot::Limit(side, link.body),e))?;
         }
         Ok(())
     }
@@ -386,7 +387,9 @@ impl Profile {
         let pose = self.component.pose;
         let world = pose.compose(Pose::from_frame(self.sketch_frame())).frame();
         if let Some(p) = &mut self.pull {
-            p.update(doc, world, self.model_id)?;
+            if let Err(err)=p.update(doc, world, self.model_id) {
+                return Err(binding::stage(err,self,0,"Выдавливание"));
+            }
         }
         let n = self.active_counts()?.0;
         for (slot, op) in self.features[..n].iter_mut().enumerate() {
@@ -416,11 +419,14 @@ impl Profile {
                 p.source_frame = Some(new_frame);
                 op.book = spec.book;
             }
-            p.update(
+            if let Err(err)=p.update(
                 doc,
                 pose.compose(Pose::from_frame(op.frame)).frame(),
                 self.model_id,
-            )?;
+            ) {
+                let id=op.id;
+                return Err(binding::stage(err,self,id,"Выдавливание"));
+            }
         }
         Ok(())
     }
@@ -468,9 +474,10 @@ impl Feature {
             return Ok(());
         };
         let mut changed = false;
-        for link in p.limits.iter_mut().flatten() {
+        for (side, limit) in p.limits.iter_mut().enumerate() {
+            let Some(link)=limit else {continue};
             if owner != 0 && link.body == owner {
-                link.refresh(mesh, mesh, self.frame)?;
+                link.refresh(mesh, mesh, self.frame).map_err(|e| binding::mark(binding::Slot::Limit(side,owner),e))?;
                 changed = true;
             }
         }
@@ -543,12 +550,13 @@ pub(super) struct Command {
     pick: Pick,
     delay: PreviewDelay,
     previous: Option<Input>,
+    pub(super) missing: Option<binding::Failure>,
     preview: Option<Document>,
     error: String,
     render: Option<(Camera, [usize; 2], bool, TextureHandle)>,
     bounds: ([f32; 3], [f32; 3]),
 }
-fn raw_profile(mut source: Profile) -> Result<Profile> {
+pub(in crate::editor) fn raw_profile(mut source: Profile) -> Result<Profile> {
     if source.book.is_none() {
         let mut d = Draft::new(source, None);
         d.upgrade()?;
@@ -645,7 +653,6 @@ impl Command {
         } else {
             return Err("Создайте замкнутый контур или выберите плоскую грань тела".into());
         };
-        let old = source.book.is_none();
         source = raw_profile(source)?;
         let b = source
             .book
@@ -693,7 +700,7 @@ impl Command {
             target,
             name,
             expressions,
-            linked: linked && !old,
+            linked,
             to,
         };
         Ok(Self {
@@ -722,6 +729,7 @@ impl Command {
             error: String::new(),
             delay: PreviewDelay::default(),
             previous: None,
+            missing: None,
             preview: None,
             render: None,
         })
@@ -832,15 +840,14 @@ impl Command {
             (base, i)
         };
         spec.seed(&out.variables);
-        let part = Rc::new(spec.make()?);
-        if index == out.parts.len() {
-            out.parts.push(part)
-        } else {
-            out.parts[index] = part;
-        }
         out.hidden.retain(|v| *v != index);
         out.selected = Some(index);
-        out.solve()?;
+        if index == out.parts.len() {
+            out.parts.push(Rc::new(spec.make()?));
+            out.solve()?;
+        } else {
+            out.edit_profile(index,spec)?;
+        }
         Ok(out)
     }
     fn refresh_interactive(&mut self, doc: &Document, ctx: &Context) {
@@ -857,6 +864,7 @@ impl Command {
         }
         self.render = None;
         self.preview = None;
+        self.missing = None;
         self.error.clear();
         if self.input.selected.is_empty() || self.needs_axis() {
             self.targets.clear();
@@ -874,7 +882,7 @@ impl Command {
             Ok(next) => {
                 self.preview = Some(next);
             }
-            Err(e) => self.error = e.to_string(),
+            Err(e) => { self.missing=binding::failure(&*e); self.error = e.to_string(); },
         }
     }
     #[cfg(test)]
@@ -911,6 +919,7 @@ impl Editor {
         self.pull = None;
     }
     pub(super) fn choose_plane(&mut self) {
+        if !self.begin_edit() { return; }
         self.cancel_model_tool();
         self.face = None;
         self.nav.hit = None;
@@ -987,6 +996,7 @@ impl Editor {
         }
     }
     pub(super) fn begin_pull(&mut self, edit: Option<(usize, Option<usize>)>) {
+        if !self.begin_edit() { return; }
         self.cancel_model_tool();
         let index = self
             .last_sketch
@@ -1024,6 +1034,7 @@ impl Editor {
         }
     }
     pub(super) fn begin_revolve(&mut self, index: usize) {
+        if !self.begin_edit() { return; }
         self.cancel_model_tool();
         self.open_pull(Some(index), None);
         if let Some(cmd) = &mut self.pull {
@@ -1047,6 +1058,7 @@ impl Editor {
         }
     }
     pub(super) fn open_pull(&mut self, index: Option<usize>, edit: Option<(usize, Option<usize>)>) {
+        if !self.begin_edit() { return; }
         match Command::new(&self.doc, index, edit) {
             Ok(command) => {
                 self.controls = Default::default();
@@ -1095,5 +1107,34 @@ impl Editor {
         let c = self.pull.as_mut().unwrap();
         c.toggle(0);
         c.input.params.distance[0] = 80.;
+    }
+}
+
+impl Profile {
+    pub(super) fn limit_slots(&self,id:u64)->Vec<binding::Slot> {
+        let p=if id==0 {self.pull.as_ref()} else { self.features.iter().find(|f| f.id==id).and_then(|f| f.pull.as_ref()) };
+        p.into_iter().flat_map(|p| p.limits.iter().enumerate())
+            .filter_map(|(i,l)|l.as_ref().map(|l|binding::Slot::Limit(i,l.body))).collect()
+    }
+    pub(super) fn repair_limit(&mut self, step:u64, side:usize, target:&Part, hit:viewport::Hit) -> Result<()> {
+        let pose=self.component.pose;
+        let (frame,pull)=if step==0 {
+            (self.sketch_frame(),self.pull.as_mut())
+        } else {
+            let f=self.features.iter_mut().find(|f| f.id==step).ok_or("Шаг удалён")?;
+            (f.frame,f.pull.as_mut())
+        };
+        let slot=pull.and_then(|p| p.limits.get_mut(side)).ok_or("Нет ограничения")?;
+        let body=target.spec.model_id;
+        if slot.as_ref().is_none_or(|link| link.body!=body){return Err("Ограничение изменилось".into())}
+        let mut stop=if body==self.model_id {
+            Limit::read(body,hit.id,target.local(),frame)?
+        }else{
+            Limit::read(body,hit.id,&target.mesh,pose.compose(Pose::from_frame(frame)).frame())?
+        };
+        let local=Pose::default().relative(target.spec.component.pose).point(hit.point);
+        stop.anchor=Some(face::PlaneAnchor::capture_at(target.local(),hit.id,Some(local))?);
+        *slot=Some(stop);
+        Ok(())
     }
 }

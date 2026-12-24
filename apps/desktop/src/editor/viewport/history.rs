@@ -130,7 +130,7 @@ impl Editor {
         let active = self.history_editable();
         let response = ui.put(
             rect,
-            Button::new(RichText::new(caption).strong().color(INK))
+            Button::new(RichText::new(caption).strong().color(ui.colors().ink))
                 .fill(Color32::from_rgb(255, 244, 206))
                 .stroke(Stroke::new(1., Color32::from_rgb(189, 139, 51)))
                 .sense(if active {
@@ -386,7 +386,7 @@ impl Editor {
             SidePanel::left("scene_history_side")
                 .resizable(false)
                 .exact_width(width)
-                .frame(white(6))
+                .frame(panel_frame(ctx, 6))
                 .show(ctx, |ui| {
                     if self.nav.placement.collapsed {
                         if ui
@@ -747,7 +747,7 @@ mod tests {
                         },
                         |ctx| {
                             TopBottomPanel::top("test-ribbon")
-                                .frame(white(6))
+                                .frame(panel_frame(ctx, 6))
                                 .show(ctx, |ui| {
                                     rect = ui.scope(|ui| e.model_bar(ui)).response.rect;
                                 });

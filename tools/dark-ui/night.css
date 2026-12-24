@@ -1,0 +1,133 @@
+/* Full-size desktop preview. Retain the dimensions of the light screens. */
+#stage footer nav .btn{padding-inline:15px}
+#stage .quick{grid-template-columns:repeat(5,minmax(0,1fr));gap:15px}
+#stage .quick button{padding-inline:16px 12px;gap:12px}
+#stage .quick b{font-size:16px}
+#stage .quick .pict{width:45px}
+#stage .quick [data-go="3"] .spacer{display:none}
+#stage .quick [data-go="3"]{gap:9px}
+#stage .home .quick button .icon:last-child{width:14px}
+#stage .code .codetools{gap:6px;padding:0 16px}
+#stage .code .codetools .btn{padding-inline:12px}
+#stage .code .codetools .vr{margin:0 4px}
+#stage .code .codetools .board-btn{min-width:100px}
+#stage .account{gap:10px}
+#stage .actions .vr{margin:0 6px}
+#stage .homebody{overflow:auto;scrollbar-width:thin}
+#stage .rib .bank .btn:hover{color:var(--blue)}
+#stage .render,.thumb img{object-fit:contain}
+:root.night { background:var(--base);
+    & #stage,& header,& aside.left,& aside.right,& footer,& .homeleft,& .homebody header{background:var(--surface)}
+    & .screen{color:var(--txt)}
+    & :is(h1,h2,h3,.doc b,.account b,.prop>button,.info button:not(.ib),.quick b,.item b,.file b){color:var(--ink)}
+    & :is(.avatar,.section-title .sel){background:var(--active);border-color:#325783;color:#90c1ff}
+    & .vr{border-color:var(--edge)}
+    & .menu button,& .row,& .field,& .item,& .check,& .relation,& .row>.icon,& .file,& .filetabs .btn,& .homeleft .btn,& .tree-foot .ib,& .offline{color:var(--txt)}
+    & .menu button:hover,& .file:hover b{color:var(--blue)}
+    & .row .ib,& .row.muted,& .status,& .bank small,& .loglines,& .ln,& .info small,& .section-title button,& .pins h4,& .pins .icon,& .empty,& nav .btn,& .side-head .ib{color:var(--quiet)}
+    & :is(.row.sel,.row.sel .icon,.row.sel .ib,.section-title .all,.relation>.icon,.picked>.icon){color:var(--accent)}
+    & .outline,& .viewtitle .btn,& .viewtitle .ib,& .board-btn{color:#86bbff;background:var(--raised);border-color:#384b65}
+    & button.outline:hover{border-color:var(--accent);background:#253a56}
+    & .rib,& .codetools{background:var(--shelf);border-bottom-color:var(--edge)}
+    & .bank button{color:var(--txt)}
+    & .bank button.chosen{color:#8ac2ff;background:var(--active);border-color:#396799}
+    & .bank .icon{color:#c3d4ec}
+    & .bank button.chosen .icon{color:#80baff}
+    & .bank .icon [fill=white]{fill:#15283e}
+    & .picked{background:linear-gradient(115deg,#203857,#1d304b);border-color:#345173}
+    & .picked small{color:#a1bbd9}
+    & .check .icon{background:var(--input);border-color:#45536a}
+    & .check.yes .icon{background:#2578ef;border-color:#388afc}
+    & .find label,& .find>.ib,& .fieldval,& .homebody header label{border-color:#334055;background:var(--input);color:var(--sub)}
+    & .fieldval,& input{color:var(--ink)}
+    & .fieldval.focus,& .find label:focus-within,& .homebody header label:focus-within{border-color:var(--focus);box-shadow:0 0 0 2px #287df223}
+    & .check:hover{background:transparent}
+    & .status .btn[data-good]{color:var(--positive)}
+    & nav .on{background:linear-gradient(#263f630d,#233c5f8c);box-shadow:inset 0 -3px #4396ff;color:var(--accent)}
+    & .home{background:var(--base)}
+    & .homeleft .btn.selected{color:#f4f8ff;background:linear-gradient(105deg,#207fff,#1461e1);box-shadow:0 3px 14px #006ade26}
+    & .quick button,& .card,& .filelist{background:var(--surface);border-color:var(--edge);box-shadow:0 3px 10px #02091315}
+    & .quick button:hover,& .card:hover{background:var(--shelf);border-color:#446591}
+    & .quick .pict{filter:drop-shadow(0 3px 8px #0872ff26)}
+    & .quick .pict [stroke="#006afa"]{stroke:#6bb7ff}
+    & .quick .pict :is([fill="#e8f4ff"],[fill="#e1f3ff"]){fill:#253f62}
+    & .quick .pict [stroke="#b3d5ff"]{stroke:#4e6d98}
+    & .quick .pict [fill="#0842af"]{fill:#1553bb}
+    & .quick .pict [fill="#0666f9"]{fill:#196ff5}
+    & .card>.ib{background:#182130e0;border-color:#3a4659;color:#9daec6}
+    & .file,& .info{border-color:var(--edge)}
+    & .tablehead{background:#1d2634;color:#a6b8d0}
+    & .thumb,& .dialog img{background:radial-gradient(ellipse at 48% 47%,#314058,#202a3b 80%)}
+    & .thumb img,& .render{filter:drop-shadow(0 10px 12px #080f1c52)}
+    & .motor img,& img[alt="Мотор-редуктор"]{mix-blend-mode:normal;clip-path:url(#motor-bounds);aspect-ratio:3/2;width:auto}
+    & .motor .thumb{filter:drop-shadow(0 3px 4px #0c111817)}
+    & .dialog img[alt="Мотор-редуктор"]{margin:0 auto 12px}
+    & .list .motor img{height:83%}
+    & .canvas.modelspace{background:radial-gradient(ellipse at 48% 41%,#29364b 0%,#1b2433 56%,#131a24 100%)}
+    & .floor [stroke="#ccd9e9"]{stroke:#3a4b60}
+    & .floor [stroke="#bccce0"]{stroke:#4f647e}
+    & .floor{mask-image:linear-gradient(transparent 8%,#0007 32%,black 69%,#0009)}
+    & .viewtitle .btn,& .viewtitle .ib,& .tools{background:#1b2330f5;color:var(--txt);border-color:#39475c;box-shadow:0 3px 9px #080e1a35}
+    & .tools .ib{color:#b4c6df}
+    & .angles path{stroke:#7e97b7}
+    & .angles [data-view=top] path{fill:#465d7a}
+    & .angles [data-view=front] path{fill:#2c3d56}
+    & .angles [data-view=right] path{fill:#202d42}
+    & .angles g:hover path{fill:#245da4}
+    & .angles text{fill:#e2edff}
+    & .axes [stroke="#2564dc"]{stroke:#69abff}
+    & .axes [fill="#2564dc"]{fill:#69abff}
+    & .axes [stroke="#df454c"]{stroke:#ff797f}
+    & .axes [fill="#df454c"]{fill:#ff797f}
+    & .axes [stroke="#09916f"]{stroke:#5be6ba}
+    & .axes [fill="#09916f"]{fill:#5be6ba}
+    & .axes circle{fill:#e7f2ff;stroke:#e7f2ff}
+    & .sketchspace{background:var(--canvas)}
+    & .sketchspace #grid path:first-child{stroke:#243040}
+    & .sketchspace #grid path:last-child{stroke:#344359}
+    & .sketchspace [stroke="#17396b"]{stroke:#dbeaff}
+    & .sketchspace [fill="#d7eaff"]{fill:#2b5989;fill-opacity:.48}
+    & .sketchspace [stroke="#0666f9"]{stroke:#489cff}
+    & .sketchspace .view [fill=white],& .sketchspace .view [fill="#fff"]{fill:#101620}
+    & .sketchspace .view [fill="#f6f9fd"]{fill:#181f2c}
+    & .sketchspace .view [stroke="#c5d3e6"],& .sketchspace .view [stroke="#9bafc9"]{stroke:#50637e}
+    & .sketchspace .view [fill="#627b9f"]{fill:var(--quiet)}
+    & .sketchspace .view [stroke="#3764ba"]{stroke:#72b4ff}
+    & .sketchspace .view [fill="#3764ba"]{fill:#81bdff}
+    & .sketchspace .view [fill="#149665"]{fill:#58d4ae}
+    & .sketchspace .view [fill="#cb3c45"]{fill:#ff797e}
+    & .sketchspace .view [stroke="#73b0a1"]{stroke:#38957e}
+    & .sketchspace .view [stroke="#e7787d"]{stroke:#bd5968}
+    & .sketchspace .view [stroke="#648ab7"]{stroke:#a8c9f0}
+    & .sketchspace .view [stroke="#688db7"]{stroke:#8daed6}
+    & .dims g{stroke:#101620!important}
+    & .constraints [fill="#effdf8"]{fill:#10352e}
+    & .constraints [stroke="#95d7bf"]{stroke:#327969}
+    & .constraints [stroke="#078464"]{stroke:#56e6b5}
+    & .constraints [fill="#078464"]{fill:#56e6b5}
+    & .editor,& .console{background:#10151e}
+    & .filetabs,& .console .filetabs{background:var(--surface)}
+    & .filetabs>.btn.tabon{background:#10151e;color:var(--blue);box-shadow:0 1px #10151e,inset 0 2px #4497ff}
+    & .console .filetabs .btn.tabon{box-shadow:inset 0 -2px #4497ff;background:transparent}
+    & .loc.active{background:#1e3049}
+    & .loc:hover{background:#1e2735}
+    & code,& .loglines b{color:#d8e6f9}
+    & .cm{color:#8dae9f}
+    & .kw{color:#c699ff}
+    & .func{color:#78baff}
+    & .str{color:#80dfaf}
+    & .num{color:#ffb978}
+    & .const{color:#52cfd7}
+    & .plot text{fill:#95a9c2}
+    & .plot [stroke="#dde6f1"]{stroke:#314057}
+    & .plot circle{stroke:#10151e}
+    & .device{background:radial-gradient(ellipse at center,#203855,#17283c);border-color:#314a6b}
+    & progress::-webkit-progress-bar{background:#303c50}
+    & progress::-webkit-progress-value{background:#4b98ff}
+    & #pop,& .dialog{background:var(--raised);border-color:var(--strong)}
+    & .dialog{box-shadow:0 0 0 1400px #050912ab}
+    & #notice{background:#2b3c55;border-color:#405674}
+}
+.check:not(.yes) .icon{stroke:transparent!important}
+:root.night .homeitems .btn:hover:not(.selected){color:var(--accent)}
+:root.night .row.sel>.icon{color:var(--accent)}

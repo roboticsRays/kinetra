@@ -21,17 +21,17 @@ fn row(
         .on_hover_cursor(CursorIcon::PointingHand);
     if active || res.hovered() {
         ui.painter()
-            .rect_filled(r, 5., if active { PALE } else { WASH });
+            .rect_filled(r, 5., if active { ui.colors().active } else { ui.colors().wash });
     }
     let pos = r.left_center() + vec2(11. + depth as f32 * if small { 11. } else { 16. }, 0.);
     if let Some(closed) = branch {
         if closed {
             glyph(ui, "ChevronRight", pos, 13., true)
         } else {
-            chev(ui, pos, false, MUTED)
+            chev(ui, pos, false, ui.colors().muted)
         }
     }
-    let ink = if active { BLUE } else { INK };
+    let ink = if active { ui.colors().accent } else { ui.colors().ink };
     let symbol = pos + vec2(if small { 14. } else { 23. }, 0.);
     glyph(ui, g, symbol, if small { 14. } else { 17. }, true);
     let mut end = main.right() - 3.;
@@ -42,9 +42,9 @@ fn row(
             tag,
             4.,
             if active {
-                Color32::from_rgb(218, 234, 255)
+                ui.colors().pair(Color32::from_rgb(218, 234, 255), ui.colors().active)
             } else {
-                Color32::from_rgb(239, 244, 251)
+                ui.colors().pair(Color32::from_rgb(239, 244, 251), ui.colors().wash)
             },
         );
         center(
@@ -53,7 +53,7 @@ fn row(
             badge,
             11.,
             active,
-            if active { BLUE } else { MUTED },
+            if active { ui.colors().accent } else { ui.colors().muted },
         );
         end -= w + 3.;
     }
@@ -82,7 +82,7 @@ fn row(
     (res.on_hover_text(name).clicked(), toggle)
 }
 fn separator(ui: &mut Ui, r: Rect, y: f32) {
-    ui.painter().hline(r.x_range(), y, Stroke::new(1., LINE));
+    ui.painter().hline(r.x_range(), y, Stroke::new(1., ui.colors().line));
 }
 impl Editor {
     pub(super) fn projects_pane(&mut self, ui: &mut Ui) {
@@ -94,7 +94,7 @@ impl Editor {
             "Панель проектов",
             17.,
             true,
-            INK,
+            ui.colors().ink,
         );
         if image_button(
             ui,
@@ -130,14 +130,14 @@ impl Editor {
             .show(ui, |ui| {
                 let (r, _) =
                     ui.allocate_exact_size(vec2(ui.available_width(), 42.), Sense::hover());
-                outline(ui, r, 7., WASH, LINE);
+                outline(ui, r, 7., ui.colors().wash, ui.colors().line);
                 ui.painter().rect_filled(
                     Rect::from_min_max(
                         r.min + vec2(4., 4.),
                         r.right_bottom() - vec2(r.width() / 2., 4.),
                     ),
                     5.,
-                    WHITE,
+                    ui.colors().panel,
                 );
                 center(
                     ui,
@@ -145,7 +145,7 @@ impl Editor {
                     "Данные",
                     13.,
                     true,
-                    BLUE,
+                    ui.colors().accent,
                 );
                 center(
                     ui,
@@ -172,7 +172,7 @@ impl Editor {
                         .add_enabled(
                             editable,
                             Button::new("Новая папка")
-                                .fill(WHITE)
+                                .fill(ui.colors().panel)
                                 .min_size(vec2(110., 34.)),
                         )
                         .clicked()
@@ -219,9 +219,9 @@ impl Editor {
                                     Sense::hover()
                                 },
                             );
-                            outline(ui, r, 7., if res.hovered() { WASH } else { WHITE }, LINE);
+                            outline(ui, r, 7., if res.hovered() { ui.colors().wash } else { ui.colors().panel }, ui.colors().line);
                             let square = centered(r.left_center() + vec2(47., 0.), 68.);
-                            ui.painter().rect_filled(square, 7., TINT);
+                            ui.painter().rect_filled(square, 7., ui.colors().wash);
                             glyph(
                                 ui,
                                 if name.starts_with("Сборка") {
@@ -244,7 +244,7 @@ impl Editor {
                                 &text,
                                 14.,
                                 true,
-                                if editable { INK } else { MUTED },
+                                if editable { ui.colors().ink } else { ui.colors().muted },
                             );
                             let kind = if self.path.ends_with(&name) {
                                 "Активный документ"
@@ -257,9 +257,9 @@ impl Editor {
                                 kind,
                                 11.,
                                 false,
-                                MUTED,
+                                ui.colors().muted,
                             );
-                            chev(ui, r.right_center() - vec2(19., 0.), false, MUTED);
+                            chev(ui, r.right_center() - vec2(19., 0.), false, ui.colors().muted);
                             if res.on_hover_text(&name).clicked() {
                                 if self.folder.is_some() {
                                     if let Err(e) = self.switch_tab(&name) {
@@ -298,7 +298,7 @@ impl Editor {
             "Дерево модели",
             if m.small { 15. } else { 17. },
             true,
-            INK,
+            ui.colors().ink,
         );
         if image_button(
             ui,
@@ -318,7 +318,7 @@ impl Editor {
             r.width() - margin * 2. - 44.,
             if m.small { 31. } else { 36. },
         );
-        outline(ui, search, 6., WHITE, LINE);
+        outline(ui, search, 6., ui.colors().input, ui.colors().line);
         glyph(
             ui,
             "Search",
@@ -344,8 +344,8 @@ impl Editor {
             ui,
             f,
             6.,
-            if self.sk_ui.filter { PALE } else { WHITE },
-            LINE,
+            if self.sk_ui.filter { ui.colors().active } else { ui.colors().panel },
+            ui.colors().line,
         );
         glyph(ui, "ListFilter", f.center(), 18., true);
         if hit(ui, f, "filter", true)

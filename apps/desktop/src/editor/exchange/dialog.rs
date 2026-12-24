@@ -241,7 +241,7 @@ impl Editor {
                 f.content(ui, &self.doc);
                 if !f.picker.error.is_empty() {
                     ui.colored_label(
-                        Color32::DARK_RED,
+                        ui.colors().error,
                         f.picker.error.chars().take(360).collect::<String>(),
                     );
                 }

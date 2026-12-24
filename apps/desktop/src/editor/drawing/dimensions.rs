@@ -18,6 +18,10 @@ pub(super) enum Metric {
 }
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub(super) struct Dimension {
+    #[serde(default, skip_serializing_if = "no_links")]
+    pub links: [Option<associative::Link>; 2],
+    #[serde(skip)]
+    pub lost: bool,
     pub view: usize,
     pub metric: Metric,
     pub offset: Pt,
@@ -68,6 +72,9 @@ impl LabelHit {
 pub(super) fn distance(a: Pt, b: Pt) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
+fn no_links(links: &[Option<associative::Link>; 2]) -> bool {
+    links.iter().all(Option::is_none)
+}
 impl Dimension {
     pub fn caption(self, qty: usize) -> String {
         match self.metric {
@@ -89,7 +96,9 @@ impl Dimension {
         }
     }
     pub fn render(self, s: &mut Sheet, f: Frame2, qty: usize) -> Result<()> {
-        let text = self.caption(qty);
+        self.render_caption(s, f, self.caption(qty))
+    }
+    fn render_caption(self, s: &mut Sheet, f: Frame2, text: String) -> Result<()> {
         let width = s.font.width(&text, 3.5);
         match self.metric {
             Metric::Linear { a, b, vertical } => {
@@ -108,15 +117,14 @@ impl Dimension {
                 let exterior = u - x < width + 9.;
                 let ext = if exterior { 6. } else { 0. };
                 let center = (x + u) / 2. + along;
-                let mut line = |a, b| s.paths.push((0, vec![tr(a), tr(b)]));
+                let line = |s: &mut Sheet, a, b| s.paths.push((0, vec![tr(a), tr(b)]));
                 for (p, start, sign) in [(x, y, 1.), (u, z, -1.)] {
-                    line([p, start], [p, v + 2. * (v - start).signum()]);
-                    let tail = p + sign * if exterior { -3.5 } else { 3.5 };
-                    for h in [-0.5, 0.5] {
-                        line([p, v], [tail, v + h]);
-                    }
+                    line(s, [p, start], [p, v + 2. * (v - start).signum()]);
+                    let tail = p + sign * if exterior { -3.8 } else { 3.8 };
+                    s.head(tr([p, v]), tr([tail, v]), 3.8, 0.6);
                 }
                 line(
+                    s,
                     [(x - ext).min(center - width / 2. - 1.), v],
                     [(u + ext).max(center + width / 2. + 1.), v],
                 );
@@ -208,16 +216,21 @@ impl Sheet {
                 dim.offset[j] += a.delta[j];
             }
         }
-        dim.render(self, f, qty)?;
+        let mut caption = dim.caption(qty);
+        if matches!(tag, Tag::Diameter(..)) && matches!(dim.metric, Metric::Linear { .. }) {
+            caption.insert(0, 'Ø');
+        }
+        dim.render_caption(self, f, caption)?;
         let (at, h, text, vertical) = self.texts.last().unwrap();
-        let mut half = [self.font.width(text, *h) / 2., h / 2.];
+        let mut half = [(self.font.width(text, *h) + self.skew() * h) / 2., h / 2.];
         if *vertical {
             half.swap(0, 1);
         }
         if at[0] - half[0] < 20.
             || at[0] + half[0] > self.w - 5.
             || at[1] - half[1] < 5.
-            || at[1] + half[1] > self.h - 65.
+            || at[1] + half[1] > self.h - 7.
+            || (at[1] + half[1] > self.h - 65. && at[0] + half[0] > self.w - 192.)
         {
             return Err(format!(
                 "Размер «{text}» за рамкой. Измените отступ или верните авторасстановку."
@@ -271,6 +284,8 @@ impl Sheet {
         let mut offset = [0.; 2];
         offset[k] = base - a[k];
         let dim = Dimension {
+            links: [None; 2],
+            lost: false,
             view,
             metric: Metric::Linear {
                 a: f.model(view, a),
@@ -321,6 +336,8 @@ impl Sheet {
                 f,
                 Tag::Shoulder(((end[1] - a[1]) * 1000.).round() as i64),
                 Dimension {
+                    links: [None; 2],
+                    lost: false,
                     view: 0,
                     metric: Metric::Linear {
                         a,
@@ -372,6 +389,8 @@ impl Sheet {
                 f,
                 Tag::Centers(view, key, vertical),
                 Dimension {
+                    links: [None; 2],
+                    lost: false,
                     view,
                     metric,
                     offset,
@@ -380,6 +399,114 @@ impl Sheet {
             )?;
         }
         Ok(())
+    }
+    // For a circular end view prefer a true diameter between two parallel
+    // generators on the longitudinal view. Both silhouette edges have to be
+    // visible and share the same span. A shelf remains the fallback.
+    fn axial_diameter(
+        &mut self,
+        c: &Settings,
+        f: Frame2,
+        view: usize,
+        key: i64,
+        center: Pt,
+        lanes: &mut [usize; 2],
+    ) -> Result<bool> {
+        let [[x, y], [u, v]] = f.bounds(view);
+        let [cx, cy] = f.point(view, center);
+        if (cx - (x + u) * 0.5).abs() > 0.002 || (cy - (y + v) * 0.5).abs() > 0.002 {
+            return Ok(false);
+        }
+        let d = key as f64 / 1000. * f.s;
+        let tag = Tag::Diameter(view, key);
+        let [[l, t], [r, b]] = f.bounds(0);
+        let vertical = view == 2;
+        let tr = |[x, y]: Pt| if vertical { [y, x] } else { [x, y] };
+        let [min, start] = tr([l, t]);
+        let [max, end] = tr([r, b]);
+        let mid = (min + max) * 0.5;
+        let a = mid - d * 0.5;
+        let z = mid + d * 0.5;
+        // Put the outside diameter above the circular end view, leaving
+        // the side margins free for the hole and bolt-circle leaders.
+        if (d - u + x).abs() < 0.002 && view == 2 && (c.cut.mode == 0 || c.cut.view != 2) {
+            if y >= 24. && (u < self.w - 40. || y > 43.) {
+                self.record_dimension(
+                    c,
+                    f,
+                    tag,
+                    Dimension {
+                        links: [None; 2],
+                        lost: false,
+                        view,
+                        metric: Metric::Linear {
+                            a: f.model(view, [x, cy]),
+                            b: f.model(view, [u, cy]),
+                            vertical: false,
+                        },
+                        offset: [0., y - 12. - cy],
+                    },
+                    1,
+                )?;
+                return Ok(true);
+            }
+            return Ok(false);
+        }
+        let Some(span) = self
+            .generators(0, !vertical, mid, d * 0.5)
+            .into_iter()
+            .min_by(|s, o| s[0].total_cmp(&o[0]))
+        else {
+            return Ok(false);
+        };
+        // The major steps should be readable from outside the profile.
+        // Leave blind bores and shoulders deep inside the part on a shelf.
+        let side = usize::from(end - span[1] < span[0] - start);
+        if lanes[side] >= 3 || (span[side] - [start, end][side]).abs() > 0.32 * (end - start) {
+            return Ok(false);
+        }
+        let base = if side == 0 { start } else { end };
+        let line = base + (if side == 0 { -1. } else { 1. }) * (11. + lanes[side] as f64 * 9.);
+        let at = tr([mid, line - 3.]);
+        let half = tr([
+            (self.font.width(&format!("Ø{}", fmt(d / f.s)), 3.5) + 1.) * 0.5,
+            2.4,
+        ]);
+        if at[0] - half[0] < 22.
+            || at[1] - half[1] < 7.
+            || at[0] + half[0] > self.w - 7.
+            || (vertical && side == 1 && f.visible[2] && line > f.side - 10.)
+            || (!vertical && side == 1 && f.visible[1] && line > f.t - 10.)
+            || self.texts.iter().any(|(p, h, s, rot)| {
+                let mut other = [self.font.width(s, *h) / 2. + 1., h / 2. + 1.];
+                if *rot {
+                    other.swap(0, 1);
+                }
+                !s.is_empty() && (0..2).all(|j| (p[j] - at[j]).abs() < half[j] + other[j])
+            })
+        {
+            return Ok(false);
+        }
+        let anchor = span[side];
+        self.record_dimension(
+            c,
+            f,
+            tag,
+            Dimension {
+                links: [None; 2],
+                lost: false,
+                view: 0,
+                metric: Metric::Linear {
+                    a: f.model(0, tr([a, anchor])),
+                    b: f.model(0, tr([z, anchor])),
+                    vertical,
+                },
+                offset: tr([0., line - anchor]),
+            },
+            1,
+        )?;
+        lanes[side] += 1;
+        Ok(true)
     }
     fn auto_circle(
         &mut self,
@@ -397,6 +524,8 @@ impl Sheet {
             .iter()
             .any(|label| matches!(label.tag,Tag::Centers(v,_,true) if v==view));
         let mut dim = Dimension {
+            links: [None; 2],
+            lost: false,
             view,
             metric: Metric::Circle {
                 center: points[0],
@@ -440,10 +569,32 @@ impl Sheet {
                 let [cx, cy] = f.point(view, center);
                 for n in 0..24 {
                     let step = if n % 2 == 0 { 1. } else { -1. } * (n / 2) as f64 * 9.;
-                    let v = (cy - 10. + step).clamp(13., self.h - 76.);
+                    let lower = if x + width / 2. < self.w - 192. {
+                        self.h - 10.
+                    } else {
+                        self.h - 76.
+                    };
+                    let v = (cy - 10. + step).clamp(13., lower);
                     let y = v - 3.;
                     let length = (u - cx).hypot(v - cy);
                     let mut score = length + step.abs() * 0.22 + if sign < 0. { 4. } else { 0. };
+                    // Avoid stacking a whole row of callouts on one side.
+                    let crowded = self
+                        .labels
+                        .iter()
+                        .filter(|label| {
+                            matches!(label.tag,Tag::Diameter(i,_)|Tag::Pitch(i,_) if i==view)
+                                && if sign > 0. {
+                                    label.at[0] > r
+                                } else {
+                                    label.at[0] < l
+                                }
+                        })
+                        .count();
+                    score += crowded as f64 * 8.;
+                    if x - width / 2. < 92. && y < 23. && self.art.reversed.is_some() {
+                        score += 2000.;
+                    }
                     // A shelf on another row may clash with dimensions on that
                     // row even if it is outside the projected solid itself.
                     if y < top - 8. || v > bottom + 8. {
@@ -543,17 +694,20 @@ impl Sheet {
     }
     pub(super) fn dimensions(
         &mut self,
+        doc: &Document,
         c: &Settings,
         f: Frame2,
         views: &[Projection],
         annotations_start: usize,
     ) -> Result<()> {
         for (i, &dim) in c.measurements.iter().enumerate() {
-            if dim.view >= 3 {
-                return Err("Неизвестный вид размера".into());
+            if dim.view>=3+c.cuts.len(){return Err("Неизвестный вид размера".into());}
+            let Some(f)=self.frame_for(f,dim.view) else {continue;};
+            if dim.lost {
+                return Err(format!("Размер {} потерял опору. Удалите размер и выберите опору заново.", i + 1).into());
             }
-            if !f.visible[dim.view] {
-                continue;
+            if !dim.visible_on(doc, c) {
+                return Err(format!("Размер {} относится к другому телу. Верните его на чертёж или удалите размер.", i + 1).into());
             }
             if let Metric::Circle { center, radius, .. } = dim.metric
                 && !self.rounds.iter().any(|&(v, q, r)| {
@@ -572,6 +726,7 @@ impl Sheet {
         let mut round = [false; 3];
         if c.diameters {
             for &(i, q, radius) in &self.rounds {
+                if i>=3 {continue;}
                 let [[l, t], [r, b]] = f.bounds(i);
                 let d = 2. * radius * f.s;
                 let [x, y] = f.point(i, q);
@@ -618,7 +773,16 @@ impl Sheet {
             }
         }
         let mut pitches: Vec<(usize, Pt, f64)> = vec![];
+        let mut lanes = [0, 0];
         for ((view, key), points) in groups {
+            if c.dims
+                && view != 0
+                && round[view]
+                && points.len() == 1
+                && self.axial_diameter(c, f, view, key, points[0], &mut lanes)?
+            {
+                continue;
+            }
             self.auto_circle(
                 c,
                 f,

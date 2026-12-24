@@ -263,7 +263,7 @@ impl Editor {
                 _ => save_only = t.timeline(ui, d, now),
             }
             if !t.error.is_empty() {
-                ui.colored_label(Color32::DARK_RED, &t.error);
+                ui.colored_label(ui.colors().error, &t.error);
             }
             let name = match t.key {
                 "new" => "Создать",

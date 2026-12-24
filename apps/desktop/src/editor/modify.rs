@@ -61,7 +61,7 @@ impl Handle {
                 62.,
                 Stroke::new(1.7, Color32::from_rgb(125, 179, 248)),
             );
-            p.line_segment([center, at(0.)], Stroke::new(1., MUTED));
+            p.line_segment([center, at(0.)], Stroke::new(1., ui.colors().muted));
             p.line_segment([center, at(*value)], Stroke::new(1.5, BLUE));
             let arc = (0..=14)
                 .map(|i| at(*value - 40. + i as f64 * 2.))
@@ -82,7 +82,7 @@ impl Handle {
         let color = if active {
             Color32::from_rgb(0, 161, 235)
         } else {
-            BLUE
+            ui.colors().accent
         };
         p.circle(center, 4., BLUE, Stroke::new(1.6, Color32::WHITE));
         let v = (tip - base).normalized();

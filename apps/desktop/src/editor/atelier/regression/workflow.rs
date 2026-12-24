@@ -55,6 +55,7 @@ fn document_parameters_rebuild_undo_and_versions() {
     e.travel(true);
     assert_eq!(e.doc.parts[0].spec.depth, 10.);
     let f = File {
+        parameter_workbook: false,
             views:Default::default(),
         format: "solidarcad.sketch/8".into(),
         variables: e.doc.variables.clone(),
@@ -95,6 +96,8 @@ fn clipboard_round_trip_with_parametric_dimension() {
     p.book.as_mut().unwrap().depth_expr = "8 mm".into();
     for x in [-20., 20.] {
         p.features.push(Feature {
+            outer_support: false,
+            reserve: None,
             pull: None,
             id: 0,
             book: None,
@@ -123,6 +126,7 @@ fn clipboard_round_trip_with_parametric_dimension() {
         },
     });
     let f = File {
+        parameter_workbook: false,
             views:Default::default(),
         format: "solidarcad.sketch/9".into(),
         variables: doc.variables.clone(),
@@ -278,6 +282,8 @@ fn reorder_body_stages_is_atomic_and_keeps_pattern_source() {
     };
     for x in [-20., 20.] {
         p.features.push(Feature {
+            outer_support: false,
+            reserve: None,
             pull: None,
             id: 0,
             book: None,

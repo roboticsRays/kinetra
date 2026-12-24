@@ -76,14 +76,7 @@ fn save(path: &Path, layout: &PinLists) -> Result<()> {
 }
 
 fn preference_path() -> Option<PathBuf> {
-    if cfg!(any(test, feature = "manual-audit")) {
-        return None;
-    }
-    let root = std::env::var_os("LOCALAPPDATA")
-        .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|v| PathBuf::from(v).join(".config")))?;
-    Some(root.join("Kinetra").join("sketch-toolbar.json"))
+    Some(appearance::preference_dir()?.join("sketch-toolbar.json"))
 }
 
 fn pin_row(ui: &mut Ui, pin: &Pin, ids: &mut Vec<String>) {
@@ -103,14 +96,14 @@ fn pin_row(ui: &mut Ui, pin: &Pin, ids: &mut Vec<String>) {
     });
     if res.hovered() || index.is_some() {
         ui.painter()
-            .rect_filled(r, 4., if res.hovered() { PALE } else { TINT });
+            .rect_filled(r, 4., if res.hovered() { ui.colors().active } else { ui.colors().wash });
     }
     let mark = r.left_center() + vec2(15., 0.);
     if index.is_some() {
-        outline(ui, centered(mark, 17.), 4., BLUE, BLUE);
+        outline(ui, centered(mark, 17.), 4., ui.colors().accent, ui.colors().accent);
         check(ui, mark, WHITE);
     } else {
-        outline(ui, centered(mark, 17.), 4., WHITE, OFF);
+        outline(ui, centered(mark, 17.), 4., ui.colors().input, OFF);
     }
     tool_icon(
         ui,
@@ -121,14 +114,14 @@ fn pin_row(ui: &mut Ui, pin: &Pin, ids: &mut Vec<String>) {
     );
     let title = ui
         .painter()
-        .layout_no_wrap(pin.title.clone(), font(ui, 14., false), NAVY);
+        .layout_no_wrap(pin.title.clone(), font(ui, 14., false), ui.colors().ink);
     let clipped = title.size().x > label.width() - 66.;
     ui.painter()
         .with_clip_rect(label.intersect(ui.clip_rect()))
         .galley(
             r.left_center() + vec2(66., -title.size().y * 0.5),
             title,
-            NAVY,
+            ui.colors().ink,
         );
     if res.clicked() {
         if let Some(j) = index {
@@ -148,7 +141,7 @@ fn pin_row(ui: &mut Ui, pin: &Pin, ids: &mut Vec<String>) {
         &(j + 1).to_string(),
         13.,
         true,
-        MUTED,
+        ui.colors().muted,
     );
     for (delta, text, inset) in [(-1, "Сдвинуть влево", 54.), (1, "Сдвинуть вправо", 22.)]
     {
@@ -157,9 +150,9 @@ fn pin_row(ui: &mut Ui, pin: &Pin, ids: &mut Vec<String>) {
         let button = centered(c, 27.);
         let resp = hit(ui, button, ("shift", id, delta), next.is_some());
         if resp.hovered() && next.is_some() {
-            ui.painter().rect_filled(button, 4., PALE);
+            ui.painter().rect_filled(button, 4., ui.colors().active);
         }
-        let s = Stroke::new(1.6, if next.is_some() { NAVY } else { OFF });
+        let s = Stroke::new(1.6, if next.is_some() { ui.colors().ink } else { OFF });
         let v = vec2(6. * delta as f32, 0.);
         ui.painter().line_segment([c - v, c + v], s);
         ui.painter().add(Shape::line(
@@ -272,7 +265,7 @@ impl Toolbar {
                 });
             ui.separator();
             if !edit.error.is_empty() {
-                ui.colored_label(Color32::DARK_RED, &edit.error);
+                ui.colored_label(ui.colors().error, &edit.error);
             }
             ui.horizontal(|ui| {
                 if ui

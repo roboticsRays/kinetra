@@ -2,6 +2,41 @@
 //! exact local solid; display triangles can miss extrema on curved surfaces.
 use super::*;
 
+// The volume of intersection of two enclosing boxes is an upper bound
+// on solid overlap. In particular, coplanar sliding faces have zero
+// thickness. Keep the same threshold as the final interference test.
+const VOLUME_EPS: f64 = 1e-6;
+
+fn negligible(a: Option<BodyBox>, b: Option<BodyBox>) -> bool {
+    #[cfg(test)]
+    if BANK_VARIANT.get() == "original" {
+        return Part::definitely_apart(a, b);
+    }
+    let (Some((lo, hi)), Some((u, v))) = (a, b) else {
+        return false;
+    };
+    let mut upper = 1.;
+    for j in 0..3 {
+        let extent = hi[j].min(v[j]) - lo[j].max(u[j]);
+        if extent <= 0. {
+            return true;
+        }
+        upper *= extent;
+    }
+    upper <= VOLUME_EPS
+}
+
+#[test]
+fn contact_bound_keeps_thin_penetrations_and_unknown_shapes() {
+    let a = Some(([0.; 3], [100., 100., 1.]));
+    let b = |gap| Some(([0., 0., 1. + gap], [100., 100., 2.]));
+    assert!(negligible(a, b(0.)));
+    assert!(negligible(a, b(-1e-12)));
+    assert!(!negligible(a, b(-1e-9)));
+    assert!(!negligible(a, None));
+    assert!(!negligible(None, b(0.)));
+}
+
 struct Candidate<'a> {
     row: usize,
     part: &'a Part,
@@ -11,11 +46,24 @@ struct Candidate<'a> {
 }
 
 impl Part {
+    pub(in crate::editor::assembly) fn definitely_apart(
+        a: Option<BodyBox>,
+        b: Option<BodyBox>,
+    ) -> bool {
+        matches!((a,b), (Some((lo,hi)), Some((u,v))) if
+            (0..3).any(|j| hi[j] < u[j] - 1e-7 || v[j] < lo[j] - 1e-7))
+    }
     // A transformed local AABB encloses the placed solid even after rotation.
     // Avoid copying and transforming a B-rep just to reject a distant pair.
-    fn contact_box(&self) -> Option<BodyBox> {
+    pub(in crate::editor::assembly) fn contact_box(&self) -> Option<BodyBox> {
         let (lo, hi) = self.local_box?;
         let pose = self.spec.component.pose;
+        let tight = pose.r != BASIS;
+        #[cfg(test)]
+        let tight = tight && BANK_VARIANT.get() == "current";
+        if tight && let Some(bounds) = self.axial_bounds((lo, hi)) {
+            return Some(bounds);
+        }
         let (mut low, mut high) = (pose.t, pose.t);
         for axis in 0..3 {
             for j in 0..3 {
@@ -30,21 +78,17 @@ impl Part {
 }
 
 fn volume(a: &Part, b: &Part) -> Result<f64> {
-    for j in 0..3 {
-        let [lo, hi] = a.bounds(j);
-        let [u, v] = b.bounds(j);
-        if hi <= u + 1e-7 || v <= lo + 1e-7 {
-            return Ok(0.);
-        }
+    // A display mesh can understate a curved face's extent. Missing
+    // kernel bounds must always fall through to the exact operation.
+    if Part::definitely_apart(a.world_box(), b.world_box()) {
+        return Ok(0.);
     }
     Ok(solidarcad_step::overlap(a.body()?, b.body()?)?)
 }
 
 impl Candidate<'_> {
     fn clear(&self, b: &Self) -> bool {
-        if let (Some((lo, hi)), Some((u, v))) = (self.bounds, b.bounds)
-            && (0..3).any(|j| hi[j] < u[j] - 1e-7 || v[j] < lo[j] - 1e-7)
-        {
+        if negligible(self.bounds, b.bounds) {
             return true;
         }
         // A common rigid displacement cannot increase the existing overlap.
@@ -114,7 +158,7 @@ impl Document {
                     return Ok(());
                 }
                 let penetration = volume(a.part, b.part)?;
-                if penetration > 1e-6 && penetration > volume(a.old, b.old)? + 1e-6 {
+                if penetration > VOLUME_EPS && penetration > volume(a.old, b.old)? + VOLUME_EPS {
                     return Err(format!(
                         "Контакт · {} и {}. Движение остановлено.",
                         self.name(a.row),

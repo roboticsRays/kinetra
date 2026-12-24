@@ -236,7 +236,7 @@ impl Editor {
                     ui.label("°");
                 });
                 if !refresh && !input.error.is_empty() {
-                    ui.colored_label(Color32::DARK_RED, &input.error);
+                    ui.colored_label(ui.colors().error, &input.error);
                 }
                 let (ok, close) =
                     motion::buttons(ui, "Применить", limits::number(&input.text).is_some());

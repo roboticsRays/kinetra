@@ -654,6 +654,7 @@ fn base_pocket_fillet_resize_rebuild_and_lost_edge() {
     assert!((e.doc.parts[0].volume - v).abs() < 1e-4);
     e.travel(true);
     let f = File {
+        parameter_workbook: false,
             views:Default::default(),
         selected: Some(0),
         format: "solidarcad.sketch/10".into(),

@@ -85,7 +85,7 @@ impl Placement {
                 });
             }
             if ui
-                .button(RichText::new("Сопрячь с валом").strong().color(BLUE))
+                .button(RichText::new("Сопрячь с валом").strong().color(ui.colors().accent))
                 .clicked()
             {
                 let free = |i: usize| {
@@ -114,7 +114,7 @@ impl Placement {
                 }
             }
             if !self.hint.is_empty() {
-                ui.colored_label(Color32::from_rgb(170, 75, 25), &self.hint);
+                ui.colored_label(ui.colors().warning, &self.hint);
             }
         }
         let mut form = self.form?;
@@ -179,7 +179,7 @@ impl Placement {
         let result = form.build(doc, m, scene);
         self.form = Some(form);
         if let Err(e) = &result {
-            ui.colored_label(Color32::from_rgb(177, 68, 31), e.to_string());
+            ui.colored_label(ui.colors().warning, e.to_string());
         }
         let trial = result.ok();
         if self.trial != trial {
@@ -312,7 +312,7 @@ impl Editor {
                                 } else {
                                     format!("Электроника · {count}")
                                 })
-                                .color(BLUE)
+                                .color(ui.colors().accent)
                                 .strong(),
                             )
                             .clicked()
@@ -393,7 +393,7 @@ impl Editor {
                     let mut m = mounts[i].clone();
                     let model = &self.doc.views.modules.models[&m.model];
                     ui.separator();
-                    ui.label(RichText::new(&m.name).strong().color(BLUE));
+                    ui.label(RichText::new(&m.name).strong().color(ui.colors().accent));
                     ui.small(&model.file);
                     if m.kind=="hc-sr04"{
                         ui.small("Излучатели смотрят вдоль +Y модуля. Сектор 15°, дальность 2–400 см.");
@@ -486,7 +486,7 @@ impl Editor {
                     self.change(doc);
                 }
                 if !self.code.placement.hint.is_empty() {
-                    ui.colored_label(Color32::from_rgb(170, 75, 25), &self.code.placement.hint);
+                    ui.colored_label(ui.colors().warning, &self.code.placement.hint);
                 }
             });
         });
@@ -721,7 +721,7 @@ impl Editor {
                             .iter()
                             .any(|j| pixels[*j] != pixels[i])
                     {
-                        img.pixels[i] = BLUE;
+                        img.pixels[i] = ui.colors().accent;
                     }
                 }
             }
@@ -752,7 +752,7 @@ impl Editor {
                 Align2::LEFT_BOTTOM,
                 format!("{}    ·    X {x:.2}    Y {y:.2}    Z {z:.2} мм", m.name),
                 FontId::proportional(14.),
-                INK,
+                ui.colors().ink,
             );
         }
         if st.drag.is_some() {

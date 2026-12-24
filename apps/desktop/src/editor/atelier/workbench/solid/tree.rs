@@ -23,7 +23,7 @@ pub(super) fn node(
         ui.painter().rect_filled(
             a.shrink2(vec2(9., 0.)),
             5.,
-            if active { PALE } else { WASH },
+            if active { ui.colors().active } else { ui.colors().wash },
         );
     }
     let at = r.left_center()
@@ -42,7 +42,7 @@ pub(super) fn node(
     solid_icon(ui, g, at + vec2(24., 0.), 17.);
     if grounded {
         let c = r.right_center() - vec2(11., 0.);
-        let pen = Stroke::new(1.7, BLUE);
+        let pen = Stroke::new(1.7, ui.colors().accent);
         let p = ui.painter();
         p.circle_stroke(c + vec2(0., -5.5), 2., pen);
         p.line_segment([c - vec2(0., 3.5), c + vec2(0., 7.)], pen);
@@ -57,8 +57,8 @@ pub(super) fn node(
     }
     if let Some(n) = badge {
         let pill = Rect::from_center_size(r.right_center() - vec2(18., 0.), vec2(23., 20.));
-        ui.painter().rect_filled(pill, 4., WASH);
-        center(ui, pill.center(), &n.to_string(), 11.5, false, MUTED);
+        ui.painter().rect_filled(pill, 4., ui.colors().wash);
+        center(ui, pill.center(), &n.to_string(), 11.5, false, ui.colors().muted);
         r.max.x -= 33.;
     }
     let h = if h < 25. { 12.5 } else { 14. };
@@ -77,11 +77,11 @@ pub(super) fn node(
         h,
         active || depth == 0,
         if active {
-            BLUE
+            ui.colors().accent
         } else if visible == Some(false) {
-            MUTED
+            ui.colors().muted
         } else {
-            INK
+            ui.colors().ink
         },
     );
     let toggle = eye.is_some_and(|(on, area)| {
@@ -137,14 +137,14 @@ impl Editor {
         let y2 = y + if m.small { 36. } else { 46. };
         let end = y2 + if m.small { 24. } else { 35. };
         let bottom = r.bottom() - if m.small { 34. } else { 49. };
-        let l = Stroke::new(1., LINE);
+        let l = Stroke::new(1., ui.colors().line);
         left(
             ui,
             pos2(x, y),
             "Дерево построений",
             if r.width() < 231. { 14. } else { 17. },
             true,
-            INK,
+            ui.colors().ink,
         );
         if ib(
             ui,
@@ -161,7 +161,7 @@ impl Editor {
         }
         let h = if m.small { 29. } else { 36. };
         let field = box_at(x, y2 - h / 2., r.width() - 2. * off - h - 8., h);
-        outline(ui, field, 6., WHITE, LINE);
+        outline(ui, field, 6., ui.colors().input, ui.colors().line);
         solid_icon(ui, "Search", field.left_center() + vec2(18., 0.), 17.);
         ui.put(
             Rect::from_min_max(field.min + vec2(34., 2.), field.max - vec2(4., 2.)),
@@ -172,7 +172,7 @@ impl Editor {
                 .vertical_align(Align::Center),
         );
         let a = centered(pos2(r.right() - off - h / 2., y2), h);
-        outline(ui, a, 6., WHITE, LINE);
+        outline(ui, a, 6., ui.colors().panel, ui.colors().line);
         if ib(
             ui,
             a,
@@ -197,7 +197,7 @@ impl Editor {
             "Комментарии",
             14.,
             true,
-            NAVY,
+            ui.colors().ink,
         );
         solid_icon(ui, "Plus", bar.right_center() - vec2(26., 0.), 16.);
         if hit(ui, bar, "comments", true).clicked() {
@@ -207,6 +207,16 @@ impl Editor {
         ui.scope_builder(UiBuilder::new().max_rect(a), |ui| {
             ui.set_clip_rect(a);
             ScrollArea::vertical().id_salt("md-list").show(ui, |ui| {
+                if let Some(issue)=self.missing_binding().cloned() {
+                    let button=Button::new(RichText::new(format!("!  {}\nЗаменить опору…",self.binding_title(&issue))).color(Color32::from_rgb(171,48,13)).strong())
+                        .fill(Color32::from_rgb(255,230,215)).wrap();
+                    let row=ui.add_sized([ui.available_width(),50.],button).on_hover_text(&issue.text);
+                    if row.clicked(){self.show_binding(issue.clone());}
+                    row.context_menu(|ui|{
+                        if ui.button("Заменить опору…").clicked(){self.show_binding(issue);ui.close_menu();}
+                    });
+                    ui.add_space(5.);
+                }
                 if self.sk_ui.solid.details {
                     if ui.button("Вернуться к дереву построений").clicked()
                     {
@@ -234,7 +244,9 @@ impl Editor {
         let enabled = self.model_tool.is_none()
             && self.pull.is_none()
             && self.sk_ui.solid.direct.is_none()
-            && self.controls.current.is_none();
+            && self.controls.current.is_none()
+            && self.sk_ui.solid.extra.is_none()
+            && !self.joint_interaction();
         if !enabled {
             self.sk_ui.solid.stepping = None;
         }
@@ -283,7 +295,7 @@ impl Editor {
                 .request_repaint_after(std::time::Duration::from_millis(55));
         }
         ui.painter()
-            .vline(x + 8., y - 10. ..=y + 10., Stroke::new(1., LINE));
+            .vline(x + 8., y - 10. ..=y + 10., Stroke::new(1., ui.colors().line));
         if ib(
             ui,
             centered(pos2(a.right() - 28., y), step - 2.),
@@ -307,9 +319,9 @@ impl Editor {
                 "Текстовые команды",
                 13.5,
                 false,
-                NAVY,
+                ui.colors().ink,
             );
-            chev(ui, b.right_center() - vec2(24., 0.), true, NAVY);
+            chev(ui, b.right_center() - vec2(24., 0.), true, ui.colors().ink);
         }
         if hit(ui, b, "md-console", true).clicked() {
             self.sk_ui.solid.command = true;
@@ -320,10 +332,11 @@ impl Editor {
             ScrollArea::horizontal().id_salt("md-track").show(ui, |ui| {
                 let mut x = ui.min_rect().left();
                 let w = step + 4.;
-                for (j, (id, g, t, excluded)) in self.ribbon_events().into_iter().enumerate() {
+                let events=self.doc.build_order();
+                for (j, ((id, g, t, excluded),event)) in self.ribbon_events().into_iter().zip(events).enumerate() {
                     if k == j {
                         ui.painter()
-                            .vline(x, y - 13. ..=y + 13., Stroke::new(2., MUTED));
+                            .vline(x, y - 13. ..=y + 13., Stroke::new(2., ui.colors().muted));
                     }
                     let i =
                         id.and_then(|id| self.doc.parts.iter().position(|p| p.spec.model_id == id));
@@ -337,30 +350,11 @@ impl Editor {
                         i.is_some_and(|i| self.body_highlighted(i)),
                         20.,
                     );
-                    if let Some((step, disabled)) = excluded
-                        && enabled
-                    {
-                        res.context_menu(|ui| {
-                            if ui
-                                .button(if disabled {
-                                    "Исключить тело"
-                                } else {
-                                    "Вернуть тело"
-                                })
-                                .clicked()
-                            {
-                                if let Err(err) = self.toggle_history_step(step) {
-                                    self.message = err.to_string();
-                                }
-                                ui.close_menu();
-                            }
-                        });
+                    if event.flagged(self) {
+                        ui.painter().circle_filled(res.rect.right_top()+vec2(-3.,4.),4.5,Color32::from_rgb(219,70,25));
                     }
-                    else if enabled && res.secondary_clicked() {
-                        if let Some(id) = self.configuration_body_at(j) {
-                            self.open_configuration("variants", Some(id));
-                        }
-                    }
+                    if res.secondary_clicked() { self.sk_ui.solid.stepping=None; target=None; }
+                    res.context_menu(|ui| self.event_menu(ui,event,excluded,enabled));
                     if res.clicked() && enabled {
                         if let Some(i) = i {
                             self.pick_group(vec![i]);
@@ -375,7 +369,7 @@ impl Editor {
                 }
                 if k == n {
                     ui.painter()
-                        .vline(x, y - 13. ..=y + 13., Stroke::new(2., MUTED));
+                        .vline(x, y - 13. ..=y + 13., Stroke::new(2., ui.colors().muted));
                 }
                 left(
                     ui,
@@ -383,7 +377,7 @@ impl Editor {
                     &format!("{k} / {n}"),
                     13.,
                     false,
-                    MUTED,
+                    ui.colors().muted,
                 );
                 x += 92.;
                 if let Some(i) = self.doc.selected
@@ -399,10 +393,10 @@ impl Editor {
                     let action = hit(ui, button, "edit-current-pull", enabled)
                         .on_hover_text(format!("Изменить операцию «{label}»"));
                     if action.hovered() {
-                        ui.painter().rect_filled(button, 4., PALE);
+                        ui.painter().rect_filled(button, 4., ui.colors().active);
                     }
                     solid_icon(ui, if spin { "revolve" } else { "extrude" }, button.left_center() + vec2(14.,0.), 16.);
-                    left(ui, button.left_center() + vec2(28.,0.), &title, 13., false, BLUE);
+                    left(ui, button.left_center() + vec2(28.,0.), &title, 13., false, ui.colors().accent);
                     if enabled && action.clicked() {
                         self.begin_pull(Some((i, None)));
                     }

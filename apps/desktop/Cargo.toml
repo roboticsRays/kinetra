@@ -1,6 +1,6 @@
 [package]
 name = "kinetra-desktop"
-version = "0.8.0-preview.12"
+version = "0.8.0-preview.13"
 edition = "2024"
 publish = false
 workspace = "../../crates/cad-solidcraft"
@@ -12,6 +12,8 @@ manual-audit = []
 bytemuck = "1"
 base64 = "0.22.1"
 flate2 = "1"
+roxmltree = "0.21"
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2"] }
 cad-values = { path = "../../tmp/sc/solidcore/crates/cad-values" }
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 kurbo = "0.13.1"
@@ -40,3 +42,4 @@ pollster = "0.4"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
+rfd = { version = "0.17.2", default-features = false }

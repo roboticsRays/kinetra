@@ -55,8 +55,33 @@ impl Frame2 {
         [a + (u - x) * self.s, b + (y - v) * self.s]
     }
 }
+pub(super) fn circle(ring: &[Pt]) -> Option<(Pt, f64)> {
+    if ring.len() <= 12 {
+        return None;
+    }
+    let mut lo = [f64::INFINITY; 2];
+    let mut hi = [f64::NEG_INFINITY; 2];
+    for p in ring {
+        for j in 0..2 {
+            lo[j] = lo[j].min(p[j]);
+            hi[j] = hi[j].max(p[j]);
+        }
+    }
+    let center = std::array::from_fn(|j| (lo[j] + hi[j]) / 2.);
+    let r = (hi[0] - lo[0]) / 2.;
+    ring.iter()
+        .all(|&p| (dimensions::distance(center, p) - r).abs() < 0.005)
+        .then_some((center, r))
+}
+
 impl Sheet {
-    fn hatch(&mut self, rings: &[Vec<Pt>], step: f64, sign: f64) -> Result<()> {
+    pub(super) fn hatch(
+        &mut self,
+        rings: &[Vec<Pt>],
+        step: f64,
+        sign: f64,
+        disk: Option<(Pt, f64)>,
+    ) -> Result<()> {
         let h = |p: Pt| p[1] - p[0] * sign;
         let (lo, hi) = rings
             .iter()
@@ -69,6 +94,13 @@ impl Sheet {
         if !lo.is_finite() || !hi.is_finite() || hi - lo > 2000. {
             return Err("Проверьте границы сечения".into());
         }
+        // Limit the scan to the magnified fragment, especially at 40:1.
+        let (lo, hi) = if let Some((o, radius)) = disk {
+            let reach = radius * 2f64.sqrt();
+            (lo.max(h(o) - reach), hi.min(h(o) + reach))
+        } else {
+            (lo, hi)
+        };
         for j in (lo / pitch).ceil() as i32..=(hi / pitch).floor() as i32 {
             let y = j as f64 * pitch;
             let mut xs = vec![];
@@ -90,6 +122,166 @@ impl Sheet {
         }
         Ok(())
     }
+}
+
+// Both aligned and freely placed views use the same material regions and
+// clipping rule. Store model-space paths so paper edits need no new Boolean.
+pub(super) struct Geometry {
+    // A clipped hatch ring can have artificial closing edges.
+    pub contours: Option<Vec<Vec<Pt>>>,
+    pub unfolded_rims: Vec<Vec<Pt>>,
+    pub faces: Vec<(solidarcad_step::Rings, f64)>,
+    pub behind: Option<solidarcad_step::Projection>,
+    pub axes: Vec<(bool, f64, Pt)>,
+}
+
+pub(super) fn geometry(
+    d: &Document,
+    c: &Settings,
+    cut: &Cut,
+    transform: Option<&[[f64; 4]; 4]>,
+    rear: Option<&[[f64; 4]; 4]>,
+) -> Result<Geometry> {
+    compute(d, c, cut, transform, rear, false)
+}
+
+// A member entirely behind the section can still supply visible edges.
+pub(super) fn isolated(
+    d: &Document,
+    c: &Settings,
+    cut: &Cut,
+    transform: Option<&[[f64; 4]; 4]>,
+    rear: Option<&[[f64; 4]; 4]>,
+) -> Result<Geometry> {
+    compute(d, c, cut, transform, rear, true)
+}
+
+fn compute(
+    d: &Document,
+    c: &Settings,
+    cut: &Cut,
+    transform: Option<&[[f64; 4]; 4]>,
+    rear: Option<&[[f64; 4]; 4]>,
+    isolated: bool,
+) -> Result<Geometry> {
+    let v = cut.view;
+    if v >= 3 || cut.mode > 2 {
+        return Err("Недопустимая плоскость сечения".into());
+    }
+    let level = cut.level;
+    let axis = [1, 2, 0][v];
+    let mut clipped = vec![];
+    let mut behind = vec![];
+    let mut faces = Vec::new();
+
+    let mut rotated = Vec::new();
+    let mut parts = Vec::new();
+    for (i, p) in d.parts.iter().enumerate() {
+        if if c.all {
+            d.hidden.contains(&i)
+        } else {
+            d.selected != Some(i)
+        } {
+            continue;
+        }
+        let body = p.body()?;
+        if let Some(matrix) = transform {
+            let copy = body.copy()?;
+            copy.transform(matrix)?;
+            rotated.push(copy);
+        }
+        parts.push((i, p, body));
+    }
+    for (j, (i, p, original)) in parts.into_iter().enumerate() {
+        let body = rotated.get(j).unwrap_or(original);
+        let (lo, hi) = if transform.is_some() {
+            body.bounds()?
+        } else {
+            (
+                std::array::from_fn(|k| p.bounds(k)[0]),
+                std::array::from_fn(|k| p.bounds(k)[1]),
+            )
+        };
+        let (a, b) = (lo[axis], hi[axis]);
+        let inside = a + 1e-7 < level && level < b - 1e-7;
+        let keep = c.all && cut.mode == 1 && p.spec.component.no_cut && inside;
+        if !inside || keep {
+            if cut.mode == 1
+                && (keep
+                    || if v == 1 {
+                        b <= level + 1e-7
+                    } else {
+                        a >= level - 1e-7
+                    })
+            {
+                behind.push(body);
+            }
+            continue;
+        }
+        let regions = solidarcad_step::section(body, v, level)
+            .map_err(|e| format!("{} · сечение: {e}", d.name(i)))?;
+        // Keep the same hatch direction when adjacent planes cut different parts.
+        let sign = if j % 2 == 0 { -1. } else { 1. };
+        faces.extend(regions.into_iter().map(|rings| (rings, sign)));
+        if cut.mode == 1 {
+            let mut lo = lo.map(|x| x - 10.);
+            let mut hi = hi.map(|x| x + 10.);
+            if v == 1 {
+                hi[axis] = level
+            } else {
+                lo[axis] = level
+            }
+            if let Some(part) = solidarcad_step::clip(body, lo, hi)
+                .map_err(|e| format!("{} · отсечение: {e}", d.name(i)))?
+            {
+                clipped.push(part)
+            }
+        }
+    }
+    if faces.is_empty() && !(isolated && cut.mode == 1 && !behind.is_empty()) {
+        return Err("Нет пересечения с материалом. Сместите плоскость внутрь тела.".into());
+    }
+    let mut unfolded_rims = vec![];
+    let behind = if cut.mode == 1 {
+        behind.extend(clipped.iter());
+        if behind.is_empty() {
+            return Err("Невозможно построить вид за плоскостью".into());
+        }
+        // In a broken section only the cut faces unfold. Project the retained
+        // solid in the reference frame (ГОСТ 2.305-2008, 6.11).
+        let mut aligned = Vec::new();
+        if let Some(matrix) = rear {
+            for body in &behind {
+                let copy = body.copy()?;
+                copy.transform(matrix)?;
+                aligned.push(copy);
+            }
+            let aligned: Vec<_> = aligned.iter().collect();
+            let mut projected = solidarcad_step::views(&aligned)?.swap_remove(v);
+            let local = solidarcad_step::views(&behind)?.swap_remove(v);
+            unfolded_rims = placed::unfold_rims(
+                &faces,
+                &mut projected,
+                &local,
+                [matrix[0][0], matrix[1][0] * level],
+            );
+            Some(projected)
+        } else {
+            Some(solidarcad_step::views(&behind)?.swap_remove(v))
+        }
+    } else {
+        None
+    };
+    Ok(Geometry {
+        contours: None,
+        unfolded_rims,
+        faces,
+        behind,
+        axes: vec![],
+    })
+}
+
+impl Sheet {
     pub(super) fn cutting(
         &mut self,
         d: &Document,
@@ -102,107 +294,40 @@ impl Sheet {
             return Ok(());
         }
         let v = cut.view;
-        if v >= 3 || cut.mode > 2 {
-            return Err("Недопустимая плоскость сечения".into());
-        }
         let level = cut.level;
-        let axis = [1, 2, 0][v];
-        let mut clipped = vec![];
-        let mut behind = vec![];
-        let mut loops = vec![];
-        let mut bodies = 0;
-        for (i, p) in d.parts.iter().enumerate() {
-            if if c.all {
-                d.hidden.contains(&i)
+        let geometry = geometry(d, c, cut, None, None)?;
+        self.section_snaps(v, &geometry, c.hidden);
+        let first_hatch = self.paths.len();
+        let mut loops = Vec::new();
+        for (region, sign) in geometry.faces {
+            let rings: Vec<Vec<Pt>> = region
+                .into_iter()
+                .map(|r| r.into_iter().map(|q| f.point(v, q)).collect())
+                .collect();
+            let step = if cut.gap == 0. {
+                2.5
             } else {
-                d.selected != Some(i)
-            } {
-                continue;
+                cut.gap.clamp(1., 10.)
+            };
+            self.hatch(&rings, step, sign, None)?;
+            if c.details.iter().any(|d| d.view == v) {
+                self.art.sections.push((rings.clone(), step, sign));
             }
-            let [a, b] = p.bounds(axis);
-            let inside = a + 1e-7 < level && level < b - 1e-7;
-            let keep = c.all && cut.mode == 1 && p.spec.component.no_cut && inside;
-            if !inside || keep {
-                if cut.mode == 1
-                    && (keep
-                        || if v == 1 {
-                            b <= level + 1e-7
-                        } else {
-                            a >= level - 1e-7
-                        })
-                {
-                    behind.push(p.body()?);
-                }
-                continue;
-            }
-            let regions = solidarcad_step::section(p.body()?, v, level)
-                .map_err(|e| format!("{} · сечение: {e}", d.name(i)))?;
-            if !regions.is_empty() {
-                bodies += 1;
-            }
-            for region in regions {
-                let rings: Vec<Vec<Pt>> = region
-                    .into_iter()
-                    .map(|r| r.into_iter().map(|q| f.point(v, q)).collect())
-                    .collect();
-                self.hatch(
-                    &rings,
-                    if cut.gap == 0. {
-                        2.5
-                    } else {
-                        cut.gap.clamp(1., 10.)
-                    },
-                    if bodies % 2 == 1 { -1. } else { 1. },
-                )?;
-                loops.extend(rings);
-            }
-            if cut.mode == 1 {
-                let mut lo = std::array::from_fn(|j| p.bounds(j)[0] - 10.);
-                let mut hi = std::array::from_fn(|j| p.bounds(j)[1] + 10.);
-                if v == 1 {
-                    hi[axis] = level
-                } else {
-                    lo[axis] = level
-                }
-                if let Some(part) = solidarcad_step::clip(p.body()?, lo, hi)
-                    .map_err(|e| format!("{} · отсечение: {e}", d.name(i)))?
-                {
-                    clipped.push(part)
-                }
-            }
+            loops.extend(rings);
         }
-        if loops.is_empty() {
-            return Err("Нет пересечения с материалом. Сместите плоскость внутрь тела.".into());
-        }
-        if cut.mode == 1 {
-            behind.extend(clipped.iter());
-            if behind.is_empty() {
-                return Err("Невозможно построить вид за плоскостью".into());
-            }
-            views[v] = solidarcad_step::views(&behind)?.swap_remove(v);
+        self.art.hatch = first_hatch..self.paths.len();
+        if let Some(projected) = geometry.behind {
+            views[v] = projected;
         } else {
             views[v].paths.clear();
             views[v].circles.clear();
             views[v].uncertain = 0;
         }
         for ring in loops {
-            if cut.mode == 2 && ring.len() > 12 {
-                let mut lo = [f64::INFINITY; 2];
-                let mut hi = [f64::NEG_INFINITY; 2];
-                for p in &ring {
-                    for j in 0..2 {
-                        lo[j] = lo[j].min(p[j]);
-                        hi[j] = hi[j].max(p[j])
-                    }
-                }
-                let (x, y) = ((lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5);
-                let q = (hi[0] - lo[0]) * 0.5;
-                if ring
-                    .iter()
-                    .all(|p| ((p[0] - x).hypot(p[1] - y) - q).abs() < 0.005)
-                {
-                    views[v].circles.push((f.model(v, [x, y]), q / f.s));
-                }
+            if cut.mode == 2
+                && let Some((center, r)) = circle(&ring)
+            {
+                views[v].circles.push((f.model(v, center), r / f.s));
             }
             if cut.mode == 2 {
                 views[v]
@@ -240,19 +365,21 @@ impl Sheet {
             ));
             self.paths
                 .push((0, vec![map(x, pos - direction * 11.), map(x, pos)]));
-            for j in [-1., 1.] {
-                self.paths.push((
-                    0,
-                    vec![map(x, pos), map(x + j * 0.65, pos - direction * 3.5)],
-                ))
-            }
+            self.head(map(x, pos), map(x, pos - direction * 11.), 4.5, 0.75);
             let [u, w] = map(x, pos - direction * 14.);
             self.text(u, w, 5., "А");
         }
         let [x, y] = match v {
-            0 => [(l + r) / 2., top + dz * s + 9.],
-            1 => [(l + r) / 2., t - 8.],
-            _ => [f.side + dy * s / 2., top + dz * s + 9.],
+            0 => [
+                (l + r) / 2.,
+                if top >= 32. {
+                    top - 23.
+                } else {
+                    top + dz * s + 10.
+                },
+            ],
+            1 => [(l + r) / 2., t - 10.],
+            _ => [f.side + dy * s / 2., top - 10.],
         };
         self.text(x, y, 5., "А–А");
         Ok(())
@@ -263,7 +390,7 @@ fn hatching_excludes_hole() {
     let mut sheet = Sheet::blank();
     let square = |a, b| vec![[a, a], [b, a], [b, b], [a, b], [a, a]];
     sheet
-        .hatch(&[square(0., 20.), square(5., 15.)], 1., 1.)
+        .hatch(&[square(0., 20.), square(5., 15.)], 1., 1., None)
         .unwrap();
     assert!(sheet.paths.len() > 12);
     for (_, p) in sheet.paths {

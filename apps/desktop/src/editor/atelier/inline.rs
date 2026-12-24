@@ -458,7 +458,7 @@ impl Studio2 {
         for (i, key) in fields.iter().copied().enumerate() {
             let focus = i == self.entry.active;
             let col = if focus {
-                BLUE
+                ui.colors().accent
             } else {
                 Color32::from_rgb(90, 115, 146)
             };
@@ -495,7 +495,7 @@ impl Studio2 {
                 handle.other = None;
             }
             if !rect.expand(10.).contains(target) && bounds.contains(target) {
-                paint.line_segment([target, rect.clamp(target)], Stroke::new(0.9, MUTED));
+                paint.line_segment([target, rect.clamp(target)], Stroke::new(0.9, ui.colors().muted));
             }
             used.push(rect.expand(2.));
             self.entry.boxes.push(rect);
@@ -511,18 +511,18 @@ impl Studio2 {
                 false
             };
             let col = if bad {
-                Color32::DARK_RED
+                ui.colors().error
             } else if focus {
-                BLUE
+                ui.colors().accent
             } else if locked {
-                TEAL
+                ui.colors().accent
             } else {
-                MUTED
+                ui.colors().muted
             };
             let fill = if focus {
-                Color32::from_rgb(233, 244, 255)
+                ui.colors().pair(Color32::from_rgb(233, 244, 255), ui.colors().active)
             } else {
-                Color32::WHITE
+                ui.colors().panel
             };
             paint.rect(
                 rect,
@@ -542,7 +542,7 @@ impl Studio2 {
                 guides::arrow(paint, handle.at + vec2(5., 0.), Vec2::X, col);
             }
             if !self.has_modify_dialog() && (on_control || self.entry.drag.is_some() && focus) {
-                paint.circle_stroke(handle.at, 6., Stroke::new(1.6, BLUE));
+                paint.circle_stroke(handle.at, 6., Stroke::new(1.6, ui.colors().accent));
             }
             if let Some(at) = handle.other
                 && ui
@@ -550,7 +550,7 @@ impl Studio2 {
                     .pointer_hover_pos()
                     .is_some_and(|p| p.distance(at) < 8.)
             {
-                paint.circle_stroke(at, 6., Stroke::new(1.6, BLUE));
+                paint.circle_stroke(at, 6., Stroke::new(1.6, ui.colors().accent));
             }
             let p = paint.with_clip_rect(inside.intersect(bounds));
             let label = match key {
@@ -588,11 +588,11 @@ impl Studio2 {
             };
             let font = FontId::monospace(14.);
             let galley =
-                paint.layout_no_wrap(display, font.clone(), if locked { INK } else { MUTED });
+                paint.layout_no_wrap(display, font.clone(), if locked { ui.colors().ink } else { ui.colors().muted });
             let caret = self.entry.caret.filter(|n| text.is_char_boundary(*n));
             let dx = caret.map(|n| {
                 paint
-                    .layout_no_wrap(text[..n].to_owned(), font, INK)
+                    .layout_no_wrap(text[..n].to_owned(), font, ui.colors().ink)
                     .size()
                     .x
             });
@@ -602,12 +602,12 @@ impl Studio2 {
                 p.rect_filled(
                     Rect::from_min_size(start, galley.size()),
                     2.,
-                    Color32::from_rgb(183, 218, 255),
+                    ui.colors().pair(Color32::from_rgb(183, 218, 255), ui.colors().border),
                 );
             }
-            p.galley(start, galley, INK);
+            p.galley(start, galley, ui.colors().ink);
             if focus && let Some(dx) = dx {
-                p.vline(start.x + dx, start.y..=inside.bottom(), (1., BLUE));
+                p.vline(start.x + dx, start.y..=inside.bottom(), (1., ui.colors().accent));
             }
         }
         let (hint, color) = if error.is_empty() {
@@ -618,10 +618,10 @@ impl Studio2 {
                     "Tab / Shift+Tab · Enter — принять · Shift — удержать стрелки · Esc — отменить"
                 }
                 .into(),
-                MUTED,
+                ui.colors().muted,
             )
         } else {
-            (error, Color32::DARK_RED)
+            (error, ui.colors().error)
         };
         let line = paint.layout(
             hint,
@@ -645,7 +645,7 @@ impl Studio2 {
         paint.rect_filled(
             Rect::from_min_size(start, line.size()).expand(2.),
             3.,
-            Color32::WHITE,
+            ui.colors().panel,
         );
         paint.galley(start, line, color);
     }

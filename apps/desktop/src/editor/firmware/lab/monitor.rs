@@ -58,11 +58,11 @@ impl Lab {
         {
             ui.separator();
             if sim.serial_pending() != 0 {
-                ui.colored_label(MUTED, format!("В очереди {} Б", sim.serial_pending()));
+                ui.colored_label(ui.colors().muted, format!("В очереди {} Б", sim.serial_pending()));
             } else {
-                ui.colored_label(GREEN, "Отправлено");
+                ui.colored_label(ui.colors().good, "Отправлено");
             }
-            ui.add(Label::new(RichText::new(sent).monospace().color(BLUE)).truncate());
+            ui.add(Label::new(RichText::new(sent).monospace().color(ui.colors().accent)).truncate());
         }
     }
     pub(in crate::editor::firmware) fn serial_monitor(&mut self, ui: &mut Ui) {
@@ -122,7 +122,7 @@ impl Lab {
             ui.colored_label(ERROR, e);
         }
         Frame::new()
-            .fill(WASH)
+            .fill(ui.colors().wash)
             .inner_margin(7)
             .corner_radius(5.)
             .show(ui, |ui| {
@@ -134,25 +134,25 @@ impl Lab {
                     .show(ui, |ui| {
                         if !self.scene.has_board {
                             ui.colored_label(
-                                MUTED,
+                                ui.colors().muted,
                                 "Добавьте Arduino Uno или Nano для обмена командами.",
                             );
                         } else if let Some(sim) = &self.sim {
                             if sim.serial.is_empty() {
-                                ui.colored_label(MUTED, "Ожидание данных от скетча");
+                                ui.colored_label(ui.colors().muted, "Ожидание данных от скетча");
                             } else {
                                 ui.add(
                                     Label::new(
                                         RichText::new(sim.serial.trim_end_matches('\n'))
                                             .monospace()
-                                            .color(INK),
+                                            .color(ui.colors().ink),
                                     )
                                     .wrap(),
                                 );
                             }
                         } else {
                             ui.colored_label(
-                                MUTED,
+                                ui.colors().muted,
                                 "Нажмите «Запустить», чтобы отправлять команды скетчу.",
                             );
                         }

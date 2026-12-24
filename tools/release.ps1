@@ -1,17 +1,24 @@
 # PowerShell 7. Build and verify a local Windows x64 distribution.
-param([ValidatePattern('^[a-z0-9-]+$')][string]$Variant, [switch]$Installer)
+param([ValidatePattern('^[a-z0-9-]+$')][string]$Variant, [switch]$Installer,
+      [string]$TargetDir = 'crates/cad-solidcraft/target')
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path $PSScriptRoot)
 try {
     . ./tools/p0-env.ps1
+    & ./tools/prepare-solidcraft.ps1
+    $python = (Get-Command python -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+    if (!$python) { $python = (Get-Command python3 -ErrorAction Stop).Source }
+    & $python -m unittest discover -s website -p test_sync.py
+    if ($LASTEXITCODE) {throw 'Website sync tests failed'}
     $manifest = "crates/cad-solidcraft/Cargo.toml"
-    cargo build --manifest-path $manifest --release --locked --offline -p kinetra-desktop
+    cargo build --target-dir $TargetDir --manifest-path $manifest --release --locked --offline -p kinetra-desktop
     if ($LASTEXITCODE) {throw 'Build failed'}
-    cargo test --manifest-path $manifest --release --locked --offline --workspace
+    cargo test --target-dir $TargetDir --manifest-path $manifest --release --locked --offline --workspace
     if ($LASTEXITCODE) {throw 'Release tests failed'}
     cargo test --workspace --offline --locked
     if ($LASTEXITCODE) {throw 'Workspace tests failed'}
-    $version = (Get-Item crates/cad-solidcraft/target/release/kinetra-desktop.exe).VersionInfo.ProductVersion
+    $binary = Join-Path $TargetDir 'release/kinetra-desktop.exe'
+    $version = (Get-Item -LiteralPath $binary).VersionInfo.ProductVersion
     if (!$version) {throw 'No version in the Windows executable'}
     if (!$Variant) { $Variant = 'desktop' }
     $name = "Kinetra-$version-win64-$Variant"
@@ -21,8 +28,10 @@ try {
         $dest = "output/$name"
     }
     New-Item -ItemType Directory -Path "$dest/licenses" -Force | Out-Null
-    & ./tmp/mingw64/bin/strip.exe --strip-all -o "$dest/Kinetra.exe" crates/cad-solidcraft/target/release/kinetra-desktop.exe
+    & ./tmp/mingw64/bin/strip.exe --strip-all -o "$dest/Kinetra.exe" $binary
     if ($LASTEXITCODE) {throw 'Packaging failed'}
+    cargo run --target-dir $TargetDir --manifest-path $manifest --release --locked --offline -p kinetra-desktop --example audit_step -- "$dest/Kinetra.exe" --strict > "output/$name-step.csv"
+    if ($LASTEXITCODE) {throw 'STEP reimport failed'}
     Copy-Item assets/ui/kinetra.ico $dest
     foreach ($sample in 'support','flange','studio','face-demo','pattern','assembly','mated','interference','fit','section','spec','sketcher','sketch-3d','sketch-sector','sketch-snaps','sketch-locked','sketch-parameters','sketch-history') {
         Copy-Item "examples/$sample.sldrcad" $dest
@@ -65,6 +74,14 @@ try {
     Copy-Item examples/Манипулятор.sldrcad,docs/view3d-r56.md,packaging/3D.cmd $dest
     Copy-Item examples/kinematic-pairs.sldrcad,docs/view3d-r57.md,packaging/Pairs.cmd $dest
     Copy-Item examples/linked-motion.sldrcad,docs/assembly-tools.md,docs/assembly-performance.md,packaging/MotionLink.cmd $dest
+    Copy-Item examples/crank-slider.sldrcad,packaging/CrankSlider.cmd $dest
+    Copy-Item examples/mechanism-bank.sldrcad,packaging/Mechanisms.cmd,examples/parameter-formulas.sldrcad $dest
+    Copy-Item docs/parameter-formulas.md,docs/shared-parameters.md,docs/parametric-rebuild.md,docs/timeline-repair.md,docs/team-projects.md,docs/assembly-guide.md $dest
+    Copy-Item -LiteralPath 'docs/images' -Destination $dest -Recurse
+    foreach ($sample in 'Общие параметры','Сборка') {
+        New-Item -ItemType Directory -Path "$dest/$sample" | Out-Null
+        Copy-Item "examples/$sample/*" -Include '*.xlsx','*.sldrcad','*.sldrproj' -Destination "$dest/$sample"
+    }
     Copy-Item examples/configuration-family.sldrcad,docs/configurations.md,packaging/Configurations.cmd $dest
     Copy-Item examples/placed.sldrcad,docs/view3d-r58.md,packaging/Placed.cmd $dest
     Copy-Item examples/linear-guide.sldrcad,docs/view3d-r59.md,packaging/Slide.cmd $dest
@@ -94,17 +111,22 @@ try {
     Copy-Item examples/tapered-cap.sldrcad,examples/spatial-draft.sldrcad,examples/patches.sldrcad $dest
     Copy-Item examples/spatial-path.sldrcad,examples/patches-g2.sldrcad,examples/patches-variable.sldrcad,examples/rebuilt-lattice.sldrcad $dest
     Copy-Item docs/robot-simulation.md,docs/assembly-simulation.png,docs/assembly-placement.png,packaging/Simulation.cmd $dest
-    Copy-Item -LiteralPath 'examples/ServoBench' -Destination $dest -Recurse
-    Copy-Item -LiteralPath 'examples/TTWheel' -Destination $dest -Recurse
-    Copy-Item -LiteralPath 'examples/TTRover' -Destination $dest -Recurse
-    Copy-Item -LiteralPath 'examples/LineRover' -Destination $dest -Recurse
-    Copy-Item -LiteralPath 'examples/SonarRover' -Destination $dest -Recurse
+    function Copy-KinetraSample([string]$Name) {
+        # Tests and shared projects may leave a local checkout label.
+        $folder = New-Item -ItemType Directory -Path "$dest/$Name"
+        Get-ChildItem -LiteralPath "examples/$Name" |
+            Where-Object Name -ne '.kinetra-locks' |
+            Copy-Item -Destination $folder.FullName -Recurse
+    }
+    foreach ($demo in 'ServoBench','TTWheel','TTRover','LineRover','SonarRover') {
+        Copy-KinetraSample $demo
+    }
     Copy-Item docs/sonar-start.png,docs/sonar-run.png,docs/sonar-cad.png,docs/sonar-circuit.png,packaging/SonarRover.cmd $dest
     Copy-Item docs/line-run.png,docs/line-follow.png,docs/line-optics.png,docs/line-circuit.png,packaging/LineRover.cmd $dest
     Copy-Item docs/rover-forward.png,docs/rover-follow.png,packaging/TTRover.cmd $dest
     Copy-Item docs/tt-wheel.png,docs/tt-mate.png,docs/tt-reverse.png,packaging/TTWheel.cmd $dest
     foreach ($demo in 'Blink','TrafficLight','Rainbow','Dimmer','LevelMeter','RCTimer','MotorTT','MotorKnob','TwinDrive','DriveBot','NanoSweep','ServoKnob','NanoN20','Meters','Scope','SerialLed','SerialSG90','Stepper','CncShield') {
-        Copy-Item -LiteralPath "examples/$demo" -Destination $dest -Recurse
+        Copy-KinetraSample $demo
     }
     Copy-Item docs/sketcher-solidcraft-parity.md $dest
     Copy-Item docs/view3d-audit.md,docs/view3d-matrix.md,docs/solidcraft-063-commands.csv $dest
@@ -125,14 +147,14 @@ try {
     Copy-Item docs/release-0.6.md "$dest/release-0.6.md"
     Copy-Item assets/ui/Lucide-LICENSE.txt "$dest/licenses/"
     Copy-Item assets/eskd/OpenGost-LICENSE.txt "$dest/licenses/"
-    Copy-Item packaging/ESKD.cmd,docs/eskd-editor.md,examples/eskd-manual.sldrcad,examples/eskd-styles.sldrcad $dest
+    Copy-Item packaging/ESKD.cmd,docs/eskd-editor.md,examples/eskd-manual.sldrcad,examples/eskd-styles.sldrcad,examples/eskd-housing.sldrcad,examples/eskd-cuts.sldrcad,examples/eskd-compound.sldrcad,examples/eskd-local.sldrcad $dest
     Copy-Item packaging/ArduinoDrawing.cmd,packaging/ArduinoWires.cmd $dest
-    Copy-Item -LiteralPath examples/ArduinoDrawing -Destination $dest -Recurse
+    Copy-KinetraSample 'ArduinoDrawing'
     & "$dest/Kinetra.exe" --drawing "$dest/ArduinoDrawing/Wires.sldrcad" "$dest/ArduinoWires.pdf" | Out-Null
     if ($LASTEXITCODE -or !(Select-String -LiteralPath "$dest/ArduinoWires.pdf" -SimpleMatch '/Count 2 ' -Quiet)) {throw 'Expected two manually routed Arduino sheets'}
     & "$dest/Kinetra.exe" --drawing "$dest/ArduinoDrawing/project.sldrproj" "$dest/ArduinoDrawing.pdf" | Out-Null
     if ($LASTEXITCODE -or !(Select-String -LiteralPath "$dest/ArduinoDrawing.pdf" -SimpleMatch '/Count 3 ' -Quiet)) {throw 'Expected assembly and two Arduino circuit sheets'}
-    foreach ($sample in 'flange','eskd-manual','eskd-styles') {
+    foreach ($sample in 'flange','eskd-manual','eskd-styles','eskd-housing','eskd-cuts','eskd-compound','eskd-local') {
         & "$dest/Kinetra.exe" --drawing "$dest/$sample.sldrcad" "$dest/$sample.pdf" | Out-Null
         if ($LASTEXITCODE -or !(Test-Path "$dest/$sample.pdf")) {throw "ESKD drawing export failed $sample"}
     }
@@ -190,10 +212,14 @@ try {
     if ($LASTEXITCODE -or !(Select-String '25384' "$dest/HistorySTEP/components.csv" -Quiet)) {throw 'History example volume check failed'}
     & "$dest/Kinetra.exe" --sketch "$dest/sketch-history.sldrcad" sketch:1 view "$dest/history-view.svg" | Out-Null
     if ($LASTEXITCODE -or ([regex]::Matches((Get-Content -LiteralPath "$dest/history-view.svg" -Raw -Encoding utf8), 'Ø16')).Count -ne 2) {throw 'Pasted dimension check failed'}
+    if (Get-ChildItem -LiteralPath $dest -Recurse -Force -Filter '.kinetra-locks') {
+        throw 'Unexpected checkout metadata in release'
+    }
     Get-ChildItem $dest -Recurse -File | Get-FileHash | ForEach-Object {
         $_.Hash + '  ' + [IO.Path]::GetRelativePath((Resolve-Path $dest).Path,$_.Path)
     } | Set-Content "$dest/SHA256SUMS.txt"
     Compress-Archive -LiteralPath $dest -DestinationPath "output/$name.zip" -CompressionLevel Optimal
     Get-FileHash "output/$name.zip","$dest/Kinetra.exe"
+    & ./tools/verify-windows.ps1 -Archive "output/$name.zip"
     if ($Installer) { & ./tools/installer.ps1 -Build $dest }
 } finally {Pop-Location}

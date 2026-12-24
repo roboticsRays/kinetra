@@ -1,0 +1,47 @@
+/* Both documents share these values. The exported SVG and printed sheet keep black ink. */
+:root {
+    --base:#f3f6fb; --surface:#fff; --shelf:#f7faff; --raised:white; --input:#fff;
+    --canvas:#edf3fa; --edge:#d4dfed; --strong:#bdcee1; --txt:#263d5a; --quiet:#60789a;
+    --accent:#0963e9; --active:#e3efff; --selected:#cee3ff; --positive:#047c5e;
+    --amber:#bb6113; --focus:#085fdf; --elev:0 6px 24px #172f5112;
+}
+@media screen{
+    :root.night {
+        color-scheme:dark;
+        --base:#10141c; --surface:#191f2a; --shelf:#1c2330; --raised:#222b3a; --input:#121822;
+        --canvas:#101620; --edge:#2d3747; --strong:#40516a; --txt:#d3ddea; --quiet:#98a9c1;
+        --accent:#73b2ff; --active:#203b60; --selected:#284f7e; --positive:#4edcaa;
+        --amber:#ffbb70; --focus:#388bff; --elev:0 7px 22px #040a1650;
+        --ink:#f0f5ff; --sub:#a4b4cb; --muted:var(--quiet); --green:var(--positive);
+        --blue:var(--accent); --line:var(--edge); --soft:#303b4e; --border:var(--edge);
+        --pale:var(--active); --wash:#253044; --paper:#0e131b;
+        scrollbar-color:#43516a transparent;
+    }
+    .night body{background:var(--base)}
+    .night .brand{position:relative;isolation:isolate;border-radius:0}
+    .night button.brand,.night button.brand:hover{background:var(--surface)!important}
+    .night .brand img[alt]{filter:grayscale(1) invert(1) contrast(1.7);mix-blend-mode:screen;clip-path:inset(0 0 0 26%)}
+    .night .brand:before{content:'';position:absolute;inset:0;background:url(@@MARK@@) left center/24.1% auto no-repeat;z-index:1;pointer-events:none}
+    .night .homeleft .brand:before{left:10px;width:192px}
+    .night kbd{background:var(--raised);border-color:var(--strong);color:var(--sub)}
+    .night input::placeholder{color:#8698b2}
+    .night .ib{color:#abbcd2}
+    .night .brand img[alt] {background-color:transparent}
+    .night .primary{color:white;background:linear-gradient(180deg,#287fff,#1264e9);box-shadow:0 1px 0 #91caff55 inset,0 2px 6px #0001}
+    .night .primary:hover:not(:disabled){background:#2c80f5;color:white}
+    .night .theme-switch{color:#ffc873}
+    .night :focus-visible{outline:2px solid #589eff;outline-offset:-2px}
+    .night [stroke="#149665"]{stroke:var(--green)}
+    .night [stroke="#0666f9"],.night [stroke="#4268a2"],.night [stroke="#1469eb"]{stroke:var(--accent)}
+    .night [stroke="#203e71"]{stroke:#c5d6ef}
+    .night [stroke="#90a2bf"],.night [stroke="#7992bb"]{stroke:var(--quiet)}
+    .night [fill="#0666f9"]{fill:var(--accent)}
+    .night .icon :is([fill="#f1f5ff"],[fill="#f0f6ff"],[fill="#eff6ff"],[fill="#edf5ff"],[fill="#eff5ff"]){fill:#25324a}
+    .night .icon :is([fill="#c7e1ff"],[fill="#dbeaff"],[fill="#d6e9ff"],[fill="#b1d6ff"]){fill:#426696}
+    .night button:disabled{opacity:.42}
+}
+.theme-switch{display:inline-flex;align-items:center;justify-content:center;flex:none;width:33px;height:33px;padding:0}
+.theme-switch .daylight,.night .theme-switch .moonlight{display:none}
+.night .theme-switch .daylight{display:block}
+.theme-switch svg{pointer-events:none}
+@media print{.theme-switch{display:none}}

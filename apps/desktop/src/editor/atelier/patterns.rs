@@ -444,7 +444,7 @@ impl Studio2 {
         }
         if !self.report.is_empty() {
             ui.colored_label(
-                Color32::from_rgb(157, 59, 18),
+                ui.colors().warning,
                 diagnostics::message(&self.report),
             );
         } else if !picking && !ready {

@@ -33,7 +33,7 @@ impl Editor {
             }
             let a = box_at(x, y - 15., w, 31.);
             let res = hit(ui, a, id, true);
-            outline(ui, a, 6., if res.hovered() { PALE } else { WHITE }, LINE);
+            outline(ui, a, 6., if res.hovered() { ui.colors().active } else { ui.colors().panel }, ui.colors().line);
             if !g.is_empty() {
                 solid_icon(ui, g, a.left_center() + vec2(17., 0.), 16.);
             }
@@ -44,9 +44,9 @@ impl Editor {
                     t,
                     13.5,
                     false,
-                    NAVY,
+                    ui.colors().ink,
                 );
-                chev(ui, a.right_center() - vec2(18., 0.), false, NAVY);
+                chev(ui, a.right_center() - vec2(18., 0.), false, ui.colors().ink);
             }
             if res.clicked() {
                 match id {
@@ -65,7 +65,7 @@ impl Editor {
             h * 5. + 14.,
         );
         if r.height() > 310. && self.nav.toolbar {
-            outline(ui, rail, 9., WHITE, LINE);
+            outline(ui, rail, 9., ui.colors().panel, ui.colors().line);
             for (j, (g, t)) in [
                 ("Orbit", "Орбита"),
                 ("Hand", "Панорама"),
@@ -111,14 +111,14 @@ impl Editor {
             let w = (width(ui, label, 14., false) + 100.).min(max);
             if w > 190. {
                 let b = box_at(mid - w / 2., y - 20., w, 42.);
-                outline(ui, b, 8., WHITE, LINE);
+                outline(ui, b, 8., ui.colors().panel, ui.colors().line);
                 solid_icon(ui, "MousePointer2", b.left_center() + vec2(23., 0.), 16.);
                 if width(ui, label, 14., false) + 85. <= w {
-                    left(ui, b.left_center() + vec2(41., 0.), label, 14., false, INK);
+                    left(ui, b.left_center() + vec2(41., 0.), label, 14., false, ui.colors().ink);
                 }
                 let esc = Rect::from_center_size(b.right_center() - vec2(31., 0.), vec2(31., 23.));
-                outline(ui, esc, 4., WASH, LINE);
-                center(ui, esc.center(), "Esc", 12., true, MUTED);
+                outline(ui, esc, 4., ui.colors().wash, ui.colors().line);
+                center(ui, esc.center(), "Esc", 12., true, ui.colors().muted);
                 if hit(ui, b, "md-esc", true).clicked() {
                     if self.placing(){
                         self.assembly.clear();
@@ -128,7 +128,7 @@ impl Editor {
                     }
                 }
             }
-        } else if !tools && max >= 140. {
+        } else if !tools && max >= 140. && self.edit_owner().is_none() {
             let edit = self
                 .doc
                 .selected
@@ -166,22 +166,22 @@ impl Editor {
             let full = quick.iter().map(|t| t.3).sum::<f32>() + 12.;
             let w = full.min(max);
             let b = box_at(mid - w / 2., y - 21., w, 42.);
-            outline(ui, b, 9., WHITE, LINE);
+            outline(ui, b, 9., ui.colors().panel, ui.colors().line);
             let mut x = b.left() + 6.;
             for (i, (cmd, g, t, len)) in quick.into_iter().enumerate() {
                 let len = if w < full { (w - 12.) / 3. } else { len };
                 let a = box_at(x, y - 17., len, 34.);
                 let res = hit(ui, a, ("quick", cmd), true).on_hover_text(t);
                 if res.hovered() {
-                    ui.painter().rect_filled(a, 5., PALE);
+                    ui.painter().rect_filled(a, 5., ui.colors().active);
                 }
                 if i > 0 {
                     ui.painter()
-                        .vline(x, y - 10. ..=y + 10., Stroke::new(1., LINE));
+                        .vline(x, y - 10. ..=y + 10., Stroke::new(1., ui.colors().line));
                 }
                 if w >= full {
                     solid_icon(ui, g, a.left_center() + vec2(19., 0.), 18.);
-                    left(ui, a.left_center() + vec2(36., 0.), t, 13.5, false, NAVY);
+                    left(ui, a.left_center() + vec2(36., 0.), t, 13.5, false, ui.colors().ink);
                 } else {
                     solid_icon(ui, g, a.center(), 19.);
                 }
@@ -212,8 +212,8 @@ impl Editor {
                 pos2(mid, y - 46.),
                 vec2(width(ui, &text, 13., false) + 22., 31.),
             );
-            outline(ui, b, 6., WHITE, LINE);
-            center(ui, b.center(), &text, 13., false, INK);
+            outline(ui, b, 6., ui.colors().panel, ui.colors().line);
+            center(ui, b.center(), &text, 13., false, ui.colors().ink);
             hit(ui, b, "md-msg", true).on_hover_text(&self.message);
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_secs(4));

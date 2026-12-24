@@ -74,7 +74,7 @@ impl Studio2 {
                             named=Some((k.to_owned(),args.to_owned()));
                         }
                     } else {
-                        ui.colored_label(Color32::DARK_RED,"Укажите одну команду эскиза и её параметры в формате JSON.");
+                        ui.colored_label(ui.colors().error,"Укажите одну команду эскиза и её параметры в формате JSON.");
                         if enter {entry.request_focus();}
                     }
                 } else {

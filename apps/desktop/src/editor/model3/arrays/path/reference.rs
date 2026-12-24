@@ -34,6 +34,10 @@ enum Source {
         faces: Vec<u32>,
         kind: u8,
         witness: [P; 3],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        local: Option<[P; 3]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        circle: Option<(P, P, f64)>,
     },
 }
 fn family(kind: EdgeCurveKind) -> u8 {
@@ -99,6 +103,19 @@ impl Binding {
     pub fn edge(part: &Part, edge: usize, faces: &[u32], kind: EdgeCurveKind, line: &[P]) -> Self {
         let mut faces = faces.to_vec();
         faces.sort_unstable();
+        let inv = Pose::default().relative(part.spec.component.pose);
+        let n = line.len();
+        let mid = add(line[(n - 1) / 2], line[n / 2], 1.).map(|x| x * 0.5);
+        let circle = match kind {
+            EdgeCurveKind::Circle {
+                center, axis, span, ..
+            } => Some((
+                inv.point([center.x, center.y, center.z]),
+                inv.dir([axis.x, axis.y, axis.z]),
+                span,
+            )),
+            _ => None,
+        };
         Self {
             source: Source::Edge {
                 body: part.spec.model_id,
@@ -106,6 +123,8 @@ impl Binding {
                 faces,
                 kind: family(kind),
                 witness: witness(part, line),
+                local: Some([line[0], mid, line[n - 1]].map(|p| inv.point(p))),
+                circle,
             },
             reversed: false,
         }
@@ -167,7 +186,7 @@ impl Binding {
                 let mark = pose.point(*point);
                 let mut candidates = Vec::new();
                 for j in 0..part.pick_geometry()?.face_count() {
-                    let Some(g) = Guide::surface_axis(d, i, j, mark) else {
+                    let Some(mut g) = Guide::surface_axis(d, i, j, mark) else {
                         continue;
                     };
                     let Some(Binding {
@@ -180,16 +199,28 @@ impl Binding {
                     if k != shape {
                         continue;
                     }
+                    // A split into several coaxial faces still defines
+                    // exactly one axis. Preserve its handedness.
+                    if dot(g.dir, pose.dir(*direction)) < 0. {
+                        g.dir = g.dir.map(|x| -x);
+                        if let Some(Binding {
+                            source:
+                                Source::Face {
+                                    direction: axis, ..
+                                },
+                            ..
+                        }) = &mut g.binding
+                        {
+                            *axis = axis.map(|x| -x);
+                        }
+                    }
                     let err = length(add(g.origin, mark, -1.))
                         + length(add(g.dir, pose.dir(*direction), -1.));
-                    if j == *face || err < 1e-6 {
-                        candidates.push((err + if j == *face { 0. } else { 1e-7 }, g));
+                    if err < 1e-6 {
+                        candidates.push((if j == *face { 0.0_f64 } else { 1. }, g));
                     }
                 }
                 candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
-                if candidates.len() > 1 && (candidates[1].0 - candidates[0].0).abs() < 1e-9 {
-                    return Err("Ось грани неоднозначна. Уточните опору массива.".into());
-                }
                 candidates
                     .into_iter()
                     .next()
@@ -220,6 +251,8 @@ impl Binding {
                 faces,
                 kind,
                 witness: old,
+                local: old_local,
+                circle: old_circle,
             } => {
                 let row = d
                     .row_id(*body)
@@ -233,6 +266,8 @@ impl Binding {
                                 faces: f,
                                 kind: k,
                                 witness: new,
+                                local: new_local,
+                                circle: new_circle,
                                 ..
                             },
                         ..
@@ -243,16 +278,43 @@ impl Binding {
                     if k != kind {
                         continue;
                     }
-                    let forward = discrepancy(old, new);
-                    let reverse = discrepancy(old, &[new[2], new[1], new[0]]);
-                    let error = forward.min(reverse);
-                    // Topology can be renumbered after a feature is edited.
-                    // Require a geometric match or the same adjacent faces.
-                    if error > 1e-5 && (f != faces || (j != edge && error > 0.15)) {
-                        continue;
+                    use crate::editor::topology::{EPS, carries_middle, overlap, same};
+                    let mut forward = discrepancy(old, new);
+                    let mut reverse = discrepancy(old, &[new[2], new[1], new[0]]);
+                    let mut middle = None;
+                    if *kind == 0 {
+                        middle = overlap([old[0], old[2]], [new[0], new[2]])
+                            .filter(|&t| carries_middle(t));
                     }
-                    let score = error + if f == faces { 0. } else { 1e-6 };
-                    candidates.push((score, reverse + 1e-8 < forward, guide));
+                    if let (Some(a), Some(b)) = (old_local, new_local) {
+                        forward = forward.min(discrepancy(a, b));
+                        reverse = reverse.min(discrepancy(a, &[b[2], b[1], b[0]]));
+                        if *kind == 0 {
+                            middle = overlap([a[0], a[2]], [b[0], b[2]])
+                                .filter(|&t| carries_middle(t))
+                                .or(middle);
+                        }
+                    }
+                    let error = forward.min(reverse);
+                    let mut flip = reverse + 1e-8 < forward;
+                    let score = if error <= EPS {
+                        0.
+                    } else if let Some([a, b]) = middle {
+                        flip = b < a;
+                        1.
+                    } else if let (Some((a, u, s)), Some((b, v, t))) = (old_circle, new_circle)
+                        && same(*a, *b)
+                        && dot(*u, *v).abs() > 1. - EPS
+                        && (s.abs() - t.abs()).abs() < EPS
+                    {
+                        flip = dot(*u, *v) * s * t < 0.;
+                        1.
+                    } else if old_local.is_none() && f == faces && j == edge && error < 0.15 {
+                        2.
+                    } else {
+                        continue;
+                    };
+                    candidates.push((score as f64, flip, guide));
                 }
                 candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
                 if candidates.len() > 1 && (candidates[1].0 - candidates[0].0).abs() < 1e-9 {
@@ -554,5 +616,34 @@ impl Document {
             }
         }
         Ok(dirty)
+    }
+}
+
+impl Binding {
+    pub(super) fn face_source(&self)->bool {matches!(self.source,Source::Face{..})}
+}
+impl Document {
+    pub(in crate::editor) fn repair_guide(&mut self,owner:u64,index:usize,part:&Part,hit:viewport::Hit,edge:Option<usize>)->Result<()> {
+        let row=self.row_id(part.spec.model_id).ok_or("Направляющая удалена")?;
+        let mut def=self.pattern_definition(owner).ok_or("Массив удалён")?.clone();
+        let old=def.guides.get(index).and_then(Option::as_ref).and_then(|g|g.binding.as_ref()).ok_or("Нет направляющей")?;
+        let mut binding=if let Some(edge)=edge {
+            edge_guides(self,row)?.into_iter().filter_map(|g|g.binding).find(|b|matches!(b.source,Source::Edge{edge:e,..} if e==edge))
+        }else{
+            Guide::surface_axis(self,row,hit.id as usize,hit.point).and_then(|g|g.binding)
+        }.ok_or("Выберите геометрическое ребро или осевую поверхность")?;
+        binding.reversed=old.reversed;
+        let path=def.kind=="pattern.path";
+        let current=binding.resolve(self,path)?;
+        def.path_cache=Default::default();
+        if path{ def.rebuild_route(current)?; } else {def.guides[index]=Some(current);}
+        def.check()?;
+        if let Some(empty)=self.views.empty_patterns.get_mut(&owner){*empty=def;return Ok(())}
+        let p=self.parts.iter_mut().find(|p|p.spec.array_link().is_some_and(|l|l.owner==owner && l.definition.is_some())).ok_or("Не найдено определение массива")?;
+        let mut spec=p.spec.clone();
+        let link=spec.base.as_mut().and_then(|op|op.array.as_mut()).ok_or("Нет связи массива")?;
+        Rc::make_mut(link).definition=Some(def);
+        *p=Rc::new(p.with_local_geometry(spec)?);
+        Ok(())
     }
 }

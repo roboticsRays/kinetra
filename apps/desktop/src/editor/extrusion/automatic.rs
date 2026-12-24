@@ -244,6 +244,7 @@ impl Command {
         // one undo step only if every boolean and the assembly solve succeed.
         let mut affected = targets.clone();
         affected.extend(self.edited_slots.keys());
+        let mut staged = BTreeMap::new();
         for i in affected {
             let mut base = out
                 .parts
@@ -254,6 +255,8 @@ impl Command {
             let slot = self.edited_slots.get(&i).copied();
             if targets.contains(&i) {
                 let feature = Feature {
+                    outer_support: false,
+                    reserve: None,
                     id: slot.map_or(0, |k| base.features[k].id),
                     frame: Pose::from_frame(self.frame)
                         .relative(base.component.pose)
@@ -276,13 +279,25 @@ impl Command {
                 base.remove_feature_at(k)?;
             }
             base.seed(&doc.variables);
-            out.parts[i] = Rc::new(base.make().map_err(|e| format!("{} · {e}", doc.name(i)))?);
+            staged.insert(base.model_id,base);
         }
         if !cut {
             out.hidden.retain(|v| *v != primary);
         }
         out.selected = Some(primary);
-        out.solve()?;
+        if self.edit.is_some() {
+            // Assemble the entire cut group before resolving any dependent step.
+            out.rebuild_profiles(true, |s| {
+                if let Some(base)=staged.remove(&s.model_id) { *s=base; }
+                Ok(())
+            })?;
+        } else {
+            for (id,base) in staged {
+                let i=out.row_id(id).ok_or("Тело не найдено")?;
+                out.parts[i]=Rc::new(base.make().map_err(|e| format!("{} · {e}",doc.name(i)))?);
+            }
+            out.solve()?;
+        }
         Ok(out)
     }
 

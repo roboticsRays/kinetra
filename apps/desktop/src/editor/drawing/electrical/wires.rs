@@ -321,12 +321,12 @@ impl WireEdit {
                         Ok((sheet, active)) => {
                             sheet.paint_paper(ui, rect);
                             if let Some((wire, p)) = active {
-                                wire.highlight(ui, rect, scale, p.handle, BLUE);
+                                wire.highlight(ui, rect, scale, p.handle, ui.colors().accent);
                             }
                         }
                         Err(e) => {
                             *problem = Some(e.to_string());
-                            proposed.highlight(ui, rect, scale, pick.handle, Color32::DARK_RED);
+                            proposed.highlight(ui, rect, scale, pick.handle, ui.colors().error);
                         }
                     }
                     ui.ctx().request_repaint();
@@ -344,7 +344,7 @@ impl WireEdit {
                 Handle::Bend(_) => CursorIcon::Grab,
             };
             ui.ctx().set_cursor_icon(icon);
-            w.highlight(ui, rect, scale, pick.handle, BLUE);
+            w.highlight(ui, rect, scale, pick.handle, ui.colors().accent);
             if matches!(pick.handle, Handle::Segment(_))
                 && (response.double_clicked()
                     || response.clicked_by(PointerButton::Primary)
@@ -358,7 +358,7 @@ impl WireEdit {
             && let Some(w) = pick.wire(d)
         {
             if hovered.as_ref().is_none_or(|h| h.key != pick.key) {
-                w.highlight(ui, rect, scale, pick.handle, BLUE);
+                w.highlight(ui, rect, scale, pick.handle, ui.colors().accent);
             }
             if self.drag.is_none()
                 && matches!(pick.handle, Handle::Bend(_))

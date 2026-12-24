@@ -16,7 +16,7 @@ impl Reading {
     }
 
     pub(super) fn draw(&self, paint: &Painter, screen: impl Fn(Pt) -> Pos2, bounds: Rect) {
-        let pen = Stroke::new(1.7, BLUE);
+        let pen = Stroke::new(1.7, paint.colors().accent);
         let at = match *self {
             Self::Length(a, b) => {
                 let ends = [screen(a), screen(b)];
@@ -39,11 +39,11 @@ impl Reading {
                 c + dir(0.5) * 79.
             }
         };
-        let text = paint.layout_no_wrap(self.label(), FontId::proportional(15.), INK);
+        let text = paint.layout_no_wrap(self.label(), FontId::proportional(15.), paint.colors().ink);
         let r = Rect::from_center_size(at, text.size() + vec2(12., 6.));
         let r = Rect::from_min_size(r.min.min(bounds.max - r.size()).max(bounds.min), r.size());
-        paint.rect(r, 4., WHITE, Stroke::new(1., BLUE), StrokeKind::Inside);
-        paint.galley(r.min + vec2(6., 3.), text, INK);
+        paint.rect(r, 4., paint.colors().panel, Stroke::new(1., paint.colors().accent), StrokeKind::Inside);
+        paint.galley(r.min + vec2(6., 3.), text, paint.colors().ink);
     }
 }
 

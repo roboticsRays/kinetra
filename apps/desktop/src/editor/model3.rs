@@ -453,6 +453,7 @@ enum Target {
 }
 #[derive(Clone)]
 pub(super) struct Panel {
+    pub(super) missing: Option<binding::Failure>,
     live: interaction::Live,
     pipe: Option<Box<pipe::State>>,
     input: keyboard::Input,
@@ -471,6 +472,7 @@ impl Panel {
     pub(in crate::editor) fn key(&self)->&str{&self.op.key}
     fn new(op: Op, target: Target, active: Option<usize>) -> Self {
         Self {
+            missing: None,
             live: Default::default(),
             pipe: (op.key == "pipe").then(|| Box::new(pipe::State::new(&op))),
             initial: (op.clone(), target),
@@ -665,9 +667,13 @@ impl Panel {
                 } else {
                     i
                 };
-                d.parts[row] = Rc::new(p.make()?);
                 d.selected = Some(row);
-                d.solve_edited_inputs()?;
+                if matches!(self.target,Target::Edit(..)) {
+                    d.edit_profile(row,p)?;
+                }else{
+                    d.parts[row]=Rc::new(p.make()?);
+                    d.solve_edited_inputs()?;
+                }
                 Ok(d)
             }
         }
@@ -684,6 +690,7 @@ impl Editor {
         }
     }
     pub(super) fn edit_model(&mut self, i: usize, slot: Option<usize>, op: Op) {
+        if !self.begin_edit() { return; }
         if let Some(link) = &op.array {
             if let Err(err) = self.edit_pattern(link.owner) {
                 self.message = err.to_string();
@@ -714,10 +721,6 @@ impl Editor {
             }
             return;
         }
-        if op.key == "snapshot" {
-            self.message = "Добавьте новую операцию к независимому телу".into();
-            return;
-        }
         self.cancel_model_tool();
         self.controls = Controls::default();
         self.focus_operation(i);
@@ -728,6 +731,7 @@ impl Editor {
         self.model_tool = Some(panel);
     }
     fn start_model(&mut self, k: &'static str, t: Target) {
+        if !self.begin_edit() { return; }
         if k == "revolve" && let Target::Sketch(i) = t {
             self.begin_revolve(i);
             return;
@@ -927,9 +931,9 @@ impl Editor {
         if ui.layout().main_dir().is_horizontal() {
             menu::menu_custom_button(
                 ui,
-                Button::new(RichText::new("Тела").strong().color(BLUE))
+                Button::new(RichText::new("Тела").strong().color(ui.colors().accent))
                     .min_size(vec2(66., 46.))
-                    .fill(PALE),
+                    .fill(ui.colors().active),
                 items,
             );
         } else {
@@ -941,8 +945,8 @@ impl Editor {
         let Some(mut panel) = self.model_tool.take() else {
             return;
         };
-        let mut form =
-            settings::Form::begin(ui, panel.icon(), &panel.modify_title(), !panel.error.is_empty());
+        let title=if panel.key()=="snapshot" {"Исходное тело".to_owned()}else{panel.modify_title().to_string()};
+        let mut form=settings::Form::begin(ui,panel.icon(),&title,!panel.error.is_empty());
         if form.reset {
             let silhouette = panel.is_silhouette();
             panel = Panel::new(panel.initial.0.clone(), panel.initial.1, panel.live.original.or(panel.active));
@@ -957,7 +961,12 @@ impl Editor {
         panel.sync_placement(self);
         panel.refresh_interaction(self,ui.ctx());
         let enabled = panel.pipe_ready() && panel.interaction_ready();
-        form.finish(ui, enabled, &panel.error);
+        form.finish_or_repair(ui, enabled, &panel.error, !enabled && panel.missing.is_some());
+        if form.apply && !enabled && let Some(issue)=panel.missing.clone() {
+            self.show_binding(issue);
+            self.model_tool=Some(panel);
+            return;
+        }
         if form.cancel {
             return;
         }
@@ -965,6 +974,7 @@ impl Editor {
             match panel.clone().apply(self) {
                 Ok(()) => return,
                 Err(e) => {
+                    self.offer_binding(&*e);
                     panel.error = e.to_string();
                     ui.ctx().request_repaint();
                 }
@@ -1070,6 +1080,22 @@ impl Panel {
     }
 
     fn settings(&mut self, ui: &mut Ui, e: &Editor) {
+        if self.key()=="snapshot" {
+            ui.label("Положение исходной геометрии");
+            for (key,label,unit) in [("_offset","Смещение"," мм"),("_rotation","Поворот","°")] {
+                ui.separator();
+                ui.label(label);
+                let mut v:[f64;3]=serde_json::from_value(self.op.args[key].clone()).unwrap_or_default();
+                for (x,a) in v.iter_mut().zip(["X","Y","Z"]) {
+                    ui.horizontal(|ui|{
+                        ui.label(a);
+                        if ui.add(DragValue::new(x).speed(0.1).suffix(unit)).changed(){self.error.clear();}
+                    });
+                }
+                if v!=[0.;3] || self.op.args.get(key).is_some(){self.op.args[key]=json!(v);}
+            }
+            return;
+        }
         if self.pipe.is_some() {
             self.pipe_settings(ui, e);
             return;

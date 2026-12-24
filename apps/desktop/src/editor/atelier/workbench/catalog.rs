@@ -254,6 +254,9 @@ pub(super) fn rows(menu: &str) -> &'static [Row] {
             ("options", "Settings", "Настройки эскиза"),
         ],
         "help" => &[
+            ("$parameter_help", "FunctionSquare", "Параметры и формулы"),
+            ("$assembly_help", "Boxes", "Сборки и сопряжения"),
+            ("$team_help", "FolderOpen", "Командная работа"),
             ("$about", "CircleHelp", "О программе"),
             ("$updates", "ArrowUpDown", "Проверить обновления"),
             ("$search", "Search", "Поиск команд"),

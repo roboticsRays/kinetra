@@ -10,7 +10,7 @@ pub(super) fn field(ui: &mut Ui, label_text: &str, add: impl FnOnce(&mut Ui)) {
         .layout_no_wrap(
             label_text.to_owned(),
             FontId::proportional(if small { 12. } else { 14. }),
-            MUTED,
+            ui.colors().muted,
         )
         .size()
         .x;
@@ -21,7 +21,7 @@ pub(super) fn field(ui: &mut Ui, label_text: &str, add: impl FnOnce(&mut Ui)) {
         Align2::LEFT_CENTER,
         label_text,
         if small { 12. } else { 14. },
-        MUTED,
+        ui.colors().muted,
     );
     ui.scope_builder(
         UiBuilder::new()
@@ -91,15 +91,15 @@ pub(super) fn measure(
     range: std::ops::RangeInclusive<f64>,
 ) {
     let border = if active {
-        BLUE
+        ui.colors().accent
     } else {
-        Color32::from_rgb(201, 215, 234)
+        ui.colors().pair(Color32::from_rgb(201, 215, 234), ui.colors().border)
     };
     let buttons = if rect.width() >= 135. { 22. } else { 0. };
     ui.painter()
-        .rect(rect, 5., WHITE, Stroke::new(1., border), StrokeKind::Inside);
+        .rect(rect, 5., ui.colors().input, Stroke::new(1., border), StrokeKind::Inside);
     let unit_at = rect.right_center() - vec2(buttons + 7., 0.);
-    label(ui, unit_at, Align2::RIGHT_CENTER, unit, 13., MUTED);
+    label(ui, unit_at, Align2::RIGHT_CENTER, unit, 13., ui.colors().muted);
     let reserve = if unit.is_empty() { 2. } else { 32. };
     let input = Rect::from_min_max(
         rect.min + vec2(2., 2.),
@@ -112,7 +112,7 @@ pub(super) fn measure(
         |ui| {
             ui.spacing_mut().interact_size = vec2(24., input.height());
             ui.spacing_mut().button_padding = vec2(3., 1.);
-            ui.visuals_mut().widgets.inactive.weak_bg_fill = WHITE;
+            ui.visuals_mut().widgets.inactive.weak_bg_fill = ui.colors().input;
             ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::NONE;
             let decimals = match unit {
                 "°" => 1,
@@ -146,7 +146,7 @@ pub(super) fn measure(
     );
     if buttons > 0. {
         let start = rect.right() - buttons;
-        let line = Stroke::new(1., LINE);
+        let line = Stroke::new(1., ui.colors().line);
         ui.painter()
             .line_segment([pos2(start, rect.top()), pos2(start, rect.bottom())], line);
         ui.painter()
@@ -173,7 +173,7 @@ pub(super) fn measure(
                     at - vec2(0., 2. * sign),
                     at + vec2(3., sign),
                 ],
-                Stroke::new(1.25, if res.hovered() { BLUE } else { MUTED }),
+                Stroke::new(1.25, if res.hovered() { ui.colors().accent } else { ui.colors().muted }),
             ));
         }
     }
@@ -211,7 +211,7 @@ pub(super) fn section(ui: &mut Ui, title: &str, closed: &mut bool) -> bool {
     );
     if compact {
         ui.painter()
-            .hline(rect.x_range(), rect.top() - 1., Stroke::new(1., LINE));
+            .hline(rect.x_range(), rect.top() - 1., Stroke::new(1., ui.colors().line));
     }
     label(
         ui,
@@ -225,7 +225,7 @@ pub(super) fn section(ui: &mut Ui, title: &str, closed: &mut bool) -> bool {
         } else {
             16.
         },
-        INK,
+        ui.colors().ink,
     );
     let o = rect.right_center() - vec2(9., 0.);
     let s = if *closed { -1. } else { 1. };
@@ -235,7 +235,7 @@ pub(super) fn section(ui: &mut Ui, title: &str, closed: &mut bool) -> bool {
             o - vec2(0., 2. * s),
             o + vec2(4., 2. * s),
         ],
-        Stroke::new(1.25, MUTED),
+        Stroke::new(1.25, ui.colors().muted),
     ));
     if res.on_hover_cursor(CursorIcon::PointingHand).clicked() {
         *closed = !*closed;
@@ -265,10 +265,10 @@ impl Form {
             icon(ui, glyph, r);
             let width = (ui.available_width() - 3. * ui.spacing().item_spacing.x - 60.).max(40.);
             let font = if compact { 16. } else { 18. };
-            let text = RichText::new(title).color(INK).size(font).strong();
+            let text = RichText::new(title).color(ui.colors().ink).size(font).strong();
             if ui
                 .painter()
-                .layout_no_wrap(title.to_owned(), FontId::proportional(font), INK)
+                .layout_no_wrap(title.to_owned(), FontId::proportional(font), ui.colors().ink)
                 .size()
                 .x
                 <= width
@@ -340,12 +340,16 @@ impl Form {
                 );
                 ui.style_mut().override_font_id =
                     Some(FontId::proportional(if small { 12. } else { 14. }));
-                ui.visuals_mut().widgets.inactive.weak_bg_fill = WHITE;
+                ui.visuals_mut().widgets.inactive.weak_bg_fill = ui.colors().input;
                 content(ui)
             })
             .inner
     }
     pub fn finish(&mut self, ui: &mut Ui, enabled: bool, message: &str) {
+        self.finish_or_repair(ui,enabled,message,false);
+    }
+    pub fn finish_or_repair(&mut self, ui: &mut Ui, enabled: bool, message: &str, repair:bool) {
+        let caption=if repair {"Заменить опору"} else {"Применить"};
         if self.alert > 0. {
             let rect = Rect::from_min_size(
                 self.area.left_bottom() - vec2(0., self.footer + self.alert),
@@ -368,12 +372,12 @@ impl Form {
         actions.horizontal(|ui| {
             let w = (ui.available_width() - ui.spacing().item_spacing.x) * 0.54;
             self.apply = ui
-                .add_enabled(enabled, primary("Применить").min_size(vec2(w, self.height)))
+                .add_enabled(enabled || repair, primary(caption).min_size(vec2(w, self.height)))
                 .clicked();
             self.cancel |= ui
                 .add_sized(
                     [ui.available_width(), self.height],
-                    Button::new("Отмена").fill(WHITE),
+                    Button::new("Отмена").fill(ui.colors().input),
                 )
                 .clicked();
         });
@@ -381,7 +385,7 @@ impl Form {
 }
 pub(super) fn error(ui: &mut Ui, message: &str) {
     if !message.is_empty() {
-        ui.colored_label(Color32::from_rgb(180, 48, 38), message);
+        ui.colored_label(ui.colors().warning, message);
     }
 }
 

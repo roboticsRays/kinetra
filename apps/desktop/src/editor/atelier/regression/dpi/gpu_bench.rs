@@ -5,6 +5,7 @@ use eframe::egui_wgpu::{RenderState, ScreenDescriptor, WgpuConfiguration};
 
 const SIZE: [u32; 2] = [1920, 1080];
 mod linked;
+mod bank;
 
 fn device() -> Result<RenderState> {
     let config = WgpuConfiguration::default();

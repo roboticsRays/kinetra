@@ -484,7 +484,7 @@ impl Editor {
             let (list, items) = match numbered(d, &d.drawing) {
                 Ok(data) => data,
                 Err(err) => {
-                    ui.colored_label(Color32::DARK_RED, err.to_string());
+                    ui.colored_label(ui.colors().error, err.to_string());
                     return;
                 }
             };
@@ -502,7 +502,7 @@ impl Editor {
                 .collect();
             if !duplicates.is_empty() {
                 ui.colored_label(
-                    Color32::DARK_RED,
+                    ui.colors().error,
                     format!(
                         "Повторяются позиции {}",
                         duplicates.into_iter().collect::<Vec<_>>().join(", ")

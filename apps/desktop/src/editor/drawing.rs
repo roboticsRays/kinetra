@@ -1,11 +1,16 @@
 use super::*;
 #[cfg(test)]
 mod checks;
+mod detail;
 mod dimensions;
+mod associative;
 mod electrical;
+mod finish;
 mod interaction;
 mod layout;
+mod local;
 mod marks;
+mod placed;
 use dimensions::{Dimension, Metric, Moved, Tag};
 use section::Frame2;
 mod style;
@@ -27,9 +32,17 @@ use std::fmt::Write as _;
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Settings {
+    #[serde(skip_serializing_if = "finish::Finish::standard")]
+    finish: finish::Finish,
     placement: layout::Placement,
     diameters: bool,
     axes: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    details: Vec<detail::Detail>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    cuts: Vec<placed::PlacedCut>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    local_cuts: Vec<local::LocalCut>,
     measurements: Vec<Dimension>,
     adjustments: Vec<Moved>,
     font: Lettering,
@@ -44,6 +57,8 @@ pub(super) struct Settings {
     leaders: Vec<(String, Pt, Pt)>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     linked_items: Vec<Option<u64>>,
+    #[serde(skip_serializing_if="Vec::is_empty")]
+    leader_anchors: Vec<associative::Leader>,
     all: bool,
     a4: bool,
     hidden: bool,
@@ -69,9 +84,13 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            finish: Default::default(),
             placement: Default::default(),
             diameters: true,
             axes: true,
+            details: vec![],
+            cuts: vec![],
+            local_cuts: vec![],
             measurements: vec![],
             adjustments: vec![],
             font: Lettering::default(),
@@ -84,6 +103,7 @@ impl Default for Settings {
             cut: Default::default(),
             leaders: vec![],
             linked_items: vec![],
+            leader_anchors: vec![],
             all: true,
             a4: false,
             hidden: true,
@@ -164,6 +184,7 @@ const SCALES: [(&str, f64); 16] = [
     ("1:50", 0.02),
 ];
 struct Sheet {
+    art: finish::Artwork,
     snaps: Vec<(usize, Pt)>,
     rounds: Vec<(usize, Pt, f64)>,
     labels: Vec<dimensions::LabelHit>,
@@ -192,6 +213,7 @@ fn escape(t: &str) -> String {
 impl Sheet {
     fn blank() -> Self {
         Self {
+            art: Default::default(),
             snaps: vec![],
             rounds: vec![],
             labels: vec![],
@@ -301,17 +323,24 @@ impl Sheet {
             self.cell(x + 100., y + 29., 66., 3.5, "Схема электрическая");
             self.cell(x + 100., y + 35., 66., 3.5, "принципиальная");
         } else {
-            self.cell(x + 100., y + 26., 67., 5., name);
-            if c.all {
-                self.text(x + 100., y + 34., 3.5, "Сборочный чертеж")
+            let assembly = self.art.finish.assembly.unwrap_or(c.all);
+            self.cell(
+                x + 100.,
+                y + if assembly { 23. } else { 27.5 },
+                66.,
+                7.,
+                name,
+            );
+            if assembly {
+                self.text(x + 100., y + 33., 3.5, "Сборочный чертеж")
             } else {
-                self.cell(x + 100., y + 47.5, 68., 3.5, &c.material)
+                self.cell(x + 100., y + 47.5, 66., 5., &c.material)
             }
         }
         for (u, t) in [(142.5, "Лит."), (158.5, "Масса"), (176., "Масштаб")] {
             self.cell(x + u, y + 17.5, 17., 2.5, t)
         }
-        self.cell(x + 176., y + 27.5, 16., 3.5, scale);
+        self.cell(x + 176., y + 27.5, 16., 5., scale);
         let page = if total > 1 {
             format!("Лист {index}")
         } else {
@@ -319,7 +348,13 @@ impl Sheet {
         };
         self.cell(x + 145., y + 37.5, 18., 2.5, &page);
         self.cell(x + 170., y + 37.5, 27., 2.5, &format!("Листов {total}"));
-        self.cell(x + 160., y + 47.5, 47., 3.5, &c.org);
+        self.cell(
+            x + 160.,
+            y + 47.5,
+            47.,
+            if self.frame.is_some() { 5. } else { 3.5 },
+            &c.org,
+        );
         self.text(
             self.w - 20.,
             self.h - 2.5,
@@ -371,6 +406,28 @@ impl Sheet {
         sheet.more = pages.collect();
         Ok(sheet)
     }
+    // Concentric rims share the longest pair of centre lines.
+    fn center_marks(&mut self, circles: impl Iterator<Item = (Pt, f64)>) {
+        let mut centers: Vec<(Pt, f64)> = Vec::new();
+        for (center, radius) in circles {
+            if let Some((_, r)) = centers
+                .iter_mut()
+                .find(|(p, _)| dimensions::distance(*p, center) < 0.01)
+            {
+                *r = r.max(radius);
+            } else {
+                centers.push((center, radius));
+            }
+        }
+        for ([x, y], r) in centers {
+            let a = r + 2.;
+            let style = if r < 6. { 0 } else { 3 };
+            for end in [-a, a] {
+                self.line(style, x, y, x + end, y);
+                self.line(style, x, y, x, y + end);
+            }
+        }
+    }
     fn compose(
         d: &Document,
         c: &Settings,
@@ -390,32 +447,48 @@ impl Sheet {
             frame: Some(frame),
             ..Self::blank()
         };
-        let comp = d.selected.map(|i| &d.parts[i].spec.component);
+        sheet.art.finish = c.finish;
+        let mut visible = d
+            .parts
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !d.hidden.contains(i));
+        let comp = if c.all {
+            visible.next().map(|(_, p)| &p.spec.component)
+        } else {
+            d.selected.map(|i| &d.parts[i].spec.component)
+        };
+        let assembly = c
+            .finish
+            .assembly
+            .unwrap_or(c.all && visible.next().is_some());
         let name = if !c.name.is_empty() {
             &c.name
-        } else if c.all {
+        } else if assembly {
             "Сборочная единица"
         } else {
             comp.map_or("", |p| p.name.as_str())
         };
         let code = if !c.code.is_empty() {
             &c.code
-        } else if c.all {
+        } else if assembly {
             ""
         } else {
             comp.map_or("", |p| p.code.as_str())
         };
+        sheet.art.finish.assembly = Some(assembly);
         sheet.stamp(c, name, code, scale, 1, total);
-        let Frame2 { l, r, t, s, dy, .. } = frame;
+        sheet.registers(code);
+        let s=frame.s;
+        if c.local_cuts.iter().any(|local| local.view>=3){return Err("Неизвестный вид местного разреза.".into());}
         sheet.cutting(d, c, frame, &mut views)?;
         for (i, view) in views.iter().enumerate() {
             if !frame.visible[i] {
                 continue;
             }
             sheet.issues += view.uncertain;
-            let mut centers: Vec<(Pt, f64)> = vec![];
+            let start = sheet.paths.len();
             for &(q, radius) in &view.circles {
-                let [x, y] = frame.point(i, q);
                 sheet.rounds.push((i, q, radius));
                 sheet.snaps.push((i, q));
                 for (u, v) in [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)] {
@@ -423,24 +496,13 @@ impl Sheet {
                         .snaps
                         .push((i, [q[0] + u * radius, q[1] + v * radius]));
                 }
-                if let Some((_, r)) = centers
-                    .iter_mut()
-                    .find(|(p, _)| (p[0] - x).hypot(p[1] - y) < 0.01)
-                {
-                    *r = r.max(radius);
-                } else {
-                    centers.push(([x, y], radius));
-                }
             }
             if c.axes {
-                for ([x, y], radius) in centers {
-                    let a = radius * s + 2.;
-                    let style = if radius * s < 6. { 0 } else { 3 };
-                    for end in [-a, a] {
-                        sheet.line(style, x, y, x + end, y);
-                        sheet.line(style, x, y, x, y + end);
-                    }
-                }
+                sheet.center_marks(
+                    view.circles
+                        .iter()
+                        .map(|&(q, r)| (frame.point(i, q), r * s)),
+                );
             }
             for (hidden, pts) in &view.paths {
                 if *hidden && !c.hidden || pts.is_empty() {
@@ -459,6 +521,11 @@ impl Sheet {
                     pts.iter().map(|&q| frame.point(i, q)).collect(),
                 ));
             }
+            sheet.local_sections(d,c,frame,i,start,&mut cache.cuts)?;
+            sheet.art.views[i] = start..sheet.paths.len();
+        }
+        if c.axes {
+            sheet.projected_axes(frame, &c.cut, &views);
         }
         let annotations_start = sheet.paths.len();
         for line in &c.lines {
@@ -472,16 +539,24 @@ impl Sheet {
                 sheet.paths.push((line.pen, path));
             }
         }
-        if frame.visible[1] {
-            for (label, [x, y], [du, dv]) in &c.leaders {
-                let [a, b] = frame.point(1, [*x, *y]);
+        sheet.placed_cuts(d, c, frame, &mut cache.cuts)?;
+        {
+            for (i,(label, point, [du,dv])) in c.leaders.iter().enumerate() {
+                let anchor=c.leader_anchors.get(i).copied().unwrap_or_default();
+                if anchor.view>=3+c.cuts.len(){return Err("Неизвестный вид выноски".into());}
+                let Some(f)=sheet.frame_for(frame,anchor.view) else {continue;};
+                if !anchor.visible(d,c){
+                    return Err(format!("Выноска «{label}» потеряла опору. Верните деталь на вид или укажите точку заново.").into());
+                }
+                let [[l,t],[r,bottom]]=f.bounds(anchor.view);
+                let [a,b]=f.point(anchor.view,*point);
                 let (u, v) = (a + du, b + dv);
                 let sign = if *du < 0. { -1. } else { 1. };
                 let end = u + sign * 15.;
-                if a < l
-                    || a > r
-                    || b < t
-                    || b > t + dy * s
+                if a < l-1e-5
+                    || a > r+1e-5
+                    || b < t-1e-5
+                    || b > bottom+1e-5
                     || u.min(end) < 21.
                     || u.max(end) > w - 6.
                     || v < 12.
@@ -502,8 +577,9 @@ impl Sheet {
                 sheet.cell((u + end) / 2., v - 4., 14., 5., label);
             }
         }
+        sheet.details(c, frame)?;
         sheet.annotations(c, frame)?;
-        sheet.dimensions(c, frame, &views, annotations_start)?;
+        sheet.dimensions(d, c, frame, &views, annotations_start)?;
         if sheet.paths.iter().flat_map(|p| &p.1).any(|p| {
             !p[0].is_finite() || !p[1].is_finite() || p[0] < 0. || p[1] < 0. || p[0] > w || p[1] > h
         }) {
@@ -529,8 +605,17 @@ impl Sheet {
                     pen.dash()
                 }
             );
-            for (_, p) in self.paths.iter().filter(|v| v.0 as usize == k) {
-                svg.push_str("<polyline points=\"");
+            for (index, (_, p)) in self
+                .paths
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| v.0 as usize == k)
+            {
+                svg.push_str(if self.blue_line(index) {
+                    "<polyline stroke=\"#006494\" points=\""
+                } else {
+                    "<polyline points=\""
+                });
                 for [x, y] in p {
                     let _ = write!(svg, "{x:.4},{y:.4} ");
                 }
@@ -538,11 +623,25 @@ impl Sheet {
             }
             svg.push_str("</g>");
         }
-        for ([x, y], size, s, rot) in &self.texts {
+        for tri in &self.art.arrows {
+            let [[x, y], [u, v], [a, b]] = *tri;
             let _ = write!(
                 svg,
-                r#"<text transform="translate({x} {y}) rotate({})" y="{}" text-anchor="middle" font-family="{}" font-kerning="none" font-size="{}" xml:space="preserve">{}</text>"#,
-                if *rot { -90 } else { 0 },
+                r#"<polygon fill="black" points="{x:.4},{y:.4} {u:.4},{v:.4} {a:.4},{b:.4}"/>"#
+            );
+        }
+        let skew = if self.skew() > 0. { " skewX(-15)" } else { "" };
+        for (index, ([x, y], size, s, rot)) in self.texts.iter().enumerate() {
+            let _ = write!(
+                svg,
+                r#"<text transform="translate({x} {y}) rotate({}){skew}" y="{}" text-anchor="middle" font-family="{}" font-kerning="none" font-size="{}" xml:space="preserve">{}</text>"#,
+                if *rot {
+                    -90
+                } else if self.art.reversed == Some(index) {
+                    180
+                } else {
+                    0
+                },
                 size / 2.,
                 self.font.name(),
                 self.font.em(*size),
@@ -570,7 +669,7 @@ impl Sheet {
         };
         project::write_file(path, data.as_bytes(), false)
     }
-    fn preview(&self, ui: &mut Ui, zoom: f32) -> Response {
+    fn preview(&self, ui: &mut Ui, zoom: f32, editing: Option<usize>) -> Response {
         let scale = (ui.available_width() / self.w as f32) * zoom;
         let (rect, response) = ui.allocate_exact_size(
             vec2(self.w as f32, self.h as f32) * scale,
@@ -580,35 +679,86 @@ impl Sheet {
                 Sense::hover()
             },
         );
-        self.paint_paper(ui, rect);
+        let p = ui.painter();
+        p.rect_filled(
+            rect.translate(vec2(1.5, 2.5)).expand(1.),
+            1.,
+            Color32::from_black_alpha(20),
+        );
+        p.rect_stroke(
+            rect,
+            0.,
+            Stroke::new(1., Color32::from_gray(169)),
+            StrokeKind::Outside,
+        );
+        let replaced = editing.and_then(|i| self.art.cuts.iter().find(|h| h.index == i));
+        self.paint_except(ui, rect, replaced);
         response
     }
+    fn paint_arrows(&self, p: &Painter, rect: Rect, scale: f32, color: Color32) {
+        self.paint_arrow_range(p, rect, scale, color, None);
+    }
+    fn paint_arrow_range(&self, p: &Painter, rect: Rect, scale: f32, color: Color32, replaced: Option<&placed::Hit>) {
+        for (i, tri) in self.art.arrows.iter().enumerate() {
+            if replaced.is_some_and(|h| h.arrows.contains(&i)) { continue; }
+            let points = tri.map(|[x, y]| rect.min + vec2(x as f32, y as f32) * scale);
+            p.add(Shape::convex_polygon(points.to_vec(), color, Stroke::NONE));
+        }
+    }
     fn paint_paper(&self, ui: &Ui, rect: Rect) {
+        self.paint_except(ui, rect, None);
+    }
+    // While dragging a vertex the live preview replaces only this cut.
+    // Neighbouring dimensions, projections and the drawing itself stay intact.
+    fn paint_except(&self, ui: &Ui, rect: Rect, replaced: Option<&placed::Hit>) {
+        // This is a display preference. The sheet geometry, SVG and PDF
+        // all retain the document's original pens and white paper.
+        let night = ui.colors().dark && !white_paper(ui.ctx());
+        let ink = if night { ui.colors().ink } else { Color32::BLACK };
+        let paper = if night { Color32::from_rgb(26, 37, 53) } else { Color32::WHITE };
         let scale = rect.width() / self.w as f32;
         let p = ui.painter_at(rect);
-        p.rect_filled(rect, 0., Color32::WHITE);
+        p.rect_filled(rect, 0., paper);
         let pos = |[x, y]: Pt| rect.min + vec2(x as f32, y as f32) * scale;
         for k in PAINT_ORDER {
-            for (_, line) in self.paths.iter().filter(|v| v.0 as usize == k) {
-                PENS[k].paint(
-                    &p,
-                    line.iter().copied().map(pos).collect(),
-                    scale,
-                    Color32::BLACK,
-                );
+            for (index, (_, line)) in self
+                .paths
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| v.0 as usize == k)
+            {
+                if replaced.is_some_and(|h| (h.paths.start..h.end_paths).contains(&index)) { continue; }
+                let pen = if index < self.art.frame_end {
+                    if night { ui.colors().accent } else { finish::FRAME_INK }
+                } else if self.art.hatch.contains(&index) || (k==0 && self.art.locals.iter().any(|h|h.hatch.contains(&index))) {
+                    if night { ui.colors().muted } else { Color32::from_gray(104) }
+                } else if k == 3 {
+                    if night { Color32::from_rgb(170, 192, 220) } else { Color32::from_gray(78) }
+                } else {
+                    ink
+                };
+                PENS[k].paint(&p, line.iter().copied().map(pos).collect(), scale, pen);
             }
         }
-        for (point, h, text, vertical) in &self.texts {
+        self.paint_arrow_range(&p, rect, scale, ink, replaced);
+        for (index, (point, h, text, vertical)) in self.texts.iter().enumerate() {
+            if replaced.is_some_and(|cut| cut.texts.contains(&index)) { continue; }
             self.font.paint(
                 &p,
                 pos(*point),
                 *h as f32 * scale,
                 text,
                 *vertical,
-                Color32::BLACK,
+                self.art.reversed == Some(index),
+                self.skew() as f32,
+                ink,
             );
         }
     }
+}
+
+fn white_paper(ctx: &Context) -> bool {
+    ctx.data(|d| d.get_temp(Id::new("eskd-white-paper")).unwrap_or(false))
 }
 
 pub(super) fn batch(input: &str, path: &str, spec: bool) -> Result<()> {
@@ -705,6 +855,15 @@ impl Editor {
         let mut c = self.doc.drawing.clone();
         let electrical = self.sheet.electrical();
         title(ui, "Свойства");
+        if ui.colors().dark {
+            let mut white = white_paper(ui.ctx());
+            if ui.checkbox(&mut white, "Белая бумага")
+                .on_hover_text("Только на экране. Для печати и экспорта фон всегда белый.")
+                .changed()
+            {
+                ui.ctx().data_mut(|d| d.insert_temp(Id::new("eskd-white-paper"), white));
+            }
+        }
         ui.spacing_mut().text_edit_width = 115.;
         if !c.spec && !electrical {
             self.sheet
@@ -760,6 +919,12 @@ impl Editor {
                 ui.checkbox(&mut c.diameters, "Диаметры");
             });
         }
+        if !c.spec && !electrical {
+            ui.collapsing("Оформление листа", |ui| {
+                c.finish.panel(ui);
+                ui.checkbox(&mut self.sheet.edit.hide_bounds, "Скрыть границы видов");
+            });
+        }
         CollapsingHeader::new("Основная надпись")
             .default_open(true)
             .show(ui, |ui| {
@@ -786,9 +951,29 @@ impl Editor {
                 });
             });
         if !c.spec && !electrical {
+            if !c.details.is_empty() {
+                ui.collapsing("Выносные элементы", |ui| {
+                    let mut remove = None;
+                    for (i, d) in c.details.iter_mut().enumerate() {
+                        ui.push_id(i, |ui| {
+                            d.panel(ui);
+                            if ui.button("Удалить элемент").clicked() {
+                                remove = Some(i);
+                            }
+                            ui.separator();
+                        });
+                    }
+                    if let Some(i) = remove {
+                        c.details.remove(i);
+                        self.sheet.edit.reset();
+                    }
+                });
+            }
             marks::panel(&mut c, ui);
-            ui.collapsing("Выноски на виде сверху", |ui| {
-                ui.small("Точка X и Y в модели. Сдвиг полки в миллиметрах листа вправо и вниз.");
+            ui.collapsing("Выноски", |ui| {
+                ui.small("Укажите точку на виде или разрезе. Сдвиг полки задаётся в миллиметрах листа.");
+                if ui.button("+ Указать на листе").clicked(){self.sheet.edit.leader(None);}
+                let names:Vec<_>=(0..3+c.cuts.len()).map(|i|c.view_name(i)).collect();
                 let mut remove = None;
                 for (i, (text, p, d)) in c.leaders.iter_mut().enumerate() {
                     ui.horizontal_wrapped(|ui| {
@@ -802,15 +987,20 @@ impl Editor {
                         {
                             *id = None;
                         }
-                        coords(ui, p, ["X", "Y"]);
+                        let a=c.leader_anchors.get(i).copied().unwrap_or_default();
+                        if ui.small_button(names.get(a.view).map(String::as_str).unwrap_or("?")).on_hover_text("Указать точку заново на виде или разрезе").clicked(){
+                            self.sheet.edit.leader(Some(i));
+                        }
+                        let previous=*p;
+                        coords(ui, p, ["U", "V"]);
+                        if previous!=*p && let Some(entry)=c.leader_anchors.get_mut(i){
+                            entry.clear();
+                        }
                         coords(ui, d, ["ΔX", "ΔY"]);
                     });
                 }
                 if let Some(k) = remove {
-                    c.leaders.remove(k);
-                    if k < c.linked_items.len() {
-                        c.linked_items.remove(k);
-                    }
+                    c.remove_leader(k);
                 }
                 if ui.button("+ Выноска").clicked() {
                     let i = self.doc.selected.unwrap_or_default();
@@ -840,6 +1030,14 @@ impl Editor {
             self.sheet.path = self.drawing_path(c.spec);
         }
         if c != self.doc.drawing {
+            // Validate depth and the edited boundary before changing the document.
+            // A rejected value must leave both the old view and controls available.
+            if (c.local_cuts != self.doc.drawing.local_cuts || (!c.local_cuts.is_empty() && c.cut!=self.doc.drawing.cut))
+                && let Err(e)=Sheet::compose(&self.doc,&c,&mut self.sheet.projections,1) {
+                self.message=e.to_string();
+                self.sheet.edit.local_warning(self.message.clone());
+                return;
+            }
             let mut doc = self.doc.clone();
             doc.drawing = c;
             self.change(doc);
@@ -868,19 +1066,20 @@ impl Editor {
                         self.sheet.zoom = 1.;
                         rebuild = true;
                     }
-                    for (i, (g, t)) in [
-                        ("Proj", "Проекции"),
-                        ("Cut", "Разрез"),
-                        ("Slice", "Сечение"),
-                    ]
-                    .iter()
-                    .enumerate()
+                    if tool(
+                        ui,
+                        "Proj",
+                        "Проекции",
+                        !c.spec && c.cut.mode == 0 && !self.sheet.edit.cutting(),
+                    )
+                    .clicked()
                     {
-                        if tool(ui, g, t, !c.spec && c.cut.mode == i).clicked() {
-                            c.cut.mode = i;
-                            c.spec = false;
-                            rebuild = true
-                        }
+                        c.cut.mode = 0;
+                        c.spec = false;
+                        rebuild = true;
+                    }
+                    if !c.spec {
+                        self.sheet.edit.cut_tools(ui);
                     }
                 });
                 if !c.spec {
@@ -960,24 +1159,25 @@ impl Editor {
             self.prepare_sheet();
         }
         TopBottomPanel::top("drawing-tools")
-            .frame(white(6))
+            .frame(panel_frame(ctx, 6))
             .show(ctx, |ui| {
+                if self.edit_owner().is_some() {ui.disable();}
                 ScrollArea::horizontal()
                     .auto_shrink([false, true])
                     .show(ui, |ui| self.sheet_tools(ui));
                 if self.sheet.electrical() {
                     ui.label(
-                        RichText::new("Э3   ·   R / Shift+R — поворот   ·   Тяните участок линии   ·   Двойной щелчок по линии — точка изгиба").color(BLUE),
+                        RichText::new("Э3   ·   R / Shift+R — поворот   ·   Тяните участок линии   ·   Двойной щелчок по линии — точка изгиба").color(ui.colors().accent),
                     );
                 } else if !self.doc.drawing.spec {
-                    ui.label(RichText::new(self.sheet.edit.hint()).color(BLUE));
+                    ui.label(RichText::new(self.sheet.edit.hint()).color(ui.colors().accent));
                 }
             });
         if !self.shell.hide_left {
             SidePanel::left("sheet_tree")
                 .exact_width((ctx.screen_rect().width() * 0.17).clamp(202., 278.))
                 .resizable(false)
-                .frame(white(13))
+                .frame(panel_frame(ctx, 13))
                 .show(ctx, |ui| {
                     title(ui, "Дерево чертежа");
                     ScrollArea::vertical().show(ui, |ui| {
@@ -1026,7 +1226,10 @@ impl Editor {
                         {
                             ui.separator();
                             heading(ui, "ПРОЕКЦИИ И РАЗРЕЗЫ");
-                            c.cut.ui(ui);
+                            self.sheet.edit.cut_tree(ui, &c);
+                            ui.collapsing("Разрез вместо проекции", |ui| {
+                                c.cut.ui(ui)
+                            });
                             if c.cut.mode != 0 {
                                 c.placement.top_view = true;
                             }
@@ -1069,6 +1272,10 @@ impl Editor {
                             ui.separator();
                             ui.label(format!("Обозначения     {}", c.marks.len()));
                             ui.label(format!("Выноски     {}", c.leaders.len()));
+                        }
+                        if c.cut!=self.doc.drawing.cut && c.cut.mode!=0 && c.local_cuts.iter().any(|k|k.view==c.cut.view) {
+                            self.sheet.edit.local_warning("На выбранном виде есть местный разрез. Выберите другой вид или удалите местный разрез.".into());
+                            c.cut=self.doc.drawing.cut.clone();
                         }
                         if c != self.doc.drawing {
                             let mut doc = self.doc.clone();
@@ -1130,7 +1337,7 @@ impl Editor {
             SidePanel::right("drawing_right")
                 .exact_width(282.)
                 .resizable(false)
-                .frame(white(13))
+                .frame(panel_frame(ctx, 13))
                 .show(ctx, |ui| {
                     ScrollArea::vertical().show(ui, |ui| self.drawing_properties(ui));
                 });
@@ -1139,11 +1346,7 @@ impl Editor {
             self.prepare_sheet();
         }
         CentralPanel::default()
-            .frame(
-                Frame::new()
-                    .fill(Color32::from_rgb(231, 237, 245))
-                    .inner_margin(18),
-            )
+            .frame(Frame::new().fill(ctx.colors().base).inner_margin(18))
             .show(ctx, |ui| {
                 if let Some((_, _, first)) = &self.sheet.cache {
                     let s = self
@@ -1172,9 +1375,16 @@ impl Editor {
                                 ui.add_space(((available.x - width * zoom) * 0.5 - 6.).max(0.));
                                 ui.vertical(|ui| {
                                     ui.set_width(width);
-                                    let response = s.preview(ui, zoom);
+                                    let response = s.preview(ui, zoom, self.sheet.edit.dragging_vertex());
                                     if s.frame.is_some() {
-                                        self.sheet.edit.interact(ui, s, response, &mut edited);
+                                        self.sheet.edit.interact(
+                                            ui,
+                                            s,
+                                            response,
+                                            &mut edited,
+                                            &self.doc,
+                                            &mut self.sheet.projections,
+                                        );
                                     } else if let Some(d) = s.diagram.as_deref() {
                                         self.sheet.circuit_edit.interact(
                                             ui,
@@ -1187,7 +1397,7 @@ impl Editor {
                                     if edited.spec {
                                         for more in &s.more {
                                             ui.separator();
-                                            more.preview(ui, zoom);
+                                            more.preview(ui, zoom, None);
                                         }
                                     }
                                 });
@@ -1227,7 +1437,7 @@ impl Editor {
                     ui.vertical_centered(|ui| {
                         ui.add_space(ui.available_height() * 0.3);
                         if let Some(msg) = &self.sheet.error {
-                            ui.colored_label(Color32::DARK_RED, msg);
+                            ui.colored_label(ui.colors().error, msg);
                         }
                         if ui.add(primary("Обновить листы")).clicked() {
                             self.prepare_sheet()
@@ -1290,7 +1500,21 @@ impl Sheet {
             for k in PAINT_ORDER {
                 let pen = &PENS[k];
                 writeln!(page, "{} w [{}] 0 d", pen.width, pen.dash())?;
-                for (_, p) in sheet.paths.iter().filter(|v| v.0 as usize == k) {
+                let mut blue = false;
+                for (index, (_, p)) in sheet
+                    .paths
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, v)| v.0 as usize == k)
+                {
+                    if blue != sheet.blue_line(index) {
+                        blue = !blue;
+                        page.push_str(if blue {
+                            "0 0.392157 0.580392 RG\n"
+                        } else {
+                            "0 G\n"
+                        });
+                    }
                     for (i, [x, y]) in p.iter().enumerate() {
                         writeln!(
                             page,
@@ -1301,8 +1525,22 @@ impl Sheet {
                     }
                     page.push_str("S\n");
                 }
+                if blue {
+                    page.push_str("0 G\n");
+                }
             }
-            for ([x, y], size, text, rot) in &sheet.texts {
+            for tri in &sheet.art.arrows {
+                let [[x, y], [u, v], [a, b]] = *tri;
+                writeln!(
+                    page,
+                    "{x:.5} {:.5} m {u:.5} {:.5} l {a:.5} {:.5} l f",
+                    sheet.h - y,
+                    sheet.h - v,
+                    sheet.h - b
+                )?;
+            }
+            let skew = sheet.skew();
+            for (index, ([x, y], size, text, rot)) in sheet.texts.iter().enumerate() {
                 let mut line = String::new();
                 let em = self.font.em(*size);
                 let mut width = 0.;
@@ -1316,10 +1554,13 @@ impl Sheet {
                     width += adv * em / 1000.;
                 }
                 let a = size * 0.5;
+                let left = width * 0.5 + skew * a;
                 let (matrix, u, v) = if *rot {
-                    ("0 1 -1 0", x + a, sheet.h - y - width * 0.5)
+                    (format!("0 1 -1 {skew:.7}"), x + a, sheet.h - y - left)
+                } else if sheet.art.reversed == Some(index) {
+                    (format!("-1 0 {:.7} -1", -skew), x + left, sheet.h - y + a)
                 } else {
-                    ("1 0 0 1", x - width * 0.5, sheet.h - y - a)
+                    (format!("1 0 {skew:.7} 1"), x - left, sheet.h - y - a)
                 };
                 writeln!(
                     page,

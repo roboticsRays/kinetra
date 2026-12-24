@@ -560,3 +560,12 @@ fn drag_scaling() {
         }
     }
 }
+
+#[test]
+fn topology_unique_extended_projected_edge_preserves_direction(){
+    let op=Studio2::project_op(&[[0.,0.],[10.,0.]],false);
+    let paths=vec![vec![[1.,5.],[4.,5.]],vec![[23.,0.],[0.,0.]]];
+    let (i,next)=references::match_edge(&op,&paths,1).unwrap();
+    assert_eq!(i,1);
+    assert_eq!(next,Studio2::project_op(&[[0.,0.],[23.,0.]],false));
+}

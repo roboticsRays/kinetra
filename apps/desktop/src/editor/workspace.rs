@@ -1,10 +1,14 @@
 //! Native workspace chrome shared by the CAD, drawing and source editors.
 use super::*;
 use std::path::Path;
+mod assembly_guide;
+mod guide;
+mod parameter_guide;
+mod team_guide;
 
+#[cfg(test)]
 pub(super) const LINE: Color32 = Color32::from_rgb(218, 228, 241);
 pub(super) const WASH: Color32 = Color32::from_rgb(246, 249, 253);
-pub(super) const PALE: Color32 = Color32::from_rgb(231, 241, 255);
 pub(super) const GREEN: Color32 = Color32::from_rgb(15, 132, 100);
 pub(super) const WHITE: Color32 = Color32::WHITE;
 
@@ -31,8 +35,11 @@ pub(super) const MODES: [(WorkspaceMode, &str, &str); 6] = [
 #[derive(Default)]
 pub(super) struct Workspace {
     pub mode: WorkspaceMode,
+    pub next_theme: Option<Theme>,
     pub target: Option<WorkspaceMode>,
     pub save_path: Option<String>,
+    #[cfg(windows)]
+    pub save_picker: native_files::Picker,
     pub search: String,
     pub tree_filter: String,
     pub home_page: usize,
@@ -41,14 +48,14 @@ pub(super) struct Workspace {
     pub hide_left: bool,
     pub hide_right: bool,
     pub about: bool,
+    pub guide: guide::Guide,
     pub updates: updates::Updates,
 }
 
 pub(crate) fn theme(ctx: &Context) {
     atelier::workbench::install_fonts(ctx);
-    ctx.set_theme(Theme::Light);
+    appearance::install(ctx);
     ctx.all_styles_mut(|s| {
-        s.visuals = Visuals::light();
         s.spacing.window_margin = Margin::same(12);
         s.text_styles
             .insert(TextStyle::Heading, FontId::proportional(17.));
@@ -64,48 +71,21 @@ pub(crate) fn theme(ctx: &Context) {
         s.spacing.interact_size.y = 26.;
         s.spacing.item_spacing = vec2(6., 6.);
         s.spacing.indent = 14.;
-        let v = &mut s.visuals;
-        v.panel_fill = WHITE;
-        v.window_fill = WHITE;
-        v.window_corner_radius = CornerRadius::same(8);
-        v.faint_bg_color = WASH;
-        v.extreme_bg_color = WHITE;
-        v.selection.bg_fill = Color32::from_rgb(184, 216, 255);
-        v.selection.stroke = Stroke::new(1.3, BLUE);
-        v.hyperlink_color = BLUE;
-        v.window_stroke = Stroke::new(1., LINE);
-        for w in [
-            &mut v.widgets.noninteractive,
-            &mut v.widgets.inactive,
-            &mut v.widgets.hovered,
-            &mut v.widgets.active,
-            &mut v.widgets.open,
-        ] {
-            w.corner_radius = CornerRadius::same(5);
-            w.fg_stroke = Stroke::new(1.25, INK);
-            w.bg_stroke = Stroke::new(1., LINE);
-            w.bg_fill = WHITE;
-            w.weak_bg_fill = WASH;
-            w.expansion = 0.;
-        }
-        v.widgets.hovered.weak_bg_fill = PALE;
-        v.widgets.hovered.bg_stroke = Stroke::new(1., Color32::from_rgb(163, 201, 255));
-        v.widgets.hovered.fg_stroke.color = BLUE;
-        v.widgets.active.weak_bg_fill = PALE;
-        v.widgets.open.weak_bg_fill = PALE;
-        v.widgets.open.fg_stroke.color = BLUE;
-        v.widgets.open.bg_stroke.color = BLUE;
-        v.widgets.active.bg_stroke.color = BLUE;
     });
 }
 pub(super) fn asset(ctx: &Context, key: &'static str, src: &[u8]) -> TextureHandle {
-    let id = Id::new(("ui_asset", key));
+    // Only the logo and UI atlases get night variants. Part and board textures stay intact.
+    let dark = matches!(key, "icons" | "kinetra" | "solid-icons" | "sketch-icons") && ctx.colors().dark;
+    let id = Id::new(("ui_asset", key, dark));
     if let Some(t) = ctx.data(|m| m.get_temp::<TextureHandle>(id)) {
         return t;
     }
-    let png = image::load_from_memory(src)
+    let mut png = image::load_from_memory(src)
         .expect("embedded PNG")
         .to_rgba8();
+    if dark {
+        appearance::adapt_icons(&mut png, key == "kinetra");
+    }
     let t = ctx.load_texture(
         key,
         ColorImage::from_rgba_unmultiplied(
@@ -124,9 +104,9 @@ pub(super) fn icon_tint(ui:&Ui,name:&str,r:Rect,tint:Color32){
     if name == "Vert" {
         let a = r.center_top() + vec2(0., 3.);
         let b = r.center_bottom() - vec2(0., 3.);
-        ui.painter().line_segment([a, b], Stroke::new(2., BLUE));
+        ui.painter().line_segment([a, b], Stroke::new(2., ui.colors().accent));
         for pt in [a, b] {
-            ui.painter().circle_filled(pt, 3., BLUE);
+            ui.painter().circle_filled(pt, 3., ui.colors().accent);
         }
         return;
     }
@@ -153,13 +133,13 @@ pub(super) fn label(ui: &Ui, p: Pos2, a: Align2, t: &str, size: f32, color: Colo
 }
 pub(super) fn box_fill(ui: &Ui, r: Rect, fill: Color32) {
     ui.painter()
-        .rect(r, 7., fill, Stroke::new(1., LINE), StrokeKind::Inside);
+        .rect(r, 7., fill, Stroke::new(1., ui.colors().line), StrokeKind::Inside);
 }
-pub(super) fn white(m: i8) -> Frame {
-    Frame::new().fill(WHITE).inner_margin(m)
+pub(super) fn panel_frame(ctx: &Context, m: i8) -> Frame {
+    Frame::new().fill(ctx.colors().panel).inner_margin(m)
 }
 pub(super) fn title(ui: &mut Ui, name: &str) {
-    ui.label(RichText::new(name).color(INK).size(17.).strong());
+    ui.label(RichText::new(name).color(ui.colors().ink).size(17.).strong());
     ui.add_space(3.);
 }
 pub(super) fn primary(t: &str) -> Button<'static> {
@@ -171,7 +151,7 @@ pub(super) fn primary(t: &str) -> Button<'static> {
 pub(super) fn small_icon(ui: &mut Ui, name: &str, tip: &str) -> Response {
     let (r, res) = ui.allocate_exact_size(vec2(30., 30.), Sense::click());
     if res.hovered() {
-        ui.painter().rect_filled(r, 5., PALE);
+        ui.painter().rect_filled(r, 5., ui.colors().active);
     }
     icon(ui, name, r.shrink(6.));
     res.on_hover_text(tip)
@@ -219,7 +199,7 @@ fn ribbon_tool(ui: &mut Ui, name: &str, t: &str, on: bool, sketch_id: Option<&st
     let galley = ui.painter().layout_no_wrap(
         short.into(),
         FontId::proportional(font),
-        if on { BLUE } else { INK },
+        if on { ui.colors().accent } else { ui.colors().ink },
     );
     let w = if compact && sketch {
         (galley.size().x + 5.).max(((width - 85.) / 18.).min(58.))
@@ -231,7 +211,7 @@ fn ribbon_tool(ui: &mut Ui, name: &str, t: &str, on: bool, sketch_id: Option<&st
     let (r, res) = ui.allocate_exact_size(vec2(w, 57.), Sense::click());
     if on || res.hovered() {
         ui.painter()
-            .rect_filled(r, 6., if on { PALE } else { WASH });
+            .rect_filled(r, 6., if on { ui.colors().active } else { ui.colors().wash });
         if on && name == "Ext" {
             ui.painter().rect_stroke(
                 r,
@@ -250,7 +230,7 @@ fn ribbon_tool(ui: &mut Ui, name: &str, t: &str, on: bool, sketch_id: Option<&st
     ui.painter().galley(
         r.center_top() + vec2(-galley.size().x / 2., 35.),
         galley,
-        INK,
+        ui.colors().ink,
     );
     let res = if compact { res.on_hover_text(t) } else { res };
     res.on_hover_cursor(CursorIcon::PointingHand)
@@ -261,7 +241,7 @@ pub(super) fn bank(ui: &mut Ui, caption: &str, add: impl FnOnce(&mut Ui)) {
             ui.spacing_mut().item_spacing = vec2(2., 0.);
             ui.vertical(|ui| {
                 let r = ui.horizontal(add).response.rect;
-                let caption_width = ui.painter().layout_no_wrap(caption.to_owned(),FontId::proportional(10.5), MUTED).size().x;
+                let caption_width = ui.painter().layout_no_wrap(caption.to_owned(),FontId::proportional(10.5), ui.colors().muted).size().x;
                 let (bottom, _) = ui.allocate_exact_size(vec2(r.width().max(caption_width), 19.), Sense::hover());
                 label(
                     ui,
@@ -269,14 +249,14 @@ pub(super) fn bank(ui: &mut Ui, caption: &str, add: impl FnOnce(&mut Ui)) {
                     Align2::CENTER_CENTER,
                     caption,
                     10.5,
-                    MUTED,
+                    ui.colors().muted,
                 );
             });
         })
         .response
         .rect;
     ui.painter()
-        .vline(area.right() + 3., area.y_range(), Stroke::new(1., LINE));
+        .vline(area.right() + 3., area.y_range(), Stroke::new(1., ui.colors().line));
 }
 pub(super) fn draw_brand(ui: &Ui, area: Rect) {
     let logo = asset(
@@ -313,7 +293,7 @@ fn navigation_label(ui: &mut Ui, glyph: &str, t: &str, on: bool, h: f32, wrap: b
     let mut job = eframe::egui::text::LayoutJob::simple(
         t.to_owned(),
         FontId::proportional(14.),
-        if on { BLUE } else { INK },
+        if on { ui.colors().accent } else { ui.colors().ink },
         (width - 39.).max(1.),
     );
     job.wrap.max_rows = if wrap { 2 } else { 1 };
@@ -323,7 +303,7 @@ fn navigation_label(ui: &mut Ui, glyph: &str, t: &str, on: bool, h: f32, wrap: b
     let (r, res) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     if on || res.hovered() {
         ui.painter()
-            .rect_filled(r, 6., if on { PALE } else { WASH });
+            .rect_filled(r, 6., if on { ui.colors().active } else { ui.colors().wash });
     }
     icon(
         ui,
@@ -332,7 +312,7 @@ fn navigation_label(ui: &mut Ui, glyph: &str, t: &str, on: bool, h: f32, wrap: b
     );
     ui.painter()
         .with_clip_rect(r.intersect(ui.clip_rect()))
-        .galley(r.left_center() + vec2(36., -text.size().y * 0.5), text, INK);
+        .galley(r.left_center() + vec2(36., -text.size().y * 0.5), text, ui.colors().ink);
     let res = if clipped { res.on_hover_text(t) } else { res };
     res.on_hover_cursor(CursorIcon::PointingHand)
 }
@@ -443,6 +423,15 @@ impl Editor {
                     ui.separator();
                     self.shell.updates.show(ui);
                     ui.separator();
+                    if ui.link("Сборки и сопряжения · инструкция со скриншотами").clicked() {
+                        self.shell.guide.assembly();
+                    }
+                    if ui.link("Параметры и формулы · инструкция со скриншотами").clicked() {
+                        self.shell.guide.parameters();
+                    }
+                    if ui.link("Командная работа · инструкция со скриншотами").clicked() {
+                        self.shell.guide.team();
+                    }
                     ui.label("Эскиз   L — линия, R — прямоугольник, C — окружность, D — размер.");
                     ui.label(
                         "3D   Перетаскивание вращает вид. Двойной щелчок возвращает изометрию.",
@@ -457,6 +446,10 @@ impl Editor {
                     ui.label("Программирование   Скетч, схема и локальная симуляция Arduino Uno и Nano.");
                 });
         }
+        self.shell.guide.show(ctx);
+        #[cfg(windows)]
+        self.native_save(ctx);
+        #[cfg(not(windows))]
         if let Some(path) = &mut self.shell.save_path {
             let mut action = None;
             let dialog = Modal::new(Id::new("file_path")).show(ctx, |ui| {
@@ -487,20 +480,21 @@ impl Editor {
             if let Some(apply) = action {
                 let p = self.shell.save_path.take().unwrap().trim().to_owned();
                 if apply {
-                    if p.to_lowercase().ends_with(".sldrcad") {
-                        self.save_as(p)
-                    } else {
-                        self.message = "Укажите файл .sldrcad".into();
-                    }
+                    self.save_as(p);
                 }
             }
         }
     }
 
+    pub(super) fn theme_button(&mut self, ui: &mut Ui) {
+        let (_, rect) = ui.allocate_space(Vec2::splat(30.));
+        self.shell.next_theme = appearance::switch(ui, rect);
+    }
+
     pub(super) fn header(&mut self, ctx: &Context) {
         let mode = self.mode();
         TopBottomPanel::top("brand")
-            .frame(white(7))
+            .frame(panel_frame(ctx, 7))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.add_space(6.);
@@ -525,6 +519,14 @@ impl Editor {
                                 self.repair.open = true;
                                 ui.close_menu()
                             }
+                            if mode != Sketch && ui.button("Восстановить проект…").clicked() {
+                                self.sessions.open = true;
+                                ui.close_menu()
+                            }
+                            if mode != Sketch && ui.button("Восстановить 3D-модель…").clicked() {
+                                self.model_recovery.open = true;
+                                ui.close_menu()
+                            }
                             if mode != Sketch && ui.button("Восстановить эскиз…").clicked()
                             {
                                 self.recovery.load = true;
@@ -537,6 +539,16 @@ impl Editor {
                                 }
                                 if ui.button("Открыть…    Ctrl+O").clicked() {
                                     self.open_form();
+                                    ui.close_menu()
+                                }
+                                #[cfg(windows)]
+                                if ui.button("Открыть папку проекта…").clicked() {
+                                    self.open_project_folder();
+                                    ui.close_menu()
+                                }
+                                #[cfg(windows)]
+                                if ui.button("Показать в Проводнике").clicked() {
+                                    self.show_in_explorer();
                                     ui.close_menu()
                                 }
                                 if ui.button("Сохранить     Ctrl+S").clicked() {
@@ -690,7 +702,7 @@ impl Editor {
                             Align2::CENTER_CENTER,
                             &display,
                             16.,
-                            INK,
+                            ui.colors().ink,
                         );
                         let status = if self.legacy {
                             "Пример"
@@ -713,13 +725,14 @@ impl Editor {
                             Align2::CENTER_CENTER,
                             status,
                             12.,
-                            if self.project.dirty { MUTED } else { GREEN },
+                            if self.project.dirty { ui.colors().muted } else { ui.colors().good },
                         );
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if small_icon(ui, "CircleHelp", "Справка").clicked() {
                             self.shell.about = true
                         }
+                        self.theme_button(ui);
                         if mode == Code {
                             if small_icon(ui, "PanelRight", "Окно кода").clicked() {
                                 self.code.toggle_editor()
@@ -756,7 +769,7 @@ impl Editor {
     }
     pub(super) fn footer(&mut self, ctx: &Context) {
         let mode = self.mode();
-        let panel = TopBottomPanel::bottom("workspace-footer").frame(white(5));
+        let panel = TopBottomPanel::bottom("workspace-footer").frame(panel_frame(ctx, 5));
         // Reserve the status row before the first pick. Moving the scene or
         // the undo toolbar under a stationary pointer can fire a different action.
         let panel = if mode == Model {
@@ -771,7 +784,7 @@ impl Editor {
                     ui.horizontal(|ui|{
                         ui.add_enabled(false,Button::new("·").small());
                         let hint=if self.pull.as_ref().is_some_and(|p|p.is_revolve()){"Выберите контур и ось. Тяните стрелку для изменения угла · Shift — точный шаг · Esc — отмена"}else if self.pull.is_some(){"Выберите профиль в сцене или в списке. Тяните стрелку для изменения глубины · Shift — точный шаг · Esc — отмена"}else{"Колесо — масштаб     Средняя кнопка — сдвиг     Shift + средняя — орбита"};
-                        ui.add(Label::new(RichText::new(hint).color(MUTED).size(13.)).truncate());
+                        ui.add(Label::new(RichText::new(hint).color(ui.colors().muted).size(13.)).truncate());
                     });
                 } else if !self.message.is_empty() && mode != Code {
                     ui.horizontal(|ui| {
@@ -779,7 +792,7 @@ impl Editor {
                             self.message.clear()
                         }
                         ui.add(
-                            Label::new(RichText::new(&self.message).color(BLUE).size(13.))
+                            Label::new(RichText::new(&self.message).color(ui.colors().accent).size(13.))
                                 .truncate(),
                         )
                         .on_hover_text(&self.message);
@@ -789,14 +802,14 @@ impl Editor {
                     for (m, glyph, t) in MODES {
                         let width = ui
                             .painter()
-                            .layout_no_wrap(t.into(), FontId::proportional(14.), INK)
+                            .layout_no_wrap(t.into(), FontId::proportional(14.), ui.colors().ink)
                             .size()
                             .x
                             + 47.;
                         let (r, res) = ui.allocate_exact_size(vec2(width, 37.), Sense::click());
                         if m == mode || res.hovered() {
                             ui.painter()
-                                .rect_filled(r, 5., if m == mode { PALE } else { WASH });
+                                .rect_filled(r, 5., if m == mode { ui.colors().active } else { ui.colors().wash });
                         }
                         icon(
                             ui,
@@ -812,13 +825,13 @@ impl Editor {
                             Align2::LEFT_CENTER,
                             t,
                             14.,
-                            if m == mode { BLUE } else { INK },
+                            if m == mode { ui.colors().accent } else { ui.colors().ink },
                         );
                         if mode == m {
                             ui.painter().hline(
                                 r.x_range(),
                                 r.bottom() + 3.,
-                                Stroke::new(2.5, BLUE),
+                                Stroke::new(2.5, ui.colors().accent),
                             );
                         }
                         if res.on_hover_cursor(CursorIcon::PointingHand).clicked() {
@@ -835,7 +848,7 @@ impl Editor {
                             return;
                         }
                         ui.add_space(6.);
-                        ui.label(RichText::new("мм").color(MUTED));
+                        ui.label(RichText::new("мм").color(ui.colors().muted));
                         ui.separator();
                         for (g, t, f) in [
                             ("Scan", "Вписать", 0.),
@@ -1112,12 +1125,12 @@ impl Editor {
                 .hover_pos()
                 .and_then(|p| axes.iter().rposition(|(_, q, ..)| p.distance(*q) < 11.));
             for (i, &(_, q, axis, sign, yaw, tilt, name)) in axes.iter().enumerate() {
-                let color = [Color32::from_rgb(201, 67, 61), GREEN, BLUE][axis];
+                let color = [Color32::from_rgb(201, 67, 61), ui.colors().good, ui.colors().accent][axis];
                 ui.painter().line_segment([o, q], Stroke::new(1.7, color));
                 ui.painter().circle(
                     q,
                     if hit == Some(i) { 11. } else { 9. },
-                    if sign > 0. { color } else { WHITE },
+                    if sign > 0. { color } else { ui.colors().panel },
                     Stroke::new(1., color),
                 );
                 label(
@@ -1146,9 +1159,9 @@ impl Editor {
             ui.painter().add(Shape::convex_polygon(
                 poly.to_vec(),
                 if hover {
-                    Color32::from_rgb(185, 218, 255)
+                    ui.colors().pair(Color32::from_rgb(185, 218, 255), ui.colors().border)
                 } else {
-                    [Color32::from_rgb(213, 228, 249), WASH, WHITE][axis]
+                    [ui.colors().pair(Color32::from_rgb(213, 228, 249), ui.colors().border), ui.colors().wash, ui.colors().panel][axis]
                 },
                 Stroke::new(1.2, Color32::from_rgb(125, 151, 185)),
             ));
@@ -1159,7 +1172,7 @@ impl Editor {
                     Align2::CENTER_CENTER,
                     short,
                     if depth < 0.6 { 9. } else { 10.5 },
-                    if hover { BLUE } else { INK },
+                    if hover { ui.colors().accent } else { ui.colors().ink },
                 );
             }
             if hover {
@@ -1235,6 +1248,7 @@ pub(super) fn in_quad(p: Pos2, q: &[Pos2; 4]) -> bool {
 }
 
 pub(super) fn floor_grid(p: &Painter, r: Rect, cam: Camera) {
+    let palette = p.colors();
     let pivot =
         r.center() + vec2(0., r.height() * 0.22) + Vec2::from(cam.pan) * r.width().min(r.height());
     let [x, y, _] = cam.project([1., 0., 0.]);
@@ -1254,9 +1268,9 @@ pub(super) fn floor_grid(p: &Painter, r: Rect, cam: Camera) {
                 Stroke::new(
                     0.85,
                     if i % 5 == 0 {
-                        Color32::from_rgb(219, 229, 242)
+                        palette.major
                     } else {
-                        Color32::from_rgb(232, 239, 249)
+                        palette.grid
                     },
                 ),
             );
@@ -1275,10 +1289,10 @@ pub(super) fn rulers(ui: &Ui, r: Rect, o: Pos2, zoom: f32, grid: f64) {
         let mut end = r.max;
         end[1 - k] = r.min[1 - k] + 21.;
         let area = Rect::from_min_max(r.min, end);
-        paint.rect_filled(area, 0., WASH);
+        paint.rect_filled(area, 0., ui.colors().wash);
         let mut start = area.min;
         start[1 - k] = end[1 - k];
-        paint.line_segment([start, end], Stroke::new(1., LINE));
+        paint.line_segment([start, end], Stroke::new(1., ui.colors().line));
         let offset = (o[k] - start[k]).rem_euclid(px);
         let mut point = start;
         point[k] += offset;
@@ -1302,10 +1316,10 @@ pub(super) fn rulers(ui: &Ui, r: Rect, o: Pos2, zoom: f32, grid: f64) {
                         format!("{}", (value * 100.).round() / 100.)
                     },
                     FontId::proportional(10.),
-                    MUTED,
+                    ui.colors().muted,
                 );
                 let mut shape =
-                    epaint::TextShape::new(center - galley.size() / 2., galley.clone(), MUTED);
+                    epaint::TextShape::new(center - galley.size() / 2., galley.clone(), ui.colors().muted);
                 if k == 1 {
                     shape.angle = -std::f32::consts::FRAC_PI_2;
                     shape.pos = center + vec2(-galley.size().y, galley.size().x) * 0.5;
@@ -1315,14 +1329,14 @@ pub(super) fn rulers(ui: &Ui, r: Rect, o: Pos2, zoom: f32, grid: f64) {
             point[k] += px;
         }
     }
-    paint.rect_filled(Rect::from_min_size(r.min, Vec2::splat(21.)), 0., WASH);
+    paint.rect_filled(Rect::from_min_size(r.min, Vec2::splat(21.)), 0., ui.colors().wash);
     label(
         ui,
         r.min + vec2(10., 10.),
         Align2::CENTER_CENTER,
         "мм",
         10.,
-        MUTED,
+        ui.colors().muted,
     );
 }
 

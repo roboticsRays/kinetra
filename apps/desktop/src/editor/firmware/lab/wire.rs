@@ -140,9 +140,9 @@ impl Lab {
             for (j, &pt) in w.via.iter().enumerate() {
                 let pos = v.screen(pt);
                 let r = (v.scale * 5.).clamp(4., 8.);
-                p.circle(pos, r, WHITE, Stroke::new(1.7, BLUE));
+                p.circle(pos, r, WHITE, Stroke::new(1.7, p.colors().accent));
                 if self.tools.bend == Some((i, j)) {
-                    p.circle_filled(pos, r * 0.57, BLUE);
+                    p.circle_filled(pos, r * 0.57, p.colors().accent);
                 }
             }
         } else if v.scale > 0.54
@@ -153,13 +153,15 @@ impl Lab {
                 .max_by(|a, b| a[0].distance(a[1]).total_cmp(&b[0].distance(b[1])))
         {
             let ctr = v.screen(pair[0].lerp(pair[1], 0.5).into());
+            // Keep the wire pigment, but lift its caption off a dark canvas.
+            let c = p.colors().pair(c, c.lerp_to_gamma(Color32::WHITE, 0.52));
             let text = p.layout_no_wrap(
                 self.scene.controller.pin_name(h.1),
                 FontId::proportional((12. * v.scale).clamp(10., 17.)),
                 c,
             );
             let r = Rect::from_center_size(ctr, text.size() + vec2(14., 6.));
-            p.rect(r, 5., WHITE, Stroke::new(1.25, c), StrokeKind::Inside);
+            p.rect(r, 5., p.colors().panel, Stroke::new(1.25, c), StrokeKind::Inside);
             p.galley(ctr - text.size() * 0.5, text, c);
         }
     }

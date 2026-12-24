@@ -1,4 +1,7 @@
 use super::*;
+#[cfg(windows)]
+#[path = "native_tests.rs"]
+mod native_tests;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct Temp(PathBuf);
@@ -30,6 +33,31 @@ fn sample() -> Document {
 }
 fn editor() -> Editor {
     Editor::new(Studio::new(build(Plate::SAMPLE).unwrap()))
+}
+#[test]
+fn parameter_workbook_is_staged_with_inactive_project_tab() -> Result<()> {
+    let temp=Temp::new();
+    let model=File::load(&home::sample_path("sketch-parameters.sldrcad"))?;
+    let first=Project::create(&temp.0,"Параметры",&model,false)?;
+    let sheet=first.with_extension("parameters.xlsx");
+    assert!(sheet.is_file());
+    let mut e=editor();
+    let path=first.to_str().unwrap();
+    e.load_workspace(path,path)?;
+    let mut rows=e.doc.variables.clone();
+    rows[0].name="Span".into();
+    e.change(e.doc.reparameterize(rows)?);
+    e.switch_tab(ASSEMBLY)?;
+    let old=fs::read(&sheet)?;
+    fs::write(&sheet,b"external edit")?;
+    assert!(e.save_all().is_err());
+    fs::write(&sheet,&old)?;
+    assert_eq!(File::load(path)?.variables[0].name,"W");
+    e.save_all()?;
+    assert_ne!(fs::read(&sheet)?,old);
+    assert_eq!(File::load(path)?.variables[0].name,"Span");
+    assert!(!storage::journal::pending(first.parent().unwrap()));
+    Ok(())
 }
 #[test]
 fn supplied_robot_project_and_cancelled_creation() -> Result<()> {
@@ -486,5 +514,105 @@ fn usage_links_follow_ids_from_part_tab_and_preserve_placement() -> Result<()> {
     e.refresh_links(None)?;
     assert_eq!(e.doc.parts[0].spec.component.pose.t[2], 15.);
     assert_eq!(e.doc.parts[0].spec.component.name, "Крепление");
+    Ok(())
+}
+
+#[test]
+fn external_cad_edit_does_not_partially_save_other_tabs() -> Result<()> {
+    let dir = Temp::new();
+    let first = Project::create(&dir.0, "Узел", &Document::default(), false)?;
+    let mut e = editor();
+    e.open_project(first.to_str().unwrap());
+    e.change(sample());
+    e.switch_tab(ASSEMBLY)?;
+    e.change(sample());
+    let saved = fs::read(&e.path)?;
+    let original = fs::read(&first)?;
+    let mut external = original.clone();
+    external.push(b' ');
+    fs::write(&first, &external)?;
+    assert!(e.save_all().unwrap_err().to_string().contains("вне проекта"));
+    assert_eq!(fs::read(&e.path)?, saved);
+    assert_eq!(fs::read(&first)?, external);
+    assert!(e.project.dirty && e.folder.as_ref().unwrap().tabs[FIRST].dirty);
+    fs::write(&first, original)?;
+    e.save_all()?;
+    assert!(!e.has_pending_changes());
+    assert_eq!(File::load(&e.path)?.parts.len(), 2);
+    e.switch_tab(FIRST)?;
+    e.change(Document::default());
+    e.file(3)?;
+    assert!(File::load(&e.path)?.parts.is_empty());
+    Ok(())
+}
+
+#[test]
+fn second_editor_must_not_silently_replace_a_newer_revision() -> Result<()> {
+    let temp = Temp::new();
+    let path = temp.0.join("plate.sldrcad");
+    fs::write(&path, Document::default().bytes()?)?;
+    let (mut a, mut b) = (editor(), editor());
+    for e in [&mut a, &mut b] {
+        e.open_project(path.to_str().unwrap());
+        e.change(sample());
+    }
+    a.file(3)?;
+    let first = fs::read(&path)?;
+    assert!(b.file(3).is_err());
+    assert!(b.project.dirty);
+    assert_eq!(fs::read(&path)?, first);
+    let new_path = temp.0.join("mine.sldrcad");
+    b.save_as(new_path.display().to_string());
+    assert!(new_path.is_file() && !b.project.dirty);
+    Ok(())
+}
+
+#[test]
+fn checkpoints_cover_dirty_background_tabs_and_restore_separately() -> Result<()> {
+    let dir = Temp::new();
+    let first = Project::create(&dir.0, "Узел", &Document::default(), false)?;
+    let root = dir.0.join("models");
+    let mut e = editor();
+    e.open_project(first.to_str().unwrap());
+    e.change(sample());
+    e.switch_tab(ASSEMBLY)?;
+    e.change(sample());
+    e.checkpoint_models(&root)?;
+    e.collect_models(true)?;
+    e.checkpoint_models(&root)?;
+    e.collect_models(true)?;
+    let files = fs::read_dir(&root)?.collect::<std::io::Result<Vec<_>>>()?;
+    assert_eq!(files.len(), 2);
+    assert!(File::load(first.to_str().unwrap())?.parts.is_empty());
+    for file in files {
+        let path = file.path();
+        let mut new = editor();
+        new.draft = None;
+        new.recover_model(&path)?;
+        assert_eq!(new.doc.parts.len(), 2);
+        assert!(new.project.dirty && new.baseline.is_none());
+        assert_ne!(Path::new(&new.path), path);
+        assert!(new.recover_model(&path).is_err());
+    }
+    e.change(Document::default());
+    e.checkpoint_models(&root)?;
+    e.collect_models(true)?;
+    assert_eq!(fs::read_dir(&root)?.count(), 2);
+    e.save_all()?;
+    assert_eq!(fs::read_dir(&root)?.count(), 0);
+    Ok(())
+}
+
+#[test]
+fn checkpoints_reject_corrupt_models_without_replacing_open_document() -> Result<()> {
+    let dir = Temp::new();
+    let path = dir.0.join("result.sldrcad");
+    fs::write(&path, "broken")?;
+    let mut e = editor();
+    e.draft = None;
+    e.doc = sample();
+    let before = e.doc.bytes()?;
+    assert!(e.recover_model(&path).is_err());
+    assert_eq!(before, e.doc.bytes()?);
     Ok(())
 }

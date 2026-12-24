@@ -311,7 +311,7 @@ fn track_curve(ui: &mut Ui, points: &[(u32, f64)], step: f64) -> Option<f64> {
     let (r, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), 68.), Sense::click_and_drag());
     let p = ui.painter();
-    p.rect_filled(r, 5., Color32::from_rgb(241, 246, 254));
+    p.rect_filled(r, 5., ui.colors().pair(Color32::from_rgb(241, 246, 254), ui.colors().wash));
     let graph = r.shrink(8.);
     let lo = points.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
     let hi = points.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
@@ -327,7 +327,7 @@ fn track_curve(ui: &mut Ui, points: &[(u32, f64)], step: f64) -> Option<f64> {
         p.vline(
             x(k as f64 * 25.),
             graph.y_range(),
-            Stroke::new(1., Color32::from_rgb(211, 225, 249)),
+            Stroke::new(1., ui.colors().pair(Color32::from_rgb(211, 225, 249), ui.colors().border)),
         );
     }
     for pair in points.windows(2) {

@@ -6,6 +6,7 @@ use image::{Rgb, RgbImage};
 use std::collections::HashMap;
 use std::path::Path;
 mod sizing;
+mod themes;
 mod contours;
 mod modify;
 mod movement;
@@ -14,6 +15,10 @@ mod plane_support;
 mod project_geometry;
 mod project_sketches;
 mod assembly_drag;
+mod dimension_formula;
+mod team_guide;
+mod parameter_guide;
+mod assembly_guide;
 
 #[derive(Default)]
 struct Atlas(HashMap<TextureId, ([usize; 2], Vec<Color32>)>);
@@ -500,7 +505,14 @@ fn preview_and_rebuild_agree_on_units_and_reference_renames() {
         }
         let out = w.frame(vec![]);
         w.visible(&out, "вместо длины указан угол");
-        w.click(w.visible(&out, "30 deg"));
+        // The same expression may also appear in a diagnostic or preview.
+        // Hit the actual editor cell at each DPI, retaining real pointer input.
+        let variable = w.editor.parameter_panel.as_ref().unwrap()[0].id;
+        let cell = w.ctx
+            .read_response(Id::new(("document_parameter", variable, "expression")))
+            .expect("expression cell");
+        assert!(w.screen.contains(cell.rect.center()));
+        w.click(cell.rect.center());
         w.key(Key::A, true);
         w.frame(vec![Event::Paste("4 in".into())]);
         w.frame(vec![]);
@@ -590,7 +602,8 @@ fn adjacent_point_ids_are_legible_during_candidate_selection() {
                 }
                 assert!(labels.iter().all(|other| !area.intersects(*other)));
                 assert!(out.shapes.iter().any(|s| matches!(&s.shape,
-                    Shape::Rect(r) if r.rect.contains(area.center()) && r.fill == Color32::from_white_alpha(220)
+                    Shape::Rect(r) if r.rect.contains(area.center())
+                        && r.fill == crate::appearance::Themed::colors(&w.ctx).panel.gamma_multiply(220. / 255.)
                 )));
                 labels.push(area);
             }
@@ -4310,3 +4323,77 @@ fn exchange_stl_from_viewport_to_solid() {
 
 mod construction;
 mod solid_modify;
+
+// Use the actual history ribbon and context menu. A click on a feature must
+// not roll back to that feature or accidentally launch the selected base.
+#[test]
+fn timeline_context_menu_edits_selected_step_and_replays_suffix() -> Result<()> {
+    let mut w=Workbench::new(5,100,[1440,900]);
+    w.editor.project.history=false;
+    w.editor.doc=File::load(concat!(env!("CARGO_MANIFEST_DIR"),"/../../examples/face-demo.sldrcad"))?;
+    w.editor.doc.selected=None;
+    for _ in 0..3{w.frame(vec![]);}
+    let n=w.editor.doc.build_range().1;
+    let out=w.frame(vec![]);
+    let count=w.visible(&out,&format!("{n} / {n}"));
+    let pos=pos2(12.+34.*5.+18.+38.*1.5,count.y);
+    let original=w.editor.doc.bytes()?;
+    let id=w.editor.doc.parts[0].spec.features[0].id;
+    w.frame(vec![Event::PointerMoved(pos)]);
+    for pressed in [true,false]{
+        w.frame(vec![Event::PointerButton{pos,button:PointerButton::Secondary,pressed,modifiers:Default::default()}]);
+    }
+    w.frame(vec![]);
+    let menu=w.frame(vec![]);
+    let edit=w.visible(&menu,"Редактировать…");
+    assert_eq!(w.editor.doc.bytes()?,original);
+    w.click(edit);
+    let d=w.editor.draft.as_mut().expect("Ожидался эскиз на грани");
+    assert_eq!(d.on_face.as_ref().unwrap().slot,0);
+    d.spec.depth=7.;
+    w.editor.commit();
+    assert!(w.editor.draft.is_none(),"{}",w.editor.message);
+    let p=&w.editor.doc.parts[0];
+    assert_eq!(p.spec.features.len(),2);
+    assert_eq!(p.spec.features[0].id,id);
+    assert!((p.volume-40000.-565.*std::f64::consts::PI).abs()<0.001,"{}",p.volume);
+    assert_eq!(w.editor.undo.len(),1);
+    Ok(())
+}
+
+#[test]
+fn timeline_mouse_repair_picks_face_and_applies_to_original_step() -> Result<()> {
+    let size = [1440, 900];
+    let mut w = Workbench::new(5, 100, size);
+    w.capture = Some(Atlas::default());
+    w.editor.doc = File::load(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/face-demo.sldrcad"
+    ))?;
+    let mut s = w.editor.doc.parts[0].spec.clone();
+    let id = s.features[0].id;
+    let volume = w.editor.doc.parts[0].volume;
+    s.features[0].frame[3][2] += 123.;
+    s.features[0].outer_support = false;
+    s.features[0].reserve = None;
+    w.editor.camera.yaw = 0.;
+    w.editor.camera.tilt = 0.;
+    let err = w.editor.replace_part(0, s).unwrap_err();
+    assert!(w.editor.binding.is_some(), "{err}");
+    for _ in 0..3 {
+        w.frame(vec![]);
+    }
+    let out = w.frame(vec![]);
+    w.visible(&out, "Потеряна привязка");
+    w.visible(&out, "Опорная грань");
+    w.click(pos2(878., 450.));
+    let out = w.frame(vec![]);
+    w.visible(&out, "Выбрана грань");
+    w.save_frame("timeline-face", 100, size);
+    w.click(w.visible(&out, "Применить и перестроить"));
+    assert!(w.editor.binding.is_none(), "{}", w.editor.message);
+    let p = &w.editor.doc.parts[0];
+    assert_eq!(p.spec.features[0].id, id);
+    assert!((p.volume - volume).abs() < 0.001);
+    Ok(())
+}

@@ -181,7 +181,7 @@ impl Edit {
     }
     pub fn panel(&mut self, ui: &mut Ui, d: &Diagram, c: &mut Settings) {
         if d.stale {
-            ui.colored_label(Color32::DARK_RED,"После изменения схемы сохранённая расстановка не помещается. Показана автоматическая.");
+            ui.colored_label(ui.colors().error,"После изменения схемы сохранённая расстановка не помещается. Показана автоматическая.");
         }
         ui.horizontal(|ui| {
             ui.label("Шаг, мм");
@@ -264,7 +264,7 @@ impl Edit {
             }
         }
         if let Some(err) = &self.problem {
-            ui.colored_label(Color32::DARK_RED, err);
+            ui.colored_label(ui.colors().error, err);
         }
         if self.mode == Mode::Wires || self.wire.selected.is_some() {
             ui.small("Тяните участок или точку. Двойной щелчок по линии добавляет точку, Delete убирает её. Shift даёт шаг 0,1 мм. Esc отменяет перенос.");
@@ -373,9 +373,9 @@ impl Edit {
             let commit = response.drag_stopped_by(PointerButton::Primary);
             if let Some(sheet) = self.shift(d, c, t, offset, commit) {
                 sheet.paint_paper(ui, rect);
-                highlight(t.bounds, delta, BLUE);
+                highlight(t.bounds, delta, ui.colors().accent);
             } else {
-                highlight(t.bounds, delta, Color32::DARK_RED);
+                highlight(t.bounds, delta, ui.colors().error);
             }
             if commit || !ui.input(|i| i.pointer.primary_down()) {
                 self.drag = None;
@@ -387,7 +387,7 @@ impl Edit {
             self.drag = None;
         }
         if let Some(t) = self.selected(d) {
-            highlight(t.bounds, [0., 0.], BLUE);
+            highlight(t.bounds, [0., 0.], ui.colors().accent);
             if shortcuts(ui) {
                 if ui.input(|i| i.key_pressed(Key::R)) {
                     self.rotate(

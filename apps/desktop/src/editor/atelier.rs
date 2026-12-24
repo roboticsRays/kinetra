@@ -10,6 +10,7 @@ mod clipboard;
 mod command_search;
 mod diagnostics;
 mod display;
+mod dimension_input;
 mod forms;
 mod history;
 mod inline;
@@ -2106,6 +2107,11 @@ impl Studio2 {
         self.reset_projection_preview();
         if let Some(fd) = face {
             self.projections = projection::face_paths(&fd.support);
+        } else if self.tool == "@project" {
+            // The fallback panel must use the same rim and link indices as
+            // the interactive picker. Hidden-line paths below are for old files.
+            let frame = Profile { plane, ..Default::default() }.sketch_frame();
+            self.projections = projection::linked_paths(doc, self.source, &frame, None)?;
         } else {
             let body = doc
                 .parts
@@ -2516,7 +2522,7 @@ impl Studio2 {
             return;
         }
         if let Some(msg) = b.selection_warning(&self.scene.profiles) {
-            ui.colored_label(Color32::from_rgb(157, 59, 18), msg);
+            ui.colored_label(ui.colors().warning, msg);
             if key != "@region" && ui.button("Выбрать область").clicked() {
                 self.choose("@region");
                 return;
@@ -2528,7 +2534,7 @@ impl Studio2 {
         }
         if self.feedback.duplicate {
             ui.colored_label(
-                Color32::from_rgb(157, 72, 16),
+                ui.colors().warning,
                 diagnostics::message(&self.report),
             );
         }
@@ -2566,7 +2572,7 @@ impl Studio2 {
                 .max_height(160.)
                 .show(ui, |ui| {
                     ui.colored_label(
-                        Color32::from_rgb(157, 72, 16),
+                        ui.colors().warning,
                         diagnostics::message(&self.report),
                     );
                 });
@@ -2894,7 +2900,7 @@ impl Studio2 {
                     } else {
                         ""
                     })
-                    .background_color(Color32::from_rgb(235, 242, 250)),
+                    .background_color(ui.colors().pair(Color32::from_rgb(235, 242, 250), ui.colors().wash)),
             );
         }
         if matches!(
@@ -3215,7 +3221,7 @@ impl Studio2 {
                 && res.interact_rect.contains(p)
                 && ui.ctx().layer_id_at(p) == Some(res.layer_id)
         };
-        if let Some(pos) = press.filter(|_| self.tool == "@select") {
+        if let Some(pos) = press.filter(|_| self.tool == "@select" && self.editing.is_none()) {
             self.pressed = None;
             if on_canvas(pos) {
                 let at = local(pos);
@@ -3262,7 +3268,7 @@ impl Studio2 {
         // Keep the second click on that edge within the double-click interval.
         let repeat_move = self.tool == "move" && ui.input(|i| i.pointer.interact_pos())
             .is_some_and(|p| self.pending_edge_click(ui.ctx(), p));
-        let manipulating = !repeat_move && self.handle_size_input(res);
+        let manipulating = self.editing.is_some() || !repeat_move && self.handle_size_input(res);
         if let Some(mouse) = quick
             .or_else(|| res.interact_pointer_pos())
             .or_else(|| res.hover_pos())
@@ -3449,12 +3455,12 @@ impl Studio2 {
                 let xyz_label = paint.layout_no_wrap(
                     format!("X {:.2}  Y {:.2}  Z {:.2}", xyz[0], xyz[1], xyz[2]),
                     FontId::monospace(13.),
-                    TEAL,
+                    ui.colors().accent,
                 );
                 let at = (screen(p) + vec2(12., 20.))
                     .min(bounds.max - xyz_label.size())
                     .max(bounds.min);
-                paint.galley(at, xyz_label, TEAL);
+                paint.galley(at, xyz_label, ui.colors().accent);
                 Some(xyz)
             } else {
                 None
@@ -3465,7 +3471,7 @@ impl Studio2 {
             }
             if let Some(start) = self.box_start {
                 let r = Rect::from_two_pos(screen(start), mouse);
-                let col = if raw[0] >= start[0] { BLUE } else { TEAL };
+                let col = ui.colors().accent;
                 paint.rect_filled(r, 0., col.gamma_multiply(0.08));
                 paint.rect_stroke(r, 0., Stroke::new(1., col), StrokeKind::Inside);
                 if stopped {
@@ -3642,7 +3648,7 @@ impl Studio2 {
                 Align2::RIGHT_BOTTOM,
                 format!("U {:.3}   V {:.3} мм", p[0], p[1]),
                 FontId::monospace(14.),
-                INK,
+                ui.colors().ink,
             );
         }
         self.check_constraint(b);
@@ -3675,7 +3681,7 @@ impl Studio2 {
                 draw(line, Stroke::new(3., Color32::from_rgb(151, 95, 193)))
             }
         }
-        let hot = BLUE;
+        let hot = ui.colors().accent;
         if !self.sketch_axes_hidden {
             for (id,ends) in [
                 ("x",[pos2(bounds.left(),o.y),pos2(bounds.right(),o.y)]),
@@ -3685,7 +3691,7 @@ impl Studio2 {
                     || snapped_axis==Some(id) || self.picks.iter().any(|s|s==id)
                     || self.tool=="@measure" && self.measure_refs.iter().flatten().any(|s|s==id)
                     || self.pattern.directions.iter().flatten().any(|d| d == id) {
-                    paint.line_segment(ends,Stroke::new(2.6,BLUE));
+                    paint.line_segment(ends,Stroke::new(2.6,ui.colors().accent));
                 }
             }
         }
@@ -3737,13 +3743,13 @@ impl Studio2 {
             } else if let Some(([r, g, b], _)) = l.ink {
                 Color32::from_rgb(r, g, b)
             } else if l.axis {
-                Color32::from_rgb(151, 65, 41)
+                ui.colors().warning
             } else if l.projected {
                 Color32::from_rgb(140, 72, 178)
             } else if l.guide {
-                MUTED
+                ui.colors().muted
             } else if self.scene.determined.contains(&l.id) {
-                INK
+                ui.colors().ink
             } else if let Some([r, g, b]) = self.scene.view.color {
                 Color32::from_rgb(r, g, b)
             } else if !self.scene.view.hide_profile
@@ -3753,9 +3759,9 @@ impl Studio2 {
                         || p.hole_curves.iter().any(|ids| ids.contains(&l.id))
                 })
             {
-                Color32::from_rgb(26, 65, 112)
+                ui.colors().pair(Color32::from_rgb(26, 65, 112), Color32::from_rgb(200, 222, 251))
             } else {
-                Color32::from_rgb(47, 98, 161)
+                ui.colors().pair(Color32::from_rgb(47, 98, 161), Color32::from_rgb(200, 222, 251))
             };
             if l.axis || l.guide || l.infinite {
                 let pts: Vec<_> = l.path.iter().copied().map(screen).collect();
@@ -3799,7 +3805,7 @@ impl Studio2 {
                     paint.arrow(
                         screen(*p),
                         vec2(d[0] as f32, -d[1] as f32) * 28.,
-                        Stroke::new(1.7, TEAL),
+                        Stroke::new(1.7, ui.colors().accent),
                     )
                 }
             }
@@ -3808,14 +3814,14 @@ impl Studio2 {
             } else if selected(id) {
                 hot
             } else if *fixed || self.scene.determined.contains(id) {
-                INK
+                ui.colors().ink
             } else {
-                BLUE
+                ui.colors().accent
             };
             paint.circle(
                 screen(*p),
                 if selected(id) { 5.5 } else { dense_radius },
-                if *fixed { PALE } else { Color32::WHITE },
+                if *fixed { ui.colors().active } else { Color32::WHITE },
                 Stroke::new(1.5, col),
             );
             if (self.ids || selected(id)) && !(id == "origin" && self.tool == "pattern.circular") {
@@ -3826,10 +3832,10 @@ impl Studio2 {
             let origin = over.as_deref() == Some("origin");
             if self.pattern.center.is_some() || origin {
                 let at = if origin { o } else { screen(self.at) };
-                paint.circle_filled(at, 4., BLUE);
-                paint.circle_stroke(at, 8., Stroke::new(1.7, BLUE));
+                paint.circle_filled(at, 4., ui.colors().accent);
+                paint.circle_stroke(at, 8., Stroke::new(1.7, ui.colors().accent));
                 if origin {
-                    queue_id(at, "Начало координат", BLUE, true, true);
+                    queue_id(at, "Начало координат", ui.colors().accent, true, true);
                 }
             }
         }
@@ -3845,7 +3851,7 @@ impl Studio2 {
         self.palette.labels.push(Rect::from_min_size(res.rect.right_top()-vec2(115.,0.),vec2(115.,118.)));
         let guidance=if self.tool=="@select" {None}else{
             let text=paint.layout(format!("{}   /   Сетка {} мм",label(&self.tool),grid),
-                FontId::proportional(13.),MUTED,(res.rect.width()-145.).max(60.));
+                FontId::proportional(13.),ui.colors().muted,(res.rect.width()-145.).max(60.));
             let pos=res.rect.left_top()+vec2(16.,55.);
             self.palette.labels.push(Rect::from_min_size(pos,text.size()).expand(3.));
             Some((pos,text))
@@ -3879,7 +3885,7 @@ impl Studio2 {
                 area = display::place_id(area, bounds, &used);
                 // At a viewport edge the label can flip back across its own segment.
                 if active || !self.ids {
-                    paint.rect_filled(area, 2., Color32::from_white_alpha(220));
+                    paint.rect_filled(area, 2., paint.colors().panel.gamma_multiply(220. / 255.));
                 }
                 used.push(area);
             }
@@ -3921,7 +3927,7 @@ impl Studio2 {
                     };
                     used.push(boxr);
                     let pos = boxr.center();
-                    leaders.push(Shape::line_segment([a, pos], Stroke::new(0.7, MUTED)));
+                    leaders.push(Shape::line_segment([a, pos], Stroke::new(0.7, ui.colors().muted)));
                     if self.filters[3]
                         && self.tool == "@select"
                         && ui
@@ -3937,11 +3943,11 @@ impl Studio2 {
                         if self.picks.contains(id) {
                             Color32::LIGHT_YELLOW
                         } else {
-                            Color32::from_rgb(244,255,250)
+                            ui.colors().pair(ui.colors().pair(Color32::from_rgb(244,255,250), Color32::from_rgb(20,59,53)), ui.colors().wash)
                         },
                         Stroke::new(1.,Color32::from_rgb(102,222,182)),StrokeKind::Inside
                     );
-                    paint.text(pos, Align2::CENTER_CENTER, txt, FontId::monospace(12.), GREEN);
+                    paint.text(pos, Align2::CENTER_CENTER, txt, FontId::monospace(12.), ui.colors().good);
                 }
             }
         }
@@ -3983,7 +3989,7 @@ impl Studio2 {
                 }
             }
             q.push(p);
-            let preview = Stroke::new(1.7, BLUE);
+            let preview = Stroke::new(1.7, ui.colors().accent);
             let n = needed(&self.tool);
             if n > 0
                 && ((n != usize::MAX && q.len() >= n) || (n == usize::MAX && q.len() >= 2))
@@ -4009,7 +4015,7 @@ impl Studio2 {
                                 .take(180)
                                 .collect::<String>(),
                             FontId::proportional(13.),
-                            Color32::DARK_RED,
+                            ui.colors().error,
                             bounds.width().clamp(1., 320.),
                         );
                         let at = (screen(p) + vec2(9., 38.))
@@ -4020,7 +4026,7 @@ impl Studio2 {
                             3.,
                             Color32::WHITE,
                         );
-                        paint.galley(at, message, Color32::DARK_RED);
+                        paint.galley(at, message, ui.colors().error);
                     }
                 }
             } else {
@@ -4062,7 +4068,7 @@ impl Studio2 {
                         (p[1] - a[1]).atan2(p[0] - a[0]).to_degrees()
                     ),
                     FontId::monospace(13.),
-                    BLUE,
+                    ui.colors().accent,
                 );
                 let size = readout.size();
                 let cursor = screen(p);
@@ -4073,8 +4079,8 @@ impl Studio2 {
                 let area = Rect::from_min_size(at.min(bounds.max - size).max(bounds.min), size);
                 let area = display::place_id(area, bounds, &used);
                 if bounds.contains_rect(area) && !used.iter().any(|r| r.intersects(area)) {
-                    paint.rect_filled(area.expand(1.), 2., Color32::from_white_alpha(232));
-                    paint.galley(area.min, readout, BLUE);
+                    paint.rect_filled(area.expand(1.), 2., paint.colors().panel.gamma_multiply(232. / 255.));
+                    paint.galley(area.min, readout, ui.colors().accent);
                 }
             }
             if let Some(live) = &self.live {
@@ -4099,7 +4105,7 @@ impl Studio2 {
             }
             paint.circle_filled(screen(p), 4., hot);
         }
-        if let Some((pos,text))=guidance{paint.galley(pos,text,MUTED);}
+        if let Some((pos,text))=guidance{paint.galley(pos,text,ui.colors().muted);}
         self.draw_fields(ui, paint, bounds, o, z, &mut used, settings);
     }
 }
@@ -4191,6 +4197,9 @@ impl Draft {
         }
     }
     pub(super) fn sketch_keys(&mut self, ctx: &Context) {
+        if self.studio.as_ref().is_some_and(|a| a.editing.is_some()) {
+            return;
+        }
         let submit = ctx.input(|i| i.events.iter().any(|e| matches!(e,
             Event::Key { key: Key::Enter, pressed: true, repeat: false, modifiers, .. }
                 if modifiers.is_none()
@@ -4460,7 +4469,7 @@ impl Editor {
             {
                 a.search.open();
             }
-            ui.label(RichText::new(&a.scene.status).color(TEAL));
+            ui.label(RichText::new(&a.scene.status).color(ui.colors().accent));
         });
         a.ribbon(ui);
         if let Some(b) = &mut d.spec.book {
@@ -4688,6 +4697,7 @@ impl Studio2 {
 
     fn insert_projection(&mut self, b: &mut Book, mut indices: Vec<usize>) {
         let level = (self.tool == "@intersect").then_some(self.level);
+        let model_edge = self.tool == "@project";
         if self.associative
             && let Some(source) = self.projected_from
         {
@@ -4732,7 +4742,7 @@ impl Studio2 {
             for (j, edge) in indices.into_iter().enumerate() {
                 b.links.push(Link {
                     sketch_curve: None,
-                    model_edge: false,
+                    model_edge,
                     source_id: self.source_id,
                     frozen: false,
                     level,
@@ -4749,6 +4759,14 @@ impl Studio2 {
 }
 impl Profile {
     pub(super) fn ready(&self, done: &[bool]) -> Result<bool> {
+        for f in &self.features {
+            if f.pull.as_ref().and_then(|p| p.source).is_none() && !f.profile().ready(done)? {
+                return Ok(false);
+            }
+        }
+        if self.shared.is_some() {
+            return Ok(true);
+        }
         if let Some(i) = self
             .book
             .as_ref()
@@ -4756,11 +4774,6 @@ impl Profile {
             && !done.get(i).copied().ok_or("Не найдено опорное тело")?
         {
             return Ok(false);
-        }
-        for f in &self.features {
-            if !f.profile().ready(done)? {
-                return Ok(false);
-            }
         }
         for l in self
             .book
@@ -4864,10 +4877,15 @@ impl Profile {
             let mut p = f.profile();
             p.mount = Some(f.frame);
             p.component.pose = self.component.pose;
-            if p.update_links_inner(doc, f.pull.as_ref().and_then(|v| v.source).is_none())? {
+            if p.update_links_inner(doc, f.pull.as_ref().and_then(|v| v.source).is_none()).map_err(|e|binding::locate(e,[self.model_id,f.id]))? {
                 f.book = p.book;
                 changed = true
             }
+        }
+        // All projections of an inherited journal were already resolved in
+        // the source frame. Replaying in a consumer frame moves their edges.
+        if !own_sketch {
+            return Ok(changed);
         }
         let Some(b) = &mut self.book else {
             return Ok(changed);
@@ -4886,15 +4904,11 @@ impl Profile {
                 changed = true
             }
         }
-        // A shared extrusion already inherited its evaluated sketch. Projecting
-        // it a second time in the component frame would displace its edges.
-        if own_sketch {
-            let world = self.component.pose.compose(assembly::Pose::from_frame(frame)).frame();
-            changed |= b.update_sketch_projections(doc, &preview3d::canvas_frame(world, b.frame, self.offset))?;
-        }
+        let world = self.component.pose.compose(assembly::Pose::from_frame(frame)).frame();
+        changed |= b.update_sketch_projections(doc, &preview3d::canvas_frame(world, b.frame, self.offset))?;
         let frame = preview3d::canvas_frame(frame, b.frame, self.offset);
         let mut sources = std::collections::BTreeMap::new();
-        for l in b.links.iter_mut().filter(|l| !l.frozen && l.sketch_curve.is_none()) {
+        for (index,l) in b.links.iter_mut().enumerate().filter(|(_,l)| !l.frozen && l.sketch_curve.is_none()) {
             if l.source_id != 0
                 && doc
                     .parts
@@ -4903,10 +4917,10 @@ impl Profile {
             {
                 return Err("Изменился идентификатор источника проекции".into());
             }
-            let key = (l.source, l.level.map(f64::to_bits), l.model_edge);
+            let key = (l.source, l.level.map(f64::to_bits), l.model_edge, l.count);
             if let std::collections::btree_map::Entry::Vacant(e) = sources.entry(key) {
                 if l.model_edge {
-                    let paths = projection::linked_paths(doc, l.source, &frame)?;
+                    let paths = projection::linked_paths(doc, l.source, &frame, Some(l.count))?;
                     e.insert((paths, references::Matches::default()));
                 } else {
                     let mut a = Studio2::new(Tool::Poly);
@@ -4923,7 +4937,11 @@ impl Profile {
                 .get_mut(&key)
                 .ok_or("Нет проекции")?;
             let op = b.ops.get_mut(l.op).ok_or("Повреждена ссылка проекции")?;
-            changed |= matches.rebind(l, op, paths)?;
+            changed |= matches.rebind(l, op, paths).map_err(|e|{
+                if l.model_edge {
+                    binding::mark(binding::Slot::Projection(index,doc.parts[l.source].spec.model_id),e)
+                }else{e}
+            })?;
         }
         Ok(changed)
     }
@@ -5507,6 +5525,8 @@ impl Studio2 {
     ) -> Vec<String> {
         let mut ids = Vec::new();
         let mut change = None;
+        let mut clicked = None;
+        let inserting = self.accepts_dimension_reference();
         let mut captions = Vec::new();
         let screen = |x: f64, y: f64| o + vec2(x as f32, -y as f32) * z;
         let px = 1. / z as f64;
@@ -5532,7 +5552,7 @@ impl Studio2 {
                 };
                 let mut half = first.pos;
                 let size = paint
-                    .layout_no_wrap(text.clone(), FontId::proportional(14.), INK)
+                    .layout_no_wrap(text.clone(), FontId::proportional(14.), ui.colors().ink)
                     .size()
                     + vec2(12., 7.);
                 half.x = px * size.x as f64 / 2.;
@@ -5547,6 +5567,8 @@ impl Studio2 {
                 let mut pos = area.center();
                 let hint = if c.driven {
                     "Справочный размер · только чтение".into()
+                } else if inserting {
+                    format!("Вставить в формулу · {}", n.map_or("", String::as_str))
                 } else {
                     format!(
                         "{} = {} · двойной щелчок для изменения",
@@ -5558,7 +5580,9 @@ impl Studio2 {
                     .interact(
                         area,
                         ui.id().with(("sk_dim", &c.id)),
-                        if self.filters[2] {
+                        if self.filters[2] && inserting {
+                            Sense::click()
+                        } else if self.filters[2] {
                             Sense::click_and_drag()
                         } else {
                             Sense::hover()
@@ -5575,11 +5599,11 @@ impl Studio2 {
                 at.y = (o.y - pos.y) as f64 * px;
                 layout = sketch::dim_layout(&f, Some(sketch::encode_text(&f, at)), px, half);
                 let col = if res.hovered() {
-                    BLUE
+                    ui.colors().accent
                 } else if c.driven {
-                    MUTED
+                    ui.colors().muted
                 } else {
-                    Color32::from_rgb(49, 99, 193)
+                    ui.colors().pair(Color32::from_rgb(49, 99, 193), Color32::from_rgb(149, 199, 255))
                 };
                 if !display::radial_leader(paint,&f,o,z,Rect::from_center_size(pos,area.size()),col){
                     for path in layout.lines {
@@ -5605,19 +5629,8 @@ impl Studio2 {
                         ));
                     }
                 }
-                if res.double_clicked()
-                    && !c.driven
-                    && let (Some(n), Some(expr)) = (n, expr)
-                {
-                    self.editing = Some((n.clone(), expr.into()));
-                    self.report.clear();
-                }
                 if res.clicked() {
-                    if let Some(i) = self.picks.iter().position(|k| k == &c.id) {
-                        self.picks.remove(i);
-                    } else {
-                        self.picks.push(c.id.clone())
-                    }
+                    clicked = Some((c.id.clone(), res.double_clicked()));
                 }
                 let mut center = pos;
                 if (res.dragged() || res.drag_stopped())
@@ -5638,11 +5651,14 @@ impl Studio2 {
             }
         }
         if !self.scene.xyz.is_empty() {
-            self.wire_labels(ui, paint, z, o);
+            self.wire_labels(ui, paint, z, o, &mut clicked);
+        }
+        if let Some((id, double)) = clicked {
+            self.click_dimension(ui.ctx(), id, double);
         }
         // Extension lines of subsequent dimensions must not cross earlier text.
         for (area, text, col) in captions {
-            paint.rect_filled(area, 3., Color32::WHITE);
+            paint.rect_filled(area, 3., ui.colors().panel);
             paint.text(
                 area.center(),
                 Align2::CENTER_CENTER,
@@ -5653,32 +5669,50 @@ impl Studio2 {
         }
         let mut close = false;
         if let Some((n, v)) = &mut self.editing {
+            // Start over the palette so the source dimensions remain clickable
+            // on a short canvas and at high display scaling.
             Window::new("Управляющий размер")
+                .default_pos(pos2(ui.ctx().screen_rect().right() - 248., paint.clip_rect().top() + 8.))
+                .default_size(vec2(216., 174.))
+                .max_width(216.)
                 .collapsible(false)
                 .resizable(false)
                 .show(ui.ctx(), |ui| {
-                    ui.label(n.as_str());
+                    ui.horizontal_wrapped(|ui| {
+                        ui.strong(n.as_str());
+                        if let Some(s) = &self.session {
+                            ui.label(dimension_input::preview(&s.doc, n, v));
+                        }
+                    });
+                    ui.small("Щёлкните размер, введите + и выберите второй.");
                     if !self.report.is_empty() {
-                        ui.colored_label(Color32::DARK_RED, diagnostics::message(&self.report));
+                        ui.colored_label(ui.colors().error, diagnostics::message(&self.report));
                     }
-                    let r = ui.add(TextEdit::singleline(v).id_salt("dimension_expression"));
+                    let r = ui.add(
+                        TextEdit::singleline(v)
+                            .id(dimension_input::field(n))
+                            .desired_width(210.)
+                            .char_limit(4096),
+                    );
                     if r.changed() && !self.report.is_empty() {
                         self.report.clear();
                         self.conflicts.clear();
                         self.feedback = Default::default();
                     }
-                    if ui.button("Перестроить").clicked()
-                        || r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
-                    {
-                        change = Some((
-                            "parameters.change",
-                            json!({"name":n,"expression":parameters::decimal(v)}),
-                        ));
-                        close = true
-                    }
-                    if ui.button("Отмена").clicked() {
-                        close = true
-                    }
+                    ui.horizontal(|ui| {
+                        if ui.button("Перестроить").clicked()
+                            || r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
+                        {
+                            change = Some((
+                                "parameters.change",
+                                json!({"name":n,"expression":parameters::decimal(v)}),
+                            ));
+                            close = true
+                        }
+                        if ui.button("Отмена").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                            close = true
+                        }
+                    });
                 });
         }
         if let Some((k, v)) = change

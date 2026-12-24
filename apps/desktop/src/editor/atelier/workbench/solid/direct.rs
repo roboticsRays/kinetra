@@ -1,8 +1,6 @@
 mod construction;
 use super::*;
 type Ref = (usize, [f64; 3]);
-const BORDER: Color32 = Color32::from_rgb(196, 214, 241);
-const TINT: Color32 = Color32::from_rgb(244, 248, 255);
 
 pub(super) struct Edit {
     key: &'static str,
@@ -176,7 +174,7 @@ impl Editor {
                     if (d.closed_shell || faces.contains(&h.id)) && line.len() > 1 {
                         p.add(Shape::line(
                             line.iter().map(xy).collect(),
-                            Stroke::new(1.7, BLUE),
+                            Stroke::new(1.7, p.colors().accent),
                         ));
                     }
                 }
@@ -225,7 +223,11 @@ impl Editor {
             self.texture = None;
         }
     }
+    pub(in crate::editor) fn direct_edit_active(&self) -> bool {
+        self.sk_ui.solid.direct.is_some()
+    }
     pub(in crate::editor) fn start_direct(&mut self, key: &'static str) {
+        if !self.begin_edit() { return; }
         self.cancel_model_tool();
         self.controls = Controls::default();
         self.sk_ui.solid.properties = false;
@@ -315,7 +317,7 @@ impl Editor {
                 17.
             },
             true,
-            INK,
+            ui.colors().ink,
         );
         if ib(
             ui,
@@ -345,7 +347,7 @@ impl Editor {
         .clicked();
         let bottom = a.bottom() - foot;
         for yy in [a.top() + head, bottom] {
-            ui.painter().hline(a.x_range(), yy, Stroke::new(1., LINE));
+            ui.painter().hline(a.x_range(), yy, Stroke::new(1., ui.colors().line));
         }
         let mut area = Rect::from_min_max(
             pos2(a.left(), a.top() + head + 1.),
@@ -362,7 +364,7 @@ impl Editor {
                 box_at(x, bottom - 49., w, 47.),
                 Label::new(
                     RichText::new(err)
-                        .color(Color32::from_rgb(208, 45, 68))
+                        .color(ui.colors().error)
                         .font(font(ui, 13., false)),
                 )
                 .wrap(),
@@ -384,9 +386,9 @@ impl Editor {
                         "offset_face"=>"Выберите грани одного тела. Тяните стрелку вдоль нормали. Для точной настройки удерживайте Shift.",
                         _=>d.prompt()
                     };
-                    let galley=form.ui.painter().layout(tip.into(),font(form.ui,13.,false),MUTED,w-49.);
-                    let r=form.next(galley.size().y+28.);form.ui.painter().rect_filled(r,6.,TINT);solid_icon(form.ui,"Info",r.min+vec2(20.,21.),16.);
-                    form.ui.painter().galley(r.min+vec2(38.,12.),galley,MUTED);
+                    let galley=form.ui.painter().layout(tip.into(),font(form.ui,13.,false),form.ui.colors().muted,w-49.);
+                    let r=form.next(galley.size().y+28.);form.ui.painter().rect_filled(r,6.,form.ui.colors().wash);solid_icon(form.ui,"Info",r.min+vec2(20.,21.),16.);
+                    form.ui.painter().galley(r.min+vec2(38.,12.),galley,form.ui.colors().muted);
                 }
                 form.ui.set_min_height(form.y-form.ui.min_rect().top()+10.);
             });
@@ -409,11 +411,11 @@ impl Editor {
                     if apply {
                         BLUE
                     } else {
-                        Color32::from_rgb(232, 238, 246)
+                        ui.colors().pair(Color32::from_rgb(232, 238, 246), ui.colors().active)
                     },
                 );
             } else {
-                outline(ui, a, 6., if res.hovered() { PALE } else { WHITE }, BORDER);
+                outline(ui, a, 6., if res.hovered() { ui.colors().active } else { ui.colors().panel }, ui.colors().border);
             }
             center(
                 ui,
@@ -422,11 +424,11 @@ impl Editor {
                 14.,
                 true,
                 if i == 1 {
-                    BLUE
+                    ui.colors().accent
                 } else if apply {
                     WHITE
                 } else {
-                    MUTED
+                    ui.colors().muted
                 },
             );
             if res.clicked() {
@@ -441,7 +443,9 @@ impl Editor {
             self.texture = None;
         } else if commit && apply {
             let mut result = *d.trial.take().unwrap();
-            if !d.shape() && let Err(err) = result.solve() {
+            if !d.shape() && let Err(err) = result.solve_edited_inputs() {
+                self.offer_binding(&*err);
+                d.dirty=true;
                 d.error = err.to_string();
                 self.sk_ui.solid.direct = Some(d);
                 return;
@@ -474,8 +478,8 @@ impl Form<'_> {
     }
     fn section(&mut self, t: &str, fold: &mut bool) -> bool {
         let r = self.next(if self.small { 34. } else { 46. });
-        left(self.ui, r.left_center() + vec2(0., 3.), t, 15., true, INK);
-        chev(self.ui, r.right_center() - vec2(9., 0.), !*fold, INK);
+        left(self.ui, r.left_center() + vec2(0., 3.), t, 15., true, self.ui.colors().ink);
+        chev(self.ui, r.right_center() - vec2(9., 0.), !*fold, self.ui.colors().ink);
         if hit(self.ui, r, ("fold", t), true).clicked() {
             *fold ^= true;
         }
@@ -486,7 +490,7 @@ impl Form<'_> {
         self.ui.painter().hline(
             self.x - 17. ..=self.x + self.w + 17.,
             self.y,
-            Stroke::new(1., LINE),
+            Stroke::new(1., self.ui.colors().line),
         );
         self.y += 4.;
     }
@@ -498,7 +502,7 @@ impl Form<'_> {
             name,
             if self.w < 300. { 12. } else { 13.5 },
             false,
-            MUTED,
+            self.ui.colors().muted,
         );
         r.min.x += if self.w < 300. { 96. } else { 115. };
         r
@@ -510,8 +514,8 @@ impl Form<'_> {
             self.ui,
             b,
             4.,
-            if *v { BLUE } else { WHITE },
-            if *v { BLUE } else { BORDER },
+            if *v { BLUE } else { self.ui.colors().panel },
+            if *v { self.ui.colors().accent } else { self.ui.colors().border },
         );
         if *v {
             check(self.ui, b.center(), WHITE);
@@ -522,7 +526,7 @@ impl Form<'_> {
             t,
             13.5,
             false,
-            NAVY,
+            self.ui.colors().ink,
         );
         if hit(self.ui, a, t, true).clicked() {
             *v ^= true;
@@ -532,7 +536,7 @@ impl Form<'_> {
     }
     fn choice(&mut self, name: &str, items: &[&str], sel: &mut usize) -> bool {
         let a = self.field(name);
-        outline(self.ui, a, 6., WHITE, BORDER);
+        outline(self.ui, a, 6., self.ui.colors().panel, self.ui.colors().border);
         let old = *sel;
         let res = hit(self.ui, a, ("option", name), true);
         left(
@@ -541,9 +545,9 @@ impl Form<'_> {
             items[old],
             if self.w < 300. { 11.5 } else { 13.5 },
             false,
-            INK,
+            self.ui.colors().ink,
         );
-        chev(self.ui, a.right_center() - vec2(16., 0.), false, NAVY);
+        chev(self.ui, a.right_center() - vec2(16., 0.), false, self.ui.colors().ink);
         let id = res.id.with("list");
         if res.clicked() {
             self.ui.memory_mut(|m| m.toggle_popup(id));
@@ -565,7 +569,7 @@ impl Form<'_> {
         if !d.refs.is_empty() {
             let x = centered(r.right_center() - vec2(17., 0.), 33.);
             r.max.x -= 39.;
-            outline(self.ui, x, 5., WHITE, BORDER);
+            outline(self.ui, x, 5., self.ui.colors().panel, self.ui.colors().border);
             if ib(self.ui, x, "X", "clear-ref", "Очистить выбор", false, 14.).clicked()
             {
                 e.clear_model_selection();
@@ -580,9 +584,9 @@ impl Form<'_> {
             r,
             5.,
             if d.full() || d.refs.is_empty() {
-                PALE
+                self.ui.colors().active
             } else {
-                TINT
+                self.ui.colors().wash
             },
             Color32::from_rgb(163, 202, 255),
         );
@@ -615,7 +619,7 @@ impl Form<'_> {
         }
         for &(i, _) in &d.refs {
             let a = self.next(36.);
-            self.ui.painter().rect_filled(a, 6., TINT);
+            self.ui.painter().rect_filled(a, 6., self.ui.colors().wash);
             solid_icon(self.ui, "box", a.left_center() + vec2(19., 0.), 16.);
             let mut s = e.doc.name(i);
             while width(self.ui, &s, 13., false) > a.width() - 46. {
@@ -627,7 +631,7 @@ impl Form<'_> {
                 &s,
                 13.,
                 false,
-                NAVY,
+                self.ui.colors().ink,
             );
         }
     }
@@ -636,7 +640,7 @@ impl Form<'_> {
         if reverse {
             let b = centered(r.right_center() - vec2(17., 0.), 34.);
             r.max.x -= 39.;
-            outline(self.ui, b, 5., WHITE, BORDER);
+            outline(self.ui, b, 5., self.ui.colors().panel, self.ui.colors().border);
             if ib(
                 self.ui,
                 b,
@@ -651,7 +655,7 @@ impl Form<'_> {
                 d.set(-d.number().unwrap_or_default());
             }
         }
-        outline(self.ui, r, 5., WHITE, BORDER);
+        outline(self.ui, r, 5., self.ui.colors().panel, self.ui.colors().border);
         number(self.ui, d, r, "panel", unit, true);
         for j in 0..2 {
             let b = box_at(
@@ -705,7 +709,7 @@ impl Form<'_> {
             if shell {
                 if !d.closed_shell && d.selected.len() <= 1 {
                     let r = self.field("Тип оболочки");
-                    outline(self.ui, r, 5., WHITE, LINE);
+                    outline(self.ui, r, 5., self.ui.colors().panel, self.ui.colors().line);
                     for (j, t) in ["Острые", "С радиусом"].iter().enumerate() {
                         let b = box_at(
                             r.left() + 3. + r.width() / 2. * j as f32,
@@ -715,7 +719,7 @@ impl Form<'_> {
                         );
                         let on = d.round == (j == 1);
                         if on {
-                            outline(self.ui, b, 4., PALE, BORDER);
+                            outline(self.ui, b, 4., self.ui.colors().active, self.ui.colors().border);
                         }
                         if self.w > 300. {
                             let glyph = if j == 0 { "hollow" } else { "softer" };
@@ -727,7 +731,7 @@ impl Form<'_> {
                             t,
                             if self.w > 300. { 12.5 } else { 11. },
                             on,
-                            if on { BLUE } else { NAVY },
+                            if on { self.ui.colors().accent } else { self.ui.colors().ink },
                         );
                         if hit(self.ui, b, ("round", j), true).clicked() {
                             d.round = j == 1;
@@ -767,7 +771,7 @@ impl Form<'_> {
         let mut next = index;
         if self.section("Тип геометрии", &mut d.folded[0]) {
             let r = self.next(38.);
-            outline(self.ui, r, 5., WHITE, LINE);
+            outline(self.ui, r, 5., self.ui.colors().panel, self.ui.colors().line);
             for (j, (g, t)) in [
                 ("plane3", "Плоскость"),
                 ("axis3", "Ось"),
@@ -783,7 +787,7 @@ impl Form<'_> {
                     r.height() - 6.,
                 );
                 if index == j {
-                    outline(self.ui, b, 5., PALE, BORDER);
+                    outline(self.ui, b, 5., self.ui.colors().active, self.ui.colors().border);
                 }
                 solid_icon(self.ui, g, b.left_center() + vec2(13., 0.), 16.);
                 center(
@@ -792,7 +796,7 @@ impl Form<'_> {
                     t,
                     if self.w > 300. { 13. } else { 11. },
                     index == j,
-                    if index == j { BLUE } else { NAVY },
+                    if index == j { self.ui.colors().accent } else { self.ui.colors().ink },
                 );
                 if hit(self.ui, b, ("geom", j), true).clicked() {
                     next = j;
@@ -846,7 +850,7 @@ fn number(ui: &mut Ui, d: &mut Edit, r: Rect, id: &str, unit: &str, spin: bool) 
             .id_source(("direct", id))
             .margin(1)
             .font(f)
-            .text_color(if spin { INK } else { BLUE })
+            .text_color(if spin { ui.colors().ink } else { ui.colors().accent })
             .horizontal_align(if spin { Align::Min } else { Align::Center })
             .vertical_align(Align::Center)
             .frame(false),
@@ -854,7 +858,7 @@ fn number(ui: &mut Ui, d: &mut Edit, r: Rect, id: &str, unit: &str, spin: bool) 
     if res.changed() {
         d.dirty = true;
     }
-    center(ui, pos2(to - 15., r.center().y), unit, 12., false, MUTED);
+    center(ui, pos2(to - 15., r.center().y), unit, 12., false, ui.colors().muted);
 }
 
 impl Editor {
@@ -909,11 +913,11 @@ impl Editor {
             if let Some((path, len)) = best {
                 let c = path[path.len() / 2];
                 p.add(Shape::line(path.clone(), Stroke::new(4.5, WHITE)));
-                p.add(Shape::line(path, Stroke::new(2.5, BLUE)));
-                let galley = p.layout_no_wrap(format!("≈ {len:.2} мм"), font(ui, 13., true), BLUE);
+                p.add(Shape::line(path, Stroke::new(2.5, ui.colors().accent)));
+                let galley = p.layout_no_wrap(format!("≈ {len:.2} мм"), font(ui, 13., true), ui.colors().accent);
                 let a = Rect::from_center_size(c - vec2(0., 18.), galley.size());
-                p.rect_filled(a.expand(4.), 3., WHITE);
-                p.galley(a.min, galley, BLUE);
+                p.rect_filled(a.expand(4.), 3., ui.colors().panel);
+                p.galley(a.min, galley, ui.colors().accent);
             }
         }
         let show = self.origin_visible();
@@ -940,13 +944,13 @@ impl Editor {
                     Align2::LEFT_TOP,
                     t,
                     font(ui, 13., true),
-                    Color32::from_rgb(166, 89, 0),
+                    ui.colors().warning,
                 );
             }
             for (axis, name, color) in [
                 (0, "X", Color32::from_rgb(249, 68, 93)),
-                (1, "Y", GREEN),
-                (2, "Z", BLUE),
+                (1, "Y", ui.colors().good),
+                (2, "Z", ui.colors().accent),
             ] {
                 let a = xy(std::array::from_fn(|i| {
                     origin[i] + dirs[axis][i] * l * 1.35
@@ -955,7 +959,7 @@ impl Editor {
                 p.extend(Shape::dashed_line(&[a, b], Stroke::new(1.6, color), 7., 4.));
                 p.text(a, Align2::CENTER_BOTTOM, name, font(ui, 14., true), color);
             }
-            p.circle(xy(origin), 4., BLUE, Stroke::new(1.5, WHITE));
+            p.circle(xy(origin), 4., ui.colors().accent, Stroke::new(1.5, WHITE));
         }
         let Some(d) = &mut self.sk_ui.solid.direct else {
             return;
@@ -992,16 +996,16 @@ impl Editor {
                     .collect::<Vec<_>>();
                 if !shell {
                     let a = line[0];
-                    p.line_segment([a - shift, a], Stroke::new(1.3, BLUE));
+                    p.line_segment([a - shift, a], Stroke::new(1.3, ui.colors().accent));
                 }
-                p.add(Shape::line(line, Stroke::new(2., BLUE)));
+                p.add(Shape::line(line, Stroke::new(2., ui.colors().accent)));
             }
             if shell && v > 0. {
                 let end = start + vec2(0., v as f32 * scale);
-                p.line_segment([start, end], Stroke::new(2., BLUE));
+                p.line_segment([start, end], Stroke::new(2., ui.colors().accent));
                 p.line_segment(
                     [end - vec2(6., 0.), end + vec2(6., 0.)],
-                    Stroke::new(2., BLUE),
+                    Stroke::new(2., ui.colors().accent),
                 );
             }
         }
@@ -1026,7 +1030,7 @@ impl Editor {
             4.,
             3.,
         ));
-        p.circle(start, 4.7, BLUE, Stroke::new(1.6, WHITE));
+        p.circle(start, 4.7, ui.colors().accent, Stroke::new(1.6, WHITE));
         p.add(Shape::convex_polygon(
             vec![arrow[0], arrow[1], arrow[5], arrow[6]],
             BLUE,
@@ -1082,11 +1086,11 @@ impl Editor {
         let a = box_at(x, y - 18., 136., 36.);
         p.extend(Shape::dashed_line(
             &[tip, a.left_center()],
-            Stroke::new(1., BLUE),
+            Stroke::new(1., ui.colors().accent),
             4.,
             3.,
         ));
-        outline(ui, a, 7., WHITE, BLUE);
+        outline(ui, a, 7., ui.colors().panel, ui.colors().accent);
         solid_icon(ui, "Ruler", a.left_center() + vec2(13., 0.), 14.);
         number(ui, d, a, "inline", "мм", false);
     }

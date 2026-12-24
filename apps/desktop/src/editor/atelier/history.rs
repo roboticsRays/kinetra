@@ -360,7 +360,7 @@ impl Studio2 {
                                                 * z
                                     })
                                     .collect(),
-                                Stroke::new(1.3, BLUE),
+                                Stroke::new(1.3, ui.colors().accent),
                             ));
                         }
                     }

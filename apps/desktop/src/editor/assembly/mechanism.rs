@@ -149,19 +149,9 @@ impl Document {
         }
         let mut s = self.parts[i].spec.clone();
         let m = &mut s.component.mates[k];
-        let mut plan = Plan {
-            values: m.coordinates(),
-            limits: m.ranges(),
-            screw: m.info.screw,
-        };
-        plan.values[j] = v;
-        if let Some(lead) = plan.screw {
-            plan.values[1] = lead.angle(v);
-        }
-        m.value = plan.values[0];
-        m.info.rotation = plan.rotation(m.kind);
-        m.info.plane = m.info.plane.map(|p| p.with_plan(plan));
-        m.info.ball = m.info.ball.map(|b| b.with_plan(plan));
+        let mut values = m.coordinates();
+        values[j] = v;
+        m.assign(values);
         m.check_limits()?;
         if (m.coordinates()[j] - v).abs() > 1e-7 {
             return Err(format!("{} · превышен предел движения", self.name(i)).into());
@@ -180,11 +170,11 @@ impl Document {
         for &(id, v) in axes {
             d.set_axis(id, v)?;
         }
-        d.solve_segment(self, previous)?;
+        d.solve_segment(self, previous, axes, false)?;
         Ok(d)
     }
     // Propagate increments in either direction, preserving the initial phase.
-    fn propagate(&mut self, start: &Document) -> Result<()> {
+    pub(super) fn propagate(&mut self, start: &Document) -> Result<()> {
         let mut queue = vec![];
         for link in &self.views.mechanism.links {
             for ch in link.ends {
@@ -228,21 +218,36 @@ impl Document {
         Ok(())
     }
     pub(super) fn solve_movement(&mut self, start: &Document) -> Result<()> {
-        self.solve_segment(start, start)
+        self.solve_segment(start, start, &[], false)
     }
-    fn solve_segment(&mut self, original: &Document, start: &Document) -> Result<()> {
+    pub(super) fn solve_return(&mut self, start:&Document) -> Result<()> {
+        self.solve_segment(start, start, &[], true)
+    }
+    fn solve_segment(&mut self, original: &Document, start: &Document, axes: &[(AxisId, f64)], restoring:bool) -> Result<()> {
+        let contacts = self.views.mechanism.all || self.views.mechanism.enabled;
+        // Parameter edits and the drive dialog provide a changed document,
+        // while handle drags provide explicit axes. Record both before solving.
+        let inferred;
+        let axes = if contacts && axes.is_empty() {
+            inferred = original.channels().into_iter().filter_map(|id @ (i,k,j)| {
+                let q = self.parts.get(i)?.spec.component.mates.get(k)?.coordinates()[j];
+                ((q - original.coordinate(id)).abs() > 1e-10).then_some((id,q))
+            }).collect::<Vec<_>>();
+            inferred.as_slice()
+        } else { axes };
         if !self.views.mechanism.links.is_empty() {
             self.propagate(original)?;
         }
-        self.solve_pose(original)?;
-        let cfg = &self.views.mechanism;
-        if !cfg.all && !cfg.enabled {
+        self.solve_trial(None, Some((original, start, if restoring {&[]} else {axes})))?;
+        if !contacts {
             return Ok(());
         }
         // Check the path, not only the final pose (including a complete revolution).
         let mut changes = vec![];
         let mut steps = 1;
         for id @ (i, k, j) in start.channels() {
+            // Only interpolate the drives. Passive coordinates on a closed
+            // mechanism follow a curved path and must be solved at each step.
             let Some(m) = self
                 .parts
                 .get(i)
@@ -255,7 +260,9 @@ impl Document {
             if delta.abs() > 1e-9 {
                 steps = steps
                     .max((delta.abs() / if m.kind.angular(j) { 4. } else { 1. }).ceil() as usize);
-                changes.push((id, from, delta));
+                if axes.iter().any(|&(axis,_)|axis==id) {
+                    changes.push((id, from, delta));
+                }
             }
         }
         let steps = steps.min(120);
@@ -268,7 +275,17 @@ impl Document {
             for &(id, from, delta) in &changes {
                 d.set_axis(id, from + delta * n as f64 / steps as f64)?;
             }
-            d.solve_pose(start)?;
+            if !d.views.mechanism.links.is_empty() {
+                d.propagate(start)?;
+            }
+            if restoring {
+                // A captured pose specifies all coordinates, including the
+                // passive ones. Project each intermediate guess onto the loop.
+                let guess=d.clone();
+                d.solve_pose(&guess)?;
+            } else {
+                d.solve_trial(None, Some((start, &previous, axes)))?;
+            }
             d.check_contacts(&previous)?;
             previous = d;
         }

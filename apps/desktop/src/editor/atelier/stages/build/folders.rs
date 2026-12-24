@@ -75,6 +75,7 @@ impl Build {
     pub(in crate::editor) fn model_group(&self,id:u64)->Option<(u64,&str)>{
         self.folders.iter().find(|(_,f)|f.entries.contains(&Base(id))).map(|(key,f)|(*key,f.name.as_str()))
     }
+    #[cfg(test)]
     pub(in crate::editor) fn model_folder(&mut self, n:u64, name:&str, members:&[u64]){
         self.folders.insert(n,Folder{name:name.into(),parent:None,entries:members.iter().copied().map(Base).collect()});
     }

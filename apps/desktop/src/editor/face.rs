@@ -43,15 +43,85 @@ pub(super) struct Feature {
     pub frame: Basis,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub witness: Option<Pt>,
+    // Only a verified outer support can follow a parallel displacement.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outer_support: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reserve: Option<Box<PatchSamples>>,
     pub cut: bool,
     pub tool: Tool,
     pub points: Vec<Pt>,
     pub depth: f64,
 }
 impl Feature {
+    pub(super) fn base_plane(&self, base: &Mesh) -> Option<f64> {
+        (self.pull.is_none() && self.witness.is_some())
+            .then(|| PlaneAnchor::extent(base, self.frame[2]))
+    }
+
+    pub(super) fn refresh_support(&mut self, mesh: &Mesh, base: Option<f64>, earlier:&[Self], suppressed:&[usize]) -> Result<()> {
+        let [u,v,n,o]=self.frame;
+        let producer=self.reserve.as_ref().and_then(|s|s.cap);
+        let caps=|| earlier.iter().enumerate().filter(|(i,f)| {
+            !suppressed.contains(i) && f.pull.is_none() && dot(n,f.frame[2])>0.999999
+        }).map(|(_,f)|f);
+        let level=|f:&Self| dot(n,f.frame[3])+if f.cut{-f.depth}else{f.depth};
+        let delta=if let Some(id)=producer {
+            let parent=caps().find(|f| f.id==id).ok_or("Недоступен шаг, создавший торец. Выберите новую грань")?;
+            level(parent)-dot(n,o)
+        }else if self.outer_support {
+            base.map_or(0.,|extent|extent-dot(n,o))
+        }else{0.};
+        let next=if delta.abs()>1e-5 {
+            [u,v,n,std::array::from_fn(|i|o[i]+delta*n[i])]
+        }else{self.frame};
+        let (support,w)=if let Some(w)=self.witness {
+            let (support,w)=Support::recover(mesh,next,w,None,self.reserve.as_deref())?;
+            (support,Some(w))
+        }else{
+            (Support::restore(mesh,next,None)?,None)
+        };
+        let outer=producer.is_none() && base.is_some_and(|extent|(extent-dot(n,next[3])).abs()<1e-5);
+        let mut cap=producer;
+        if !outer && cap.is_none() && !earlier.is_empty() && let Some([a,b])=w.or_else(||support.witness()) {
+            let point:V=std::array::from_fn(|i|next[3][i]+a*u[i]+b*v[i]);
+            let mut candidates=caps().filter(|f|(level(f)-dot(n,point)).abs()<1e-5 && f.inside_cap(point));
+            if let Some(parent)=candidates.next() && candidates.next().is_none(){cap=Some(parent.id);}
+        }
+        let point=if cap.is_some(){w.or_else(||support.witness())}else{w};
+        if let Some(p)=point {
+            if self.reserve.is_none() || self.witness!=point {self.reserve=Some(Box::new(support.samples(p)));}
+            if let Some(samples)=&mut self.reserve {samples.cap=cap;}
+        }
+        self.witness=point;
+        self.frame=next;
+        self.outer_support=outer;
+        Ok(())
+    }
+
+    fn inside_cap(&self,p:V)->bool {
+        // Old face sketches store their contour directly. Do not infer the
+        // inside of a sketch with islands from its bounding rectangle.
+        if self.book.is_some() || self.points.len()<2 {return false;}
+        let [u,v,_,o]=self.frame;
+        let [x,y]=[dot(u,sub(p,o)),dot(v,sub(p,o))];
+        if self.tool==Tool::Circle {
+            let [a,b]=self.points[0];
+            return (x-a).hypot(y-b)<(self.points[1][0]-a).hypot(self.points[1][1]-b)-1e-6;
+        }
+        let path=self.profile().outline();
+        path.iter().zip(path.iter().cycle().skip(1)).fold(false,|inside,(&[a,b],&[c,d])|{
+            inside ^ ((b>y)!=(d>y) && x<a+(c-a)*(y-b)/(d-b))
+        })
+    }
+
     pub fn name(&self) -> &'static str {
         if self.pull.as_ref().is_some_and(|p| p.is_revolve()) {
-            return if self.cut { "Вырез вращением" } else { "Добавление вращением" };
+            return if self.cut {
+                "Вырез вращением"
+            } else {
+                "Добавление вращением"
+            };
         }
         if self.cut {
             "Вырез"
@@ -74,6 +144,8 @@ impl Feature {
 // local frame so rigid motion does not change the identity of a patch.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(in crate::editor) struct PlaneAnchor {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reserve: Option<Box<PatchSamples>>,
     frame: Basis,
     witness: Pt,
     outer: bool,
@@ -90,6 +162,12 @@ fn valid_frame(frame: Basis) -> bool {
         || dot(cross(u, v), normal) < 0.999999)
 }
 impl PlaneAnchor {
+    pub(in crate::editor) fn original_at(&self, point: Option<V>) -> bool {
+        let [u, v, _, o] = self.frame;
+        let [x, y] = self.witness;
+        point
+            .is_some_and(|p| topology::same(p, std::array::from_fn(|j| o[j] + x * u[j] + y * v[j])))
+    }
     pub(in crate::editor) fn valid(&self) -> bool {
         valid_frame(self.frame) && self.witness.iter().all(|v| v.is_finite())
     }
@@ -101,6 +179,11 @@ impl PlaneAnchor {
     }
     pub(in crate::editor) fn capture(m: &Mesh, id: u32) -> Result<Self> {
         Self::capture_at(m, id, None)
+    }
+    pub(in crate::editor) fn capture_mount(m: &Mesh, id: u32) -> Result<Self> {
+        let mut mount = Self::capture(m, id)?;
+        mount.reserve = None;
+        Ok(mount)
     }
     pub(in crate::editor) fn capture_at(m: &Mesh, id: u32, at: Option<V>) -> Result<Self> {
         let s = Support::pick(m, id)?;
@@ -117,6 +200,7 @@ impl PlaneAnchor {
         };
         Ok(Self {
             frame: s.frame,
+            reserve: at.is_none().then(|| Box::new(s.samples(witness))),
             witness,
             outer: (Self::extent(m, n) - dot(n, o)).abs() < 1e-5,
         })
@@ -132,8 +216,13 @@ impl PlaneAnchor {
         } else {
             None
         };
-        let patch = Support::restore_mount(m, self.frame, Some(self.witness), shifted)?;
-        let [x, y] = self.witness;
+        let (patch, [x, y]) = Support::recover(
+            m,
+            self.frame,
+            self.witness,
+            shifted,
+            self.reserve.as_deref(),
+        )?;
         let q = std::array::from_fn(|i| patch.frame[3][i] + u[i] * x + v[i] * y);
         Ok((patch.id, q))
     }
@@ -148,7 +237,75 @@ pub(super) struct Support {
 fn side(a: Pt, b: Pt, p: Pt) -> f64 {
     (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
 }
+// Spare witnesses are generated only on material of the original trimmed
+// face. The user's explicit mate point must never slide to a spare witness.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub(in crate::editor) struct PatchSamples {
+    original: Pt,
+    points: Vec<Pt>,
+    // An extrusion end belongs to its producing stage, not to the stock's
+    // extreme plane. Remember the producer only after a unique match.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    cap:Option<u64>,
+}
 impl Support {
+    fn samples(&self, original: Pt) -> PatchSamples {
+        let mut lo = [f64::INFINITY; 2];
+        let mut hi = [f64::NEG_INFINITY; 2];
+        for p in self.patches.iter().flatten() {
+            for j in 0..2 {
+                lo[j] = lo[j].min(p[j]);
+                hi[j] = hi[j].max(p[j]);
+            }
+        }
+        let mut points = Vec::new();
+        for x in [0.2, 0.5, 0.8] {
+            for y in [0.2, 0.5, 0.8] {
+                let p = std::array::from_fn(|j| lo[j] + [x, y][j] * (hi[j] - lo[j]));
+                if self.contains(p) {
+                    points.push(p);
+                }
+            }
+        }
+        PatchSamples { original, points, cap:None }
+    }
+
+    fn recover(
+        m: &Mesh,
+        frame: Basis,
+        w: Pt,
+        shifted: Option<Basis>,
+        reserve: Option<&PatchSamples>,
+    ) -> Result<(Self, Pt)> {
+        let error = match Self::restore_mount(m, frame, Some(w), shifted) {
+            Ok(patch) => return Ok((patch, w)),
+            Err(e) => e,
+        };
+        let Some(samples) =
+            reserve.filter(|s| topology::same(s.original, w) && s.points.len() <= 9)
+        else {
+            return Err(error);
+        };
+        // A new hole may consume a generated witness. Require independent
+        // corroboration on one surviving patch, never vote across islands.
+        let mut chosen = None;
+        let mut count = 0;
+        for &q in &samples.points {
+            if let Ok(patch) = Self::restore_mount(m, frame, Some(q), shifted) {
+                if let Some((ref prev, _)) = chosen {
+                    let prev: &Support = prev;
+                    if prev.id != patch.id {
+                        return Err(error);
+                    }
+                } else {
+                    chosen = Some((patch, q));
+                }
+                count += 1;
+            }
+        }
+        chosen.filter(|_| count >= 2).ok_or(error)
+    }
+
     pub fn pick(m: &Mesh, id: u32) -> Result<Self> {
         // Largest triangle avoids near-degenerate normals along circular boundaries.
         let [a, b, c] = triangles(m, id)
@@ -193,13 +350,27 @@ impl Support {
         let patches = triangles(m, id)
             .map(|t| t.map(|p| [dot(u, sub(p, o)), dot(v, sub(p, o))]))
             .collect();
-        let edges = m.edges.iter().zip(&m.edge_faces).enumerate()
+        let edges = m
+            .edges
+            .iter()
+            .zip(&m.edge_faces)
+            .enumerate()
             .filter(|(i, (_, faces))| faces.contains(&id) && m.seams.get(*i) != Some(&true))
-            .map(|(_, (edge, _))| edge.iter().map(|q| {
-                let d = sub([q.x, q.y, q.z], o);
-                [dot(u, d), dot(v, d)]
-            }).collect()).collect();
-        Self { id, frame, patches, edges }
+            .map(|(_, (edge, _))| {
+                edge.iter()
+                    .map(|q| {
+                        let d = sub([q.x, q.y, q.z], o);
+                        [dot(u, d), dot(v, d)]
+                    })
+                    .collect()
+            })
+            .collect();
+        Self {
+            id,
+            frame,
+            patches,
+            edges,
+        }
     }
     // The projected bounding box centre can be in a hole. Keep an interior
     // point of the selected face in its own coordinates, independent of mesh IDs.
@@ -235,7 +406,9 @@ impl Support {
         let witness = [dot(delta, frame[0]), dot(delta, frame[1])];
         Self::restore(base, frame, Some(witness))?;
         op.frame = frame;
+        op.outer_support = false;
         op.witness = Some(witness);
+        op.reserve = None;
         Ok(())
     }
     // A witness on a cut edge no longer identifies material on both sides.
@@ -327,7 +500,7 @@ impl Support {
             return Err("Найдено несколько граней в плоскости опоры. Уточните опору".into());
         }
         Err(
-            "Опорная плоскость изменилась. Отмените изменение или удалите зависимую операцию."
+            "Опорная плоскость изменилась. Выберите новую грань."
                 .into(),
         )
     }
@@ -369,6 +542,9 @@ impl Profile {
 }
 impl Editor {
     pub(super) fn start_face(&mut self, cut: bool, tool: Tool) {
+        if !self.begin_edit() {
+            return;
+        }
         let (Some(support), Some(i)) = (self.face.clone(), self.doc.selected) else {
             return;
         };
@@ -387,6 +563,7 @@ impl Editor {
         self.message.clear();
     }
     pub(super) fn revise(&mut self, i: usize, slot: usize, remove: bool) -> Result<()> {
+        self.take_edit()?;
         if !remove && self.doc.parts[i].spec.features[slot].pull.is_some() {
             self.begin_pull(Some((i, Some(slot))));
             return Ok(());
@@ -431,6 +608,8 @@ impl Editor {
         if let Some(fd) = &d.on_face {
             let mut p = self.doc.parts[d.index.unwrap()].spec.clone();
             let op = Feature {
+                outer_support: false,
+                reserve: None,
                 pull: p.features.get(fd.slot).and_then(|f| f.pull.clone()),
                 id: p.features.get(fd.slot).map_or(0, |f| f.id),
                 book: d.spec.book.clone(),
@@ -535,6 +714,40 @@ mod tests {
         e.commit();
         assert!(e.draft.is_some());
         assert_eq!(e.doc.parts[0].spec.features.len(), 1);
+    }
+    #[test]
+    fn topology_generated_witness_survives_a_hole_but_an_explicit_pivot_does_not() -> Result<()> {
+        let mut spec = Profile {
+            tool: Tool::Rect,
+            points: vec![[0., 0.], [60., 60.]],
+            depth: 10.,
+            ..Default::default()
+        };
+        let part = spec.clone().make()?;
+        let face = upper(part.local());
+        let anchor = PlaneAnchor::capture(part.local(), face.id)?;
+        let (_, point) = anchor.resolve_point(part.local())?;
+        let explicit = PlaneAnchor::capture_at(part.local(), face.id, Some(point))?;
+        let [x, y] = anchor.witness;
+        spec.features.push(Feature {
+            id: 1,
+            outer_support: false,
+            reserve: None,
+            witness: Some([0., 0.]),
+            frame: face.frame,
+            pull: None,
+            book: None,
+            rules: vec![],
+            cut: true,
+            tool: Tool::Circle,
+            points: vec![[x, y], [x + 2., y]],
+            depth: 5.,
+        });
+        let cut = spec.make()?;
+        let saved: PlaneAnchor = serde_json::from_slice(&serde_json::to_vec(&anchor)?)?;
+        assert_eq!(saved.resolve(cut.local())?, upper(cut.local()).id);
+        assert!(explicit.resolve(cut.local()).is_err());
+        Ok(())
     }
     #[test]
     fn distinct_coplanar_faces_use_saved_interior_point() {
@@ -664,6 +877,8 @@ mod tests {
             })
             .unwrap();
         spec.features.push(Feature {
+            outer_support: false,
+            reserve: None,
             pull: None,
             id: 0,
             book: None,

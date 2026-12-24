@@ -1,6 +1,162 @@
 //! Exercise every handle on the same pair of sketch-based parts, in memory.
 use super::*;
 
+// Each station is a closed slider-crank, with two rigid pin caps. The
+// crank angles are linked to one handle. Only station zero has a hard stop.
+const BANK: usize = 11;
+const WIDTH: usize = 9;
+fn ratio(i: usize) -> f64 {
+    [1., -0.8, 1.15, -1.][i % 4]
+}
+
+impl Document {
+    pub(in crate::editor) fn mechanism_bank() -> Result<Self> {
+        Self::stations(BANK)
+    }
+
+    fn stations(count: usize) -> Result<Self> {
+        let seed = Self::crank_slider()?;
+        let extra = Self::bank_parts()?;
+        let mut d = Self::default();
+        for i in 0..count {
+            let place = (i + 5) % BANK;
+            let offset = [
+                (place % 4) as f64 * 194. - 338.,
+                (place / 4) as f64 * 98. - 98.,
+                0.,
+            ];
+            for (j, p) in seed.parts.iter().chain(&extra[..4]).enumerate() {
+                let mut s = p.spec.clone();
+                let id = (i * WIDTH + j + 1) as u64;
+                s.model_id = id;
+                let c = &mut s.component;
+                c.name = format!("{} {}", c.name, i + 1);
+                c.pose.t = add(c.pose.t, offset);
+                for m in &mut c.mates {
+                    m.target += i * WIDTH;
+                    if let Some(b) = &mut m.before {
+                        b.t = add(b.t, offset);
+                    }
+                    m.info.hidden = i != 0 || j != 1;
+                }
+                if matches!(j, 5 | 6) {
+                    let mut m = seed.parts[1].spec.component.mates[0].clone();
+                    m.kind = Rigid;
+                    m.target = i * WIDTH + if j == 5 { 1 } else { 3 };
+                    m.relative = c.pose.relative(d.parts[m.target].spec.component.pose);
+                    m.info = Default::default();
+                    m.info.hidden = true;
+                    m.before = Some(c.pose);
+                    c.mates.push(m);
+                }
+                if j >= 7 {
+                    c.fixed = true;
+                }
+                d.parts.push(Rc::new(p.with_local_geometry(s)?));
+                d.views.tree.instances.insert(id);
+                if let Some(finish) = seed.views.finishes.get(&p.spec.model_id) {
+                    d.views.finishes.insert(id, finish.clone());
+                } else {
+                    d.solid_finish(
+                        id,
+                        if j < 7 {
+                            [80, 105, 143]
+                        } else {
+                            [123, 140, 165]
+                        },
+                    );
+                }
+            }
+            if i > 0 {
+                d.add_motion_link((1, 0, 0), (i * WIDTH + 1, 0, 0), ratio(i))?;
+            }
+        }
+        let stop = &extra[4];
+        let mut s = stop.spec.clone();
+        let id = d.parts.len() as u64 + 1;
+        s.model_id = id;
+        s.component.fixed = true;
+        s.component.pose = d.parts[0].spec.component.pose;
+        d.parts.push(Rc::new(stop.with_local_geometry(s)?));
+        d.views.tree.instances.insert(id);
+        d.solid_finish(id, [215, 64, 35]);
+        d.selected = Some(1);
+        d.sync_sequence(&Self::default());
+        d.sync_build(&Self::default());
+        d.sync_items();
+        d.solve()?;
+        d.check_build()?;
+        d.views.mechanism.all = true;
+        Ok(d)
+    }
+
+    pub(in crate::editor) fn verify_bank(&self, angle: f64) {
+        for i in 0..BANK {
+            let base = i * WIDTH;
+            let q = |j: usize| self.parts[base + j].spec.component.pose;
+            let theta = (angle * ratio(i)).to_radians() + 18_f64.atan2(24.);
+            let (s, c) = theta.sin_cos();
+            let x = 30. * c + (82_f64.powi(2) - (30. * s).powi(2)).sqrt();
+            let left = q(0).point([30. * c, 30. * s, 0.]);
+            let right = q(0).point([x, 0., 0.]);
+            for (j, p, want) in [
+                (1, [24., 18., 0.], left),
+                (2, [0.; 3], left),
+                (2, [82., 0., 0.], right),
+                (3, [104., 0., 0.], right),
+                (5, [24., 18., 0.], left),
+                (6, [104., 0., 0.], right),
+            ] {
+                assert!(
+                    length(sub(q(j).point(p), want)) < 1e-6,
+                    "station {i} part {j} at {angle}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn bank_commit_keeps_exact_geometry_lazy_and_exportable() -> Result<()> {
+    let mut e = Editor::new(Studio::new(crate::build(crate::Plate::SAMPLE)?));
+    e.draft = None;
+    e.doc = Document::crank_slider()?;
+    let moved = e.doc.sample_axes(&[((1, 0, 0), 30.)])?;
+    let spec = moved.parts[2].spec.clone();
+    e.change(moved);
+    let rod = &e.doc.parts[2];
+    assert!(rod.spec == spec);
+    assert!(rod.world_body.get().is_none());
+    let (lo, hi) = rod.body()?.bounds()?;
+    let (u, v) = spec.make()?.body()?.bounds()?;
+    assert!(length(sub(lo, u)) < 1e-6 && length(sub(hi, v)) < 1e-6);
+    assert!(!rod.step()?.is_empty());
+    let mut invalid = Pose::default();
+    invalid.r[0][0] = f64::NAN;
+    assert!(invalid.validate().is_err());
+    Ok(())
+}
+
+#[test]
+fn bank_passive_links_and_prescribed_inputs() -> Result<()> {
+    let mut d = Document::stations(2)?;
+    d.views.mechanism.all = false;
+    let a = (1, 0, 0);
+    let b = (WIDTH + 1, 0, 0);
+    let moved = d.sample_axes(&[(a, 30.)])?;
+    assert!((moved.coordinate(b) + 24.).abs() < 1e-7);
+    let back = d.sample_segment(&moved, &[(a, 0.)])?;
+    assert!(back.coordinate(b).abs() < 1e-7);
+    // Neither linked coordinate is prescribed this time. The two loops
+    // must close together so that the second crank follows the first.
+    d.views.mechanism.links.clear();
+    d.add_motion_link((3, 1, 0), (WIDTH + 3, 1, 0), 1.)?;
+    let moved = d.sample_axes(&[(a, 30.)])?;
+    assert!((moved.coordinate(b) - 30.).abs() < 1e-6);
+    assert!((moved.coordinate((3, 1, 0)) - moved.coordinate((WIDTH + 3, 1, 0))).abs() < 1e-7);
+    Ok(())
+}
+
 impl Document {
     // Two opposed carriages with five rigid followers apiece. The central
     // plate drives both slides. The right carriage's spacer hits a fixed stop

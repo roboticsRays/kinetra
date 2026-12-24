@@ -538,7 +538,7 @@ impl Editor {
         }
     }
     pub(in crate::editor) fn can_drag_component(&self) -> bool {
-        matches!(self.nav.drag, Drag::Idle | Drag::Orbit)
+        self.edit_owner().is_none() && matches!(self.nav.drag, Drag::Idle | Drag::Orbit)
             && self.nav.motion.is_none()
             && self.nav.playback.is_none()
             && !self.nav.spin
@@ -617,6 +617,7 @@ impl Document {
 }
 impl Editor {
     pub(super) fn scene_grid(&self, p: &Painter, r: Rect) {
+        let palette = p.colors();
         if self.pull.is_some() || self.doc.parts.is_empty() {
             floor_grid(p, r, self.camera);
             return;
@@ -666,9 +667,9 @@ impl Editor {
                     Stroke::new(
                         0.85,
                         if i % 5 == 0 {
-                            Color32::from_rgb(219, 229, 242)
+                            palette.major
                         } else {
-                            Color32::from_rgb(232, 239, 249)
+                            palette.grid
                         },
                     ),
                 );
@@ -1179,7 +1180,7 @@ impl Editor {
                     let mut d = self.doc.clone();
                     let resp = ui.add(TextEdit::singleline(&mut self.nav.name).char_limit(80));
                     if !self.nav.error.is_empty() {
-                        ui.colored_label(Color32::DARK_RED, &self.nav.error);
+                        ui.colored_label(ui.colors().error, &self.nav.error);
                     }
                     ui.horizontal(|ui| {
                         if ui
@@ -1490,7 +1491,7 @@ impl Editor {
             return;
         }
         TopBottomPanel::bottom("scene_history")
-            .frame(white(4))
+            .frame(panel_frame(ctx, 4))
             .show(ctx, |ui| {
                 self.history_header(ui);
                 if self.nav.placement.collapsed {
@@ -1555,8 +1556,8 @@ impl Editor {
             |ui| {
                 Frame::new()
                     .inner_margin(5)
-                    .fill(WHITE)
-                    .stroke(Stroke::new(1., LINE))
+                    .fill(ui.colors().panel)
+                    .stroke(Stroke::new(1., ui.colors().line))
                     .corner_radius(8.)
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing = Vec2::splat(4.);
@@ -1567,7 +1568,7 @@ impl Editor {
                             let (rect, res) =
                                 ui.allocate_exact_size(Vec2::splat(30.), Sense::click());
                             if self.nav.drag == mode || res.hovered() {
-                                ui.painter().rect_filled(rect, 5., PALE);
+                                ui.painter().rect_filled(rect, 5., ui.colors().active);
                             }
                             icon(ui, glyph, rect.shrink(5.));
                             if res.on_hover_text(tip).clicked() {
@@ -1661,7 +1662,7 @@ impl Editor {
                 Align2::LEFT_CENTER,
                 text,
                 FontId::proportional(12.),
-                INK,
+                ui.colors().ink,
             );
         }
         if (self.nav.axes || self.nav.ruler)
@@ -1676,7 +1677,7 @@ impl Editor {
                 for ([x, y, _], c) in
                     dirs.map(|d|self.camera.project(d.map(|v|v as f32)))
                         .into_iter()
-                        .zip([Color32::DARK_RED, GREEN, BLUE])
+                        .zip([ui.colors().error, ui.colors().good, BLUE])
                 {
                     let dir =
                         vec2(x, y).normalized() * (r.size().length() + o.distance(r.center()));
@@ -1698,16 +1699,16 @@ impl Editor {
                     };
                 let b = r.right_bottom() - vec2(16., 61.);
                 let a = b - vec2(mm * proj.scale, 0.);
-                p.line_segment([a, b], Stroke::new(1.7, INK));
+                p.line_segment([a, b], Stroke::new(1.7, ui.colors().ink));
                 for q in [a, b] {
-                    p.line_segment([q - vec2(0., 4.), q + vec2(0., 4.)], Stroke::new(1.7, INK));
+                    p.line_segment([q - vec2(0., 4.), q + vec2(0., 4.)], Stroke::new(1.7, ui.colors().ink));
                 }
                 p.text(
                     b - vec2(0., 6.),
                     Align2::RIGHT_BOTTOM,
                     format!("{mm} мм"),
                     FontId::proportional(12.),
-                    INK,
+                    ui.colors().ink,
                 );
             }
         }
@@ -1737,8 +1738,8 @@ impl Editor {
                 Frame::new()
                     .inner_margin(5)
                     .corner_radius(8.)
-                    .fill(WHITE)
-                    .stroke(Stroke::new(1., LINE))
+                    .fill(ui.colors().panel)
+                    .stroke(Stroke::new(1., ui.colors().line))
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.x = 3.;
                         if narrow {
@@ -2405,6 +2406,7 @@ impl Editor{
 
 impl Document{
     pub(in crate::editor) fn home_zoom(&self)->Option<f32>{self.views.home.map(|c|c.zoom)}
+    #[cfg(test)]
     pub(in crate::editor) fn save_orientation(&mut self,camera:Camera){self.views.home=Some(camera);}
 }
 

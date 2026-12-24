@@ -236,6 +236,14 @@ pub(super) fn reduce(p: &mut Vec<Pt>) -> bool {
 }
 
 pub(super) fn curves(input: impl Iterator<Item = Curve>) -> Vec<Curve> {
+    body_curves(input, None, None)
+}
+
+pub(super) fn body_curves(
+    input: impl Iterator<Item = Curve>,
+    source: Option<&Profile>,
+    previous_count: Option<usize>,
+) -> Vec<Curve> {
     let mut result: Vec<Curve> = Vec::new();
     let mut seen = std::collections::BTreeMap::new();
     for mut edge in input {
@@ -263,19 +271,50 @@ pub(super) fn curves(input: impl Iterator<Item = Curve>) -> Vec<Curve> {
             f.dedup();
         }
     }
-    join_rims(&mut result);
+    join_rims(&mut result, false, |path| {
+        primitive(path, false).is_some_and(|(k, _)| k == "circle.center" || k == "ellipse")
+    });
+    // Older links index individual chords. Keep those indices and their
+    // endpoint IDs when replaying a journal written before rim recovery.
+    if previous_count != Some(result.len()) && result.len() >= MIN_CHORDS {
+        // A regular polygon may pass the geometric test too. Prefer the
+        // sketch's explicit polygon command when its side count matches.
+        let polygons: BTreeSet<_> = source
+            .into_iter()
+            .flat_map(|s| {
+                s.book
+                    .iter()
+                    .chain(s.features.iter().filter_map(|f| f.book.as_ref()))
+            })
+            .flat_map(|b| b.ops.iter())
+            .filter(|(kind, _)| kind.starts_with("polygon."))
+            .filter_map(|(_, args)| args["sides"].as_u64().map(|n| n as usize))
+            .collect();
+        join_rims(&mut result, true, |path| {
+            !polygons.contains(&(path.len() - 1)) && sampled_circle(path)
+        });
+    }
     result
 }
 
-// STEP cylinders and drilled holes can be stored as several arcs. Join only
-// an unbranched, closed rim of a single face, and only if all samples fit
-// one conic. A polygon or a rounded rectangle keeps its original edges.
-fn join_rims(edges: &mut Vec<Curve>) {
+// A faceted bore can have a separate straight B-rep edge per sample. Only
+// recover a dense, complete turn. The chord bound also rejects a circular
+// arc closed with a straight cut, even when all its vertices are on a circle.
+const MIN_CHORDS: usize = 24;
+fn sampled_circle(path: &[Pt]) -> bool {
+    path.len() > MIN_CHORDS
+        && circle(path).is_some_and(|(_, r)| path.windows(2).all(|p| dist(p[0], p[1]) <= 0.35 * r))
+}
+
+// Walk only unbranched loops of a common face. Process arcs and straight
+// chords separately so an adjoining straight edge cannot split a pair of
+// semicircles or turn a slot into one curve.
+fn join_rims(edges: &mut Vec<Curve>, chords: bool, accept: impl Fn(&[Pt]) -> bool) {
     use std::collections::{BTreeMap, BTreeSet};
     let mut ends = BTreeMap::<(u32, Key), Vec<usize>>::new();
     for (i, e) in edges.iter().enumerate() {
         let p = &e.path;
-        if p.len() < 3 || dist(p[0], p[p.len() - 1]) < EPS {
+        if (p.len() == 2) != chords || dist(p[0], p[p.len() - 1]) < EPS {
             continue;
         }
         for &face in &e.faces {
@@ -295,7 +334,7 @@ fn join_rims(edges: &mut Vec<Curve>) {
         let mut i = indices[0];
         loop {
             let p = &edges[i].path;
-            if p.len() < 3 || !visited.insert((face, i)) {
+            if p.is_empty() || (p.len() == 2) != chords || !visited.insert((face, i)) {
                 break;
             }
             let skip = usize::from(!chain.is_empty());
@@ -307,9 +346,7 @@ fn join_rims(edges: &mut Vec<Curve>) {
             chain.push(i);
             point = key(*path.last().unwrap());
             if point == start {
-                if primitive(&path, false)
-                    .is_some_and(|(k, _)| k == "circle.center" || k == "ellipse")
-                {
+                if dist(path[0], *path.last().unwrap()) < EPS && accept(&path) {
                     let mut faces = BTreeSet::new();
                     for &index in &chain {
                         faces.extend(edges[index].faces.iter().copied());
@@ -334,6 +371,54 @@ fn join_rims(edges: &mut Vec<Curve>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_dense_complete_round_loop_is_recovered() {
+        let chords = |n: usize, end: usize, dent: f64| {
+            let at = |i: usize| {
+                let t = std::f64::consts::TAU * i as f64 / n as f64;
+                let r = if i == 4 { 8. + dent } else { 8. };
+                [24. + r * t.cos(), -11. + r * t.sin()]
+            };
+            (0..end)
+                .map(|i| Curve {
+                    path: vec![at(i), at((i + 1) % n)],
+                    faces: vec![0, i as u32 + 1],
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut rim = chords(34, 34, 0.);
+        rim.reverse();
+        let recovered = curves(rim.into_iter());
+        assert_eq!(recovered.len(), 1);
+        assert_eq!(recovered[0].faces.len(), 35);
+        let (kind, args) = Studio2::project_op(&recovered[0].path, false);
+        assert_eq!(kind, "circle.center");
+        assert!((args["radius"].as_f64().unwrap() - 8.).abs() < EPS);
+        for edges in [chords(6, 6, 0.), chords(34, 33, 0.), chords(34, 34, 0.01)] {
+            let n = edges.len();
+            assert_eq!(curves(edges.into_iter()).len(), n);
+        }
+        let mut cut = chords(34, 28, 0.);
+        cut.push(Curve {
+            path: vec![cut[0].path[0], cut[27].path[1]],
+            faces: vec![0],
+        });
+        assert_eq!(curves(cut.into_iter()).len(), 29);
+        let mut branched = chords(34, 34, 0.);
+        branched.push(Curve {
+            path: vec![branched[0].path[0], [24., -11.]],
+            faces: vec![0],
+        });
+        assert_eq!(curves(branched.into_iter()).len(), 35);
+        let mut source = Profile::default();
+        source.book.get_or_insert_with(Default::default).ops.push((
+            "polygon.inscribed".into(),
+            json!({"sides":34,"center":[24.,-11.],"radius":8.}),
+        ));
+        let sides = body_curves(chords(34, 34, 0.).into_iter(), Some(&source), None);
+        assert_eq!(sides.len(), 34);
+    }
 
     #[test]
     fn split_rim_is_one_circle_but_a_slot_stays_four_edges() {

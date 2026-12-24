@@ -434,6 +434,35 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn finger_slots_keep_clearance_and_reimport_as_editable_solids() -> Result<()> {
+        for clearance in [0., 0.1, 0.3] {
+            for inverted in [false,true] {
+                let d=blocks(&[
+                    [0.,0.,0.,100.,3.,50.],
+                    [48.5,-48.5,0.,3.,100.,50.],
+                ])?;
+                let mut op=with_inputs(&d,"finger_joint")?;
+                op.args["clearance"]=json!(clearance);
+                op.args["inverted"]=json!(inverted);
+                let out=Panel::new(op,Target::New,None).compute(d)?;
+                for (i,p) in out.finished_parts() {
+                    let step=p.step()?;
+                    let check=kernel::step_import(step)?;
+                    assert_eq!(check.bodies.len(),1);
+                    assert!(check.warnings.is_empty(),"clearance={clearance}, inverted={inverted}, part={i}: {:?}",check.warnings);
+                    let volume=check.bodies[0].body.volume_at(1e-8).unwrap().abs();
+                    assert!((volume-p.volume).abs()<1e-5);
+                    let cut=if (i==2) ^ inverted {3.} else {4.};
+                    // Slots reaching the end of the plate lose half the
+                    // clearance at each outer end. Both patterns have 6 flanks.
+                    let removed=3.*(3.+clearance)*(cut*50./7.+3.*clearance);
+                    assert!((volume-(15000.-removed)).abs()<1e-5,"actual {volume}, removed {removed}");
+                }
+            }
+        }
+        Ok(())
+    }
+    #[test]
     fn two_finger_parts_share_edit_and_undo() -> Result<()> {
         let mut e = Editor::new(Studio::new(build(Plate::SAMPLE)?));
         e.doc = blocks(&[

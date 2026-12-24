@@ -6,6 +6,8 @@ mod components;
 mod rings;
 #[cfg(test)]
 mod bench;
+#[cfg(test)]
+mod linkage;
 const PLACED_KINDS: [Joint; 7] = [
     Revolute,
     Prismatic,
@@ -500,16 +502,6 @@ impl Document {
             {
                 continue;
             }
-            if c.mates
-                .iter()
-                .any(|j| !j.disabled && (j.kind.is_pair() || j.kind == Rigid))
-            {
-                return Err(format!(
-                    "У компонента «{}» уже есть связь, ограничивающая движение",
-                    self.name(row)
-                )
-                .into());
-            }
             let t = if follower { i } else { target };
             let mut mate = Mate {
                 kind: if follower { Rigid } else { m },
@@ -612,6 +604,7 @@ impl Document {
 }
 impl Editor {
     pub(super) fn begin_placement(&mut self) {
+        if !self.begin_edit() { return; }
         self.cancel_model_tool();
         self.assembly.open = false;
         self.assembly.placement.wizard = Some(Wizard::default());
@@ -1426,7 +1419,7 @@ fn label(p: &Painter, pos: Pos2, text: &str) {
     let galley = p.layout_no_wrap(text.into(), FontId::proportional(14.), ACCENT);
     let at = pos + vec2(13., -29.);
     let rect = Rect::from_min_size(at, galley.size() + vec2(16., 8.));
-    p.rect_filled(rect, 5., Color32::WHITE);
+    p.rect_filled(rect, 5., p.colors().panel);
     p.rect_stroke(rect, 5., Stroke::new(1., ACCENT), StrokeKind::Inside);
     p.galley(rect.min + vec2(8., 4.), galley, ACCENT);
 }
@@ -1620,7 +1613,7 @@ impl Editor {
                 };
                 // A failed step never replaces self.doc. The next pointer
                 // event must still cross the obstruction from the safe side.
-                let moved = drag.original.sample_segment(&self.doc, &[((i, k, axis), coordinate)]);
+                let moved = drag.original.drag_axis(&self.doc, (i, k, axis), coordinate);
                 match moved {
                     Ok(doc) => {
                         // An offset hinge changes the bounding box as it turns.
@@ -1628,11 +1621,19 @@ impl Editor {
                         self.camera = doc.motion_camera(drag.camera, &drag.projection, r);
                         self.doc = doc;
                         self.texture = None;
-                        drag.applied = value;
-                        drag.changed = (initial - value).abs() > 1e-8;
+                        drag.applied = g.reading(&self.doc.parts[i].spec.component.mates[k]).0;
+                        if (drag.applied - value).abs() > 1e-8 {
+                            drag.value = drag.applied;
+                        }
+                        drag.changed = (initial - drag.applied).abs() > 1e-8;
                         self.message.clear();
                     }
-                    Err(e) => self.message = e.to_string(),
+                    Err(e) => {
+                        // A passive joint can also reach a stop. Discard
+                        // overshoot so reversing the cursor works at once.
+                        drag.value = drag.applied;
+                        self.message = e.to_string();
+                    }
                 }
                 ui.ctx().request_repaint();
             }

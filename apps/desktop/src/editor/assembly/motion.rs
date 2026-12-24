@@ -136,14 +136,14 @@ fn play_button(ui: &mut Ui, active: bool, enabled: bool, title: &str) -> bool {
     let fill = if active {
         BLUE
     } else if !enabled {
-        Color32::from_rgb(243, 246, 250)
+        ui.colors().pair(Color32::from_rgb(243, 246, 250), ui.colors().wash)
     } else if response.hovered() {
-        Color32::from_rgb(208, 228, 255)
+        ui.colors().pair(Color32::from_rgb(208, 228, 255), ui.colors().border)
     } else {
-        Color32::from_rgb(229, 240, 255)
+        ui.colors().pair(Color32::from_rgb(229, 240, 255), ui.colors().active)
     };
     let ink = if active {
-        Color32::WHITE
+        ui.colors().panel
     } else if enabled {
         BLUE
     } else {
@@ -547,9 +547,9 @@ impl Motion {
                     let mask = 1 << j;
                     let active = initial_play.is_some_and(|bits|bits & mask != 0);
                     let bg = if active {
-                        Color32::from_rgb(219, 237, 255)
+                        ui.colors().pair(Color32::from_rgb(219, 237, 255), ui.colors().active)
                     } else {
-                        Color32::from_rgb(243, 247, 253)
+                        ui.colors().pair(Color32::from_rgb(243, 247, 253), ui.colors().wash)
                     };
                     Frame::new()
                         .fill(bg)

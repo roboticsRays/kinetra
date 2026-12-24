@@ -484,7 +484,7 @@ impl SketchOverlay {
         }
         let selected=nearest.or_else(||crossings.iter().rposition(|v|*v==[true,true]))?;
         for l in visible().filter(|l|l.owner==selected&&l.points.len()>1){
-            paint.add(Shape::line(l.points.iter().copied().map(screen).collect(),Stroke::new(2.4,BLUE)));
+            paint.add(Shape::line(l.points.iter().copied().map(screen).collect(),Stroke::new(2.4,paint.colors().accent)));
         }
         Some(selected)
     }
@@ -537,7 +537,7 @@ impl SketchOverlay {
                 if l.axis {
                     display::draw_axis(p, &pts, Color32::from_rgb(151, 65, 41));
                 } else if l.guide {
-                    p.extend(Shape::dashed_line(&pts, Stroke::new(1.3, MUTED), 7., 4.));
+                    p.extend(Shape::dashed_line(&pts, Stroke::new(1.3, p.colors().muted), 7., 4.));
                 } else {
                     p.add(Shape::line(pts, Stroke::new(2., l.color)));
                 }

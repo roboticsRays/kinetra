@@ -5,7 +5,7 @@ impl Tools {
             ui.strong("Файл компонента");
             self.picker.choose(ui);
             if !self.picker.error.is_empty() {
-                ui.colored_label(Color32::DARK_RED, &self.picker.error);
+                ui.colored_label(ui.colors().error, &self.picker.error);
             }
             if !self.picker.path.is_empty()
                 && !self.picker.path.to_lowercase().ends_with(".sldrcad")
@@ -182,9 +182,6 @@ impl Tools {
                 !m.disabled && matches!(m.kind, Parent | Rigid) && members.contains(&m.target)
             }) {
                 continue;
-            }
-            if c.mates.iter().any(|m| !m.disabled && m.kind.is_pair()) {
-                return Err(format!("{} уже имеет подвижную связь", d.name(i)).into());
             }
             c.mates.push(Mate {
                 info: placed::JointInfo {

@@ -643,7 +643,7 @@ impl Panel {
                     }
                 });
                 if !self.error.is_empty() {
-                    ui.colored_label(Color32::DARK_RED, &self.error);
+                    ui.colored_label(ui.colors().error, &self.error);
                 }
                 for a in self.net.iter().chain(&self.applied) {
                     ui.strong(format!("Включено · {}", MODES[a.index].1));

@@ -65,7 +65,7 @@ impl Document {
         }
     }
 
-    fn can_refresh(&self, slots: &[usize]) -> Result<()> {
+    pub(super) fn can_refresh(&self, slots: &[usize]) -> Result<()> {
         for &j in slots {
             let s = &self.parts[j].spec;
             if s.resume_at.is_some() {
@@ -154,7 +154,7 @@ impl Document {
         Ok(())
     }
 
-    fn update_occurrence(&mut self, slots: &[usize], input: &Document) -> Result<()> {
+    pub(super) fn update_occurrence(&mut self, slots: &[usize], input: &Document) -> Result<()> {
         let link = self.parts[slots[0]]
             .spec
             .component

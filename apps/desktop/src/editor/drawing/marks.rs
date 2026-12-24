@@ -38,12 +38,16 @@ const FIELDS: [&str; 16] = [
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Mark {
-    kind: usize,
-    view: usize,
-    point: Pt,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) anchors: Option<Box<associative::MarkLinks>>,
+    #[serde(skip)]
+    pub(super) lost: bool,
+    pub(super) kind: usize,
+    pub(super) view: usize,
+    pub(super) point: Pt,
     shift: Pt,
     field: usize,
-    nom: f64,
+    pub(super) nom: f64,
     hi: f64,
     lo: f64,
     qty: usize,
@@ -51,11 +55,13 @@ pub(super) struct Mark {
     form: usize,
     process: usize,
     rz: bool,
-    vertical: bool,
+    pub(super) vertical: bool,
 }
 impl Default for Mark {
     fn default() -> Self {
         Self {
+            anchors: None,
+            lost: false,
             kind: 0,
             view: 1,
             point: [0.; 2],
@@ -160,16 +166,11 @@ impl Mark {
         let [a, b] = limits(self.nom, FIELDS.get(self.field).ok_or("Поле допуска")?)?;
         Ok((a as f64 / 1000., b as f64 / 1000.))
     }
-    fn ui(&mut self, ui: &mut Ui) {
+    fn ui(&mut self, ui: &mut Ui, views: &[&str]) {
         ui.horizontal_wrapped(|ui| {
             combo(ui, "kind", &mut self.kind, &KINDS);
             if self.kind != 6 {
-                combo(
-                    ui,
-                    "view",
-                    &mut self.view,
-                    &["Спереди X/Z", "Сверху X/Y", "Слева −Y/Z"],
-                );
+                combo(ui, "view", &mut self.view, views);
                 coords(ui, &mut self.point, ["U", "V"]);
                 coords(ui, &mut self.shift, ["ΔX", "ΔY"]);
             }
@@ -226,7 +227,7 @@ impl Mark {
                             ui.small(t);
                         }
                         Err(e) => {
-                            ui.colored_label(Color32::DARK_RED, e.to_string());
+                            ui.colored_label(ui.colors().error, e.to_string());
                         }
                     }
                 }
@@ -246,10 +247,14 @@ fn combo(ui: &mut Ui, id: &str, v: &mut usize, labels: &[&str]) {
 pub(super) fn panel(c: &mut Settings, ui: &mut Ui) {
     ui.collapsing("Посадки и обозначения",|ui|{
  ui.small("U и V задают точку на виде в мм модели. ΔX и ΔY смещают полку в мм листа. Для размера задайте первую точку и длину в положительном направлении.");
+ let names:Vec<_>=(0..3+c.cuts.len()).map(|i|c.view_name(i)).collect();
+ let views:Vec<_>=names.iter().map(String::as_str).collect();
  let mut remove=None;
  for (i,m) in c.marks.iter_mut().enumerate(){ui.push_id(i,|ui|{
  ui.separator();if ui.small_button(format!("× Удалить {}",i+1)).clicked(){remove=Some(i)}
- m.ui(ui);
+ let old=m.clone();
+ m.ui(ui,&views);
+ if !m.same_geometry(&old){m.anchors=None;m.lost=false;}
  });}
  if let Some(i)=remove{c.marks.remove(i);}
  if ui.button("+ Обозначение").clicked(){c.marks.push(Default::default())}
@@ -268,6 +273,10 @@ impl Sheet {
         ));
     }
     pub(super) fn arrow(&mut self, x: f64, y: f64, u: f64, v: f64) {
+        if self.circuit.is_none() {
+            self.head([x, y], [u, v], 3.8, 0.6);
+            return;
+        }
         let l = (u - x).hypot(v - y).max(0.001);
         let (a, b) = ((u - x) / l, (v - y) / l);
         for s in [-0.5, 0.5] {
@@ -356,15 +365,20 @@ impl Sheet {
             return Err("Оставьте одно общее обозначение шероховатости".into());
         }
         for m in &c.marks {
-            if m.kind >= KINDS.len() || m.view > 2 || m.nom <= 0. || m.process > 2 {
+            if m.kind >= KINDS.len() || m.view >= 3 + c.cuts.len() || m.nom <= 0. || m.process > 2 {
                 return Err("Некорректное обозначение".into());
             }
             if m.kind == 6 {
                 self.surface(self.w - 36., 24., m);
                 continue;
             }
-            if !f.visible[m.view] {
+            let Some(f) = self.frame_for(f, m.view) else {
                 continue;
+            };
+            if m.lost {
+                return Err(
+                    "Обозначение потеряло опору. Проверьте раздел «Посадки и обозначения».".into(),
+                );
             }
             let [x, y] = f.point(m.view, m.point);
             let [dx, dy] = m.shift;
@@ -500,17 +514,22 @@ fn fits() {
 
 pub(super) fn at(f: section::Frame2, p: Pt) -> Option<Mark> {
     let view = f.hit(p, 1.)?;
-    let point = f.model(view, p).map(|v| (1000. * v).round() / 1000.);
+    let mut m = on_view(f, view, p);
+    m.point = m.point.map(|v| (1000. * v).round() / 1000.);
+    Some(m)
+}
+pub(super) fn on_view(f: Frame2, view: usize, p: Pt) -> Mark {
+    let point = f.model(view, p);
     let shift = [
         if view == 2 { -25. } else { 25. },
         if p[1] < 38. { 18. } else { -18. },
     ];
-    Some(Mark {
+    Mark {
         view,
         point,
         shift,
         ..Default::default()
-    })
+    }
 }
 impl Mark {
     pub(super) fn describes(&self, view: usize, r: f64) -> bool {

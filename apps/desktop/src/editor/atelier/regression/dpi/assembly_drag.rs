@@ -1,6 +1,35 @@
 use super::*;
 
 #[test]
+fn linkage_drag_both_handles_and_revert() -> Result<()> {
+    let size = [1600, 1000];
+    let mut w=Workbench::new(1,100,size);
+    w.editor.load_placed_sample()?;
+    w.editor.doc=Document::crank_slider()?;
+    w.editor.path="Кривошип и ползун.sldrcad".into();
+    w.editor.go_home();
+    w.capture=std::env::var_os("SKETCH_INPUT_CAPTURE").map(|_|Atlas::default());
+    for _ in 0..3 { w.frame(vec![]); }
+    for slider in [false,true] {
+        let (a,b)=w.editor.linkage_handle(slider);
+        w.frame(vec![Event::PointerMoved(a)]);
+        w.frame(vec![button(a,PointerButton::Primary,true)]);
+        w.frame(vec![Event::PointerMoved(b)]);
+        assert!(w.editor.dragging_joint());
+        w.frame(vec![button(b,PointerButton::Primary,false)]);
+        position_buttons(&mut w,true);
+        assert!(w.editor.doc.bench_coordinates()[0].abs()>1., "{}", w.editor.message);
+        assert!(w.editor.doc.parts[3].spec.component.pose.t[0] < -1.);
+        w.save_frame(if slider {"linkage-slide"} else {"linkage-crank"},100,size);
+        let out=w.frame(vec![]);
+        w.click(w.visible(&out,REVERT));
+        position_buttons(&mut w,false);
+        assert_eq!(w.editor.doc.bench_coordinates()[0],0.);
+    }
+    Ok(())
+}
+
+#[test]
 fn offset_revolute_stays_under_cursor_and_escape_restores_camera() -> Result<()> {
     let mut w = Workbench::new(1, 100, [1600, 1000]);
     w.editor.load_placed_sample()?;

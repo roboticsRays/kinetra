@@ -20,9 +20,10 @@ impl SupportKey {
     pub(super) fn capture(part: &Part, id: u32, axis: bool) -> Result<Self> {
         let mesh = part.local();
         if !axis {
-            return Ok(Self::Plane(super::super::face::PlaneAnchor::capture(
-                mesh, id,
-            )?));
+            // The mate fixes the contact point. A pocket or a boss that
+            // removes it must not move the constraint to a spare sample.
+            let anchor = super::super::face::PlaneAnchor::capture_mount(mesh, id)?;
+            return Ok(Self::Plane(anchor));
         }
         let r = part.reference(id, true)?;
         let at = part.spec.component.pose;
@@ -198,16 +199,31 @@ impl Mate {
             let ids = (
                 keys[0]
                     .resolve(a, self.axis_support(0))
-                    .map_err(|e| format!("Подвижная грань · {e}"))?,
+                    .map_err(|e| binding::mark(binding::Slot::Mate(0,a.spec.model_id,0),format!("Подвижная грань · {e}").into()))?,
                 keys[1]
                     .resolve(b, self.axis_support(1))
-                    .map_err(|e| format!("Опора · {e}"))?,
+                    .map_err(|e| binding::mark(binding::Slot::Mate(0,b.spec.model_id,1),format!("Опора · {e}").into()))?,
             );
             (self.a, self.b) = ids;
         }
         if self.kind == Tangency {
             self.value = self.tangent_radius(a,b)?;
         }
+        Ok(())
+    }
+}
+
+impl Document {
+    pub(in crate::editor) fn repair_mate(&mut self,owner:u64,index:usize,side:usize,part:&Part,face:u32)->Result<()> {
+        let i=self.row_id(owner).ok_or("Тело соединения удалено")?;
+        let mut s=self.parts[i].spec.clone();
+        let m=s.component.mates.get_mut(index).ok_or("Соединение удалено")?;
+        let row=if side==0{i}else{m.target};
+        if self.parts.get(row).is_none_or(|p|p.spec.model_id!=part.spec.model_id){return Err("Проверьте тело опоры".into())}
+        let key=SupportKey::capture(part,face,m.axis_support(side))?;
+        m.supports.as_mut().ok_or("Нет привязок соединения")?[side]=key;
+        if side==0 {m.a=face} else {m.b=face}
+        self.parts[i]=Rc::new(self.parts[i].with_local_geometry(s)?);
         Ok(())
     }
 }

@@ -100,27 +100,27 @@ impl MoveGizmo {
         let c = self.center;
         let ink = |i| {
             if focus == i {
-                BLUE
+                paint.colors().accent
             } else {
                 Color32::from_rgb(27, 128, 178)
             }
         };
         if c.distance(self.pivot) > 2. {
-            paint.line_segment([self.pivot, c], Stroke::new(1.2, MUTED));
-            paint.circle_stroke(self.pivot, 5., Stroke::new(1.6, BLUE));
+            paint.line_segment([self.pivot, c], Stroke::new(1.2, paint.colors().muted));
+            paint.circle_stroke(self.pivot, 5., Stroke::new(1.6, paint.colors().accent));
         }
         if let Some(spin) = spin {
-            paint.circle_stroke(c, RADIUS, Stroke::new(1.8, MUTED));
+            paint.circle_stroke(c, RADIUS, Stroke::new(1.8, paint.colors().muted));
             for i in 0..24 {
                 let v = Vec2::angled(std::f32::consts::TAU * i as f32 / 24.);
                 paint.line_segment(
                     [c + v * (RADIUS - 3.), c + v * (RADIUS + 4.)],
-                    Stroke::new(1.3, INK),
+                    Stroke::new(1.3, paint.colors().ink),
                 );
             }
             paint.line_segment(
                 [c, c + spin.ray.normalized() * RADIUS],
-                Stroke::new(1.6, BLUE),
+                Stroke::new(1.6, paint.colors().accent),
             );
         }
         // The entire arc is draggable. A larger disc marks the midpoint.
@@ -152,17 +152,17 @@ impl MoveGizmo {
                 Stroke::new(1.6, white),
             ));
             let text = at + u * 19.;
-            paint.circle_filled(text, 8., Color32::from_white_alpha(230));
+            paint.circle_filled(text, 8., paint.colors().panel.gamma_multiply(230. / 255.));
             paint.text(
                 text,
                 Align2::CENTER_CENTER,
                 ["X", "Y"][i],
                 FontId::proportional(14.),
-                INK,
+                paint.colors().ink,
             );
         }
-        paint.circle(c, 5., white, Stroke::new(2., INK));
-        paint.circle_filled(c, 2., BLUE);
+        paint.circle(c, 5., white, Stroke::new(2., paint.colors().ink));
+        paint.circle_filled(c, 2., paint.colors().accent);
         paint.circle(knob, 8., ink(2), Stroke::new(1.8, white));
         paint.circle_filled(knob, 3.2, white);
     }

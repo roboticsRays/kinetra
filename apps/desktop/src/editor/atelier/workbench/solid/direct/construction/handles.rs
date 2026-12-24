@@ -12,7 +12,7 @@ fn arrow(p: &Painter, from: Pos2, tip: Pos2) {
     let v = u.rot90();
     let neck = tip - u * 16.;
     p.line_segment([from, neck], Stroke::new(9., WHITE));
-    p.line_segment([from, neck], Stroke::new(5., BLUE));
+    p.line_segment([from, neck], Stroke::new(5., p.colors().accent));
     p.add(Shape::convex_polygon(
         vec![neck + v * 9., tip, neck - v * 9.],
         BLUE,
@@ -67,7 +67,7 @@ impl Edit {
                             Color32::from_rgb(161, 91, 16),
                         );
                     } else if a.line.len() == 2 {
-                        let color = [Color32::from_rgb(237, 66, 92), GREEN, BLUE][j];
+                        let color = [Color32::from_rgb(237, 66, 92), ui.colors().good, ui.colors().accent][j];
                         let tip = xy(a.line[1]);
                         p.line_segment([xy(a.at), tip], Stroke::new(2., color));
                         p.text(
@@ -153,7 +153,7 @@ impl Edit {
         if self.preview && self.geo.path.len() > 1 {
             p.add(Shape::line(
                 self.geo.path.iter().copied().map(xy).collect(),
-                Stroke::new(2.5, BLUE),
+                Stroke::new(2.5, ui.colors().accent),
             ));
         }
         for i in 0..self.needs().len() {
@@ -162,7 +162,7 @@ impl Edit {
             };
             picks::highlight(e, &p, a, xy, false);
             let at = xy(a.at);
-            p.circle(at, 5., BLUE, Stroke::new(1.8, WHITE));
+            p.circle(at, 5., ui.colors().accent, Stroke::new(1.8, WHITE));
             // Do not steal a second pick at the same position, e.g. a face normal.
             if self.geo.slot.is_none() || replacing {
                 let grip = drag(ui, at, at, ("ref", i))
@@ -202,7 +202,7 @@ impl Edit {
                 continue;
             }
             let end = start + axis.normalized() * 70.;
-            let color = [Color32::from_rgb(232, 55, 80), GREEN, BLUE][i];
+            let color = [Color32::from_rgb(232, 55, 80), ui.colors().good, ui.colors().accent][i];
             if self.preview {
                 p.arrow(start, end - start, Stroke::new(3., color));
                 p.text(
@@ -291,21 +291,21 @@ impl Edit {
                 58.,
                 Stroke::new(1.4, Color32::from_rgb(100, 164, 241)),
             );
-            p.line_segment([start, pt(theta)], Stroke::new(1.6, BLUE));
+            p.line_segment([start, pt(theta)], Stroke::new(1.6, ui.colors().accent));
             let arc = (0..=48)
                 .map(|j| pt(theta - 1.6 + 1.18 * j as f32 / 48.))
                 .collect();
-            p.add(Shape::line(arc, Stroke::new(3., BLUE)));
+            p.add(Shape::line(arc, Stroke::new(3., ui.colors().accent)));
             (pt(theta - 0.42), pt(theta))
         } else {
             let u = axis.normalized();
             p.extend(Shape::dashed_line(
                 &[xy(anchor.at), start],
-                Stroke::new(1.5, BLUE),
+                Stroke::new(1.5, ui.colors().accent),
                 5.,
                 4.,
             ));
-            p.circle(start, 4., BLUE, Stroke::new(1.4, WHITE));
+            p.circle(start, 4., ui.colors().accent, Stroke::new(1.4, WHITE));
             let sign = if r.shrink(12.).contains(start + u * 60.) {
                 1.
             } else {
@@ -371,11 +371,11 @@ impl Edit {
                     field.right_center()
                 },
             ],
-            Stroke::new(1., BLUE),
+            Stroke::new(1., ui.colors().accent),
             4.,
             3.,
         ));
-        outline(ui, field, 7., WHITE, BLUE);
+        outline(ui, field, 7., ui.colors().input, ui.colors().accent);
         solid_icon(
             ui,
             if angular { "angled" } else { "Ruler" },

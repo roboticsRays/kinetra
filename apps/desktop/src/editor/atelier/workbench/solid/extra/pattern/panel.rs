@@ -72,7 +72,7 @@ impl Form {
                     }
                     self.pattern.pick = pick;
                 } else {
-                    ui.add(Label::new(RichText::new(&title).color(BLUE)).truncate())
+                    ui.add(Label::new(RichText::new(&title).color(ui.colors().accent)).truncate())
                         .on_hover_text(&title);
                 }
             });
@@ -268,7 +268,7 @@ impl Form {
                 "Тяните стрелку для размера, маркер × для количества. Ctrl + щелчок меняет выбор тел."
             }
         };
-        ui.colored_label(BLUE, text);
+        ui.colored_label(ui.colors().accent, text);
         ui.horizontal(|ui| {
             ui.checkbox(&mut self.pattern.preview, "Предпросмотр");
             if ui.small_button("Вписать массив").clicked() {
@@ -399,7 +399,7 @@ impl Form {
                     e.camera.zoom = 1.;
                     return false;
                 }
-                Err(err) => self.error = err.to_string(),
+                Err(err) => { e.offer_binding(&*err); self.error = err.to_string(); },
             }
         }
         true

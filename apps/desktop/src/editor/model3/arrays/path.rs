@@ -269,7 +269,11 @@ impl Definition {
                 None
             };
             let path = self.kind == "pattern.path";
-            let current = binding.resolve(doc, path)?;
+            let current = binding.resolve(doc, path).map_err(|err| {
+                if let Some(source)=binding.body() {
+                    binding::mark(binding::Slot::Guide(slot,source,binding.face_source()),err)
+                }else{err}
+            })?;
             if input.is_none() && *guide == current {
                 continue;
             }

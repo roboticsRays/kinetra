@@ -2,6 +2,7 @@
 //! Stored model IDs survive browser reordering. A suspended constraint is out
 //! of the solver entirely and its target is resolved again by ID on resume.
 use super::*;
+mod edit;
 mod folders;
 pub(in crate::editor) use folders::FolderEdit;
 mod impact;
@@ -12,7 +13,7 @@ mod suppress;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub(super) enum BuildEvent {
+pub(in crate::editor) enum BuildEvent {
     Base(u64),
     Sketch(u64),
     Datum(usize),
@@ -238,7 +239,7 @@ impl Document {
             })
             .collect()
     }
-    pub(super) fn build_order(&self) -> Vec<BuildEvent> {
+    pub(in crate::editor) fn build_order(&self) -> Vec<BuildEvent> {
         let order = self.stored_build();
         self.build_stages(&order)
             .into_iter()
@@ -656,12 +657,6 @@ impl Editor {
         );
         Ok(())
     }
-    pub(in crate::editor) fn configuration_body_at(&self, index: usize) -> Option<u64> {
-        match self.doc.build_order().get(index)? {
-            Base(id) | Operation([id, _]) => Some(*id),
-            _ => None,
-        }
-    }
     pub(in crate::editor) fn ribbon_events(
         &self,
     ) -> Vec<(Option<u64>, &'static str, String, Option<(Step, bool)>)> {
@@ -892,12 +887,10 @@ impl Editor {
                     *action = Some(Roll::Build(0));
                 }
                 for (i, e) in self.doc.build_order().iter().enumerate() {
-                    if let Some(label) = names.get(e)
-                        && ui
-                            .selectable_label(at == Some(i + 1), format!("{} · {label}", i + 1))
-                            .clicked()
-                    {
-                        *action = Some(Roll::Build(i + 1));
+                    if let Some(label)=names.get(e) {
+                        let row=ui.selectable_label(at==Some(i+1),format!("{} · {label}",i+1));
+                        if row.clicked(){*action=Some(Roll::Build(i+1));}
+                        super::history_context(&row, *e, action);
                     }
                 }
             });
@@ -1156,7 +1149,9 @@ impl Document {
         let mut keys=rows.iter().copied().collect::<BTreeSet<_>>();
         for &(i,k) in rows {
             let m=self.parts.get(i).and_then(|p|p.spec.component.mates.get(k)).ok_or("Соединение не найдено")?;
-            if m.info.mount.is_some(){
+            // Followers belong to the component, not to one particular joint.
+            if m.info.mount.is_some() && !self.parts[i].spec.component.mates.iter().enumerate()
+                .any(|(slot, other)| other.info.mount.is_some() && !rows.contains(&(i,slot))) {
                 for (j,p) in self.parts.iter().enumerate(){
                     for (n,f) in p.spec.component.mates.iter().enumerate(){
                         if f.info.follower && f.target==i{keys.insert((j,n));}

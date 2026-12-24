@@ -224,6 +224,7 @@ fn stamp() -> Result<u128> {
 impl Recovery {
     fn take(doc: &Document, d: &Draft) -> Self {
         let project = File {
+            parameter_workbook: false,
             views: doc.views.clone(),
             variables: doc.variables.clone(),
             format: doc.file_format().into(),
@@ -411,6 +412,7 @@ impl Editor {
         Ok(())
     }
     pub(in crate::editor) fn recovery_ui(&mut self, ctx: &Context) {
+        self.model_recovery_ui(ctx, &folder().join("Models"));
         let now = ctx.input(|i| i.time);
         if self.draft.is_some() {
             if command_key(ctx, Key::S).is_some() {
@@ -487,6 +489,7 @@ impl Editor {
                                 self.recovery.status = e.to_string();
                                 return;
                             }
+                            if !self.begin_edit() { return; }
                             self.plane = d.spec.plane;
                             self.draft = Some(d);
                             self.shell.mode = WorkspaceMode::Model;

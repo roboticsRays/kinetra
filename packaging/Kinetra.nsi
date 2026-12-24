@@ -80,6 +80,13 @@ Section "Кинетра"
   File "${PAYLOAD}\*.sldrcad"
   File "${PAYLOAD}\step-stl-block.stl"
   File "${PAYLOAD}\step-stl.md"
+  ; Keep multi-file projects together. Do not mix samples into an existing project.
+  ${IfNot} ${FileExists} "$INSTDIR\Общие параметры\*.*"
+    File /r "${PAYLOAD}\Общие параметры"
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\Сборка\*.*"
+    File /r "${PAYLOAD}\Сборка"
+  ${EndIf}
   SetOverwrite on
   ClearErrors
   IfFileExists "$INSTDIR\Kinetra.exe" 0 activate

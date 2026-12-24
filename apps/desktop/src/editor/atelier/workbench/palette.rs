@@ -2,13 +2,13 @@ use super::*;
 
 pub(in crate::editor::atelier) fn line_types(ui: &mut Ui, a: &mut Studio2, b: &mut Book, h: f32) {
     let r = line(ui, h);
-    left(ui, r.left_center(), "Тип линии", 14., false, NAVY);
+    left(ui, r.left_center(), "Тип линии", 14., false, ui.colors().ink);
     let cell = ((r.width() - 83.) / 4.).clamp(23., 34.);
     let group = Rect::from_center_size(
         r.right_center() - vec2(cell * 2., 0.),
         vec2(cell * 4., h.min(34.) - 2.),
     );
-    outline(ui, group, 6., WHITE, LINE);
+    outline(ui, group, 6., ui.colors().panel, ui.colors().line);
     let (active, straight) = a.line_style();
     let names = ["Основная", "Вспомогательная", "Осевая", "Бесконечная"];
     for (i, name) in names.into_iter().enumerate() {
@@ -25,14 +25,14 @@ pub(in crate::editor::atelier) fn line_types(ui: &mut Ui, a: &mut Studio2, b: &m
             )
         });
         if active == Some(i) || enabled && res.hovered() {
-            ui.painter().rect_filled(rect, 4., PALE);
+            ui.painter().rect_filled(rect, 4., ui.colors().active);
         }
         let color = if !enabled {
             OFF
         } else if active == Some(i) {
-            BLUE
+            ui.colors().accent
         } else {
-            NAVY
+            ui.colors().ink
         };
         let pen = Stroke::new(1.55, color);
         let v = vec2((cell * 0.35).min(10.), -5.5);
@@ -86,7 +86,7 @@ fn tick(ui: &mut Ui, title: &str, h: f32, on: bool, enabled: bool) -> bool {
     let response = hit(ui, r, ("display", title), enabled);
     let c = r.right_center() - vec2(14., 0.);
     if response.hovered() && enabled {
-        ui.painter().rect_filled(r, 4., WASH);
+        ui.painter().rect_filled(r, 4., ui.colors().wash);
     }
     left(
         ui,
@@ -94,15 +94,15 @@ fn tick(ui: &mut Ui, title: &str, h: f32, on: bool, enabled: bool) -> bool {
         title,
         if r.width() < 252. { 12.5 } else { 14. },
         false,
-        if enabled { NAVY } else { OFF },
+        if enabled { ui.colors().ink } else { OFF },
     );
     outline(
         ui,
         centered(c, 16.),
         4.,
-        if on { BLUE } else { WHITE },
+        if on { BLUE } else { ui.colors().input },
         if on {
-            BLUE
+            ui.colors().accent
         } else {
             Color32::from_rgb(169, 189, 220)
         },
@@ -116,17 +116,17 @@ fn tick(ui: &mut Ui, title: &str, h: f32, on: bool, enabled: bool) -> bool {
     response.clicked()
 }
 impl Studio2 {
-    pub(super) fn definition(&self) -> (&'static str, Color32) {
+    pub(super) fn definition(&self, ui: &Ui) -> (&'static str, Color32) {
         if self.scene.error.is_some() {
-            ("Ошибка эскиза", Color32::from_rgb(190, 54, 75))
+            ("Ошибка эскиза", ui.colors().error)
         } else if self.scene.lines.is_empty() && self.scene.points.len() <= 1 {
-            ("Пустой эскиз", MUTED)
+            ("Пустой эскиз", ui.colors().muted)
         } else if !self.scene.redundant.is_empty() {
-            ("Избыточные связи", Color32::from_rgb(185, 100, 30))
+            ("Избыточные связи", ui.colors().warning)
         } else if self.scene.status.starts_with("Определён") {
-            ("Полностью определён", GREEN)
+            ("Полностью определён", ui.colors().good)
         } else {
-            ("Не полностью определён", MUTED)
+            ("Не полностью определён", ui.colors().muted)
         }
     }
 }
@@ -143,9 +143,9 @@ impl Editor {
             (60., 69., 16.)
         };
         let p = ui.painter();
-        p.vline(r.left(), r.y_range(), Stroke::new(1., LINE));
-        p.hline(r.x_range(), r.top() + head - 1., Stroke::new(1., LINE));
-        p.hline(r.x_range(), r.bottom() - end, Stroke::new(1., LINE));
+        p.vline(r.left(), r.y_range(), Stroke::new(1., ui.colors().line));
+        p.hline(r.x_range(), r.top() + head - 1., Stroke::new(1., ui.colors().line));
+        p.hline(r.x_range(), r.bottom() - end, Stroke::new(1., ui.colors().line));
         let at = r.min + vec2(margin, head * 0.5);
         let title = match detail {
             "$history" => "История",
@@ -168,7 +168,7 @@ impl Editor {
             title,
             if m.small { 15. } else { 17. },
             true,
-            INK,
+            ui.colors().ink,
         );
         if image_button(
             ui,
@@ -195,20 +195,20 @@ impl Editor {
         );
         let enabled = self.ready_to_finish();
         let res = hit(ui, ok, "confirm-sketch", enabled);
-        let col = if enabled { BLUE } else { OFF };
+        let col = if enabled { ui.colors().accent } else { OFF };
         outline(
             ui,
             ok,
             5.,
             if res.hovered() && enabled {
-                PALE
+                ui.colors().active
             } else {
-                WHITE
+                ui.colors().panel
             },
             if enabled {
-                Color32::from_rgb(188, 214, 255)
+                ui.colors().pair(Color32::from_rgb(188, 214, 255), ui.colors().border)
             } else {
-                LINE
+                ui.colors().line
             },
         );
         check(ui, ok.center() - vec2(62., 0.), col);
@@ -290,7 +290,7 @@ impl Editor {
                     (rect.height() / 660.).clamp(0.85, 1.)
                 };
                 let card = line(ui, 70. * scale);
-                outline(ui, card, 8., TINT, Color32::from_rgb(210, 228, 255));
+                outline(ui, card, 8., ui.colors().wash, ui.colors().pair(Color32::from_rgb(210, 228, 255), ui.colors().border));
                 let x = if card.width() < 253. { 37. } else { 45. };
                 glyph(
                     ui,
@@ -314,18 +314,18 @@ impl Editor {
                     &title,
                     14.5,
                     true,
-                    INK,
+                    ui.colors().ink,
                 );
-                let (status, color) = a.definition();
+                let (status, color) = a.definition(ui);
                 let at = card.left_center() + vec2(x, 12.);
-                if color == GREEN {
+                if color == ui.colors().good {
                     ui.painter()
                         .circle_stroke(at + vec2(7., 0.), 6.4, Stroke::new(1., color));
                     check(ui, at + vec2(7., 0.), color);
                 }
                 left(
                     ui,
-                    at + vec2(if color == GREEN { 20. } else { 0. }, 0.),
+                    at + vec2(if color == ui.colors().good { 20. } else { 0. }, 0.),
                     status,
                     if card.width() < 255. { 11. } else { 12.5 },
                     false,
@@ -356,12 +356,12 @@ impl Editor {
                     .enumerate()
                 {
                     let head = line(ui, (if i == 0 { 49. } else { 46. }) * scale);
-                    left(ui, head.left_center(), t, 15., true, INK);
+                    left(ui, head.left_center(), t, 15., true, ui.colors().ink);
                     chev(
                         ui,
                         head.right_center() - vec2(8., 0.),
                         !self.sk_ui.folded[i],
-                        NAVY,
+                        ui.colors().ink,
                     );
                     if hit(ui, head, t, true).clicked() {
                         self.sk_ui.folded[i] ^= true;
@@ -376,7 +376,7 @@ impl Editor {
                                 }
                                 let v = &a.scene.view;
                                 let r = line(ui, 40. * scale);
-                                left(ui, r.left_center(), "Вид по нормали", 14., false, NAVY);
+                                left(ui, r.left_center(), "Вид по нормали", 14., false, ui.colors().ink);
                                 glyph(ui, "Plane", r.right_center() - vec2(15., 0.), 18., true);
                                 if hit(ui, r, "normal", true).clicked() {
                                     fit = true;
@@ -450,7 +450,7 @@ impl Editor {
                     }
                     if i < 2 {
                         let y = ui.cursor().min.y;
-                        ui.painter().hline(r.x_range(), y, Stroke::new(1., LINE));
+                        ui.painter().hline(r.x_range(), y, Stroke::new(1., ui.colors().line));
                     }
                 }
                 if fit {

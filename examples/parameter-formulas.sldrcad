@@ -1,0 +1,36 @@
+{
+  "format": "solidarcad.sketch/8",
+  "selected": 0,
+  "variables": [
+    {"id": 1, "name": "Левая", "unit": "mm", "expression": "55", "comment": "От центра до левого края"},
+    {"id": 2, "name": "Правая", "unit": "mm", "expression": "55", "comment": "От центра до правого края"},
+    {"id": 3, "name": "Ширина", "unit": "mm", "expression": "Левая + Правая", "comment": "Полная ширина пластины"},
+    {"id": 4, "name": "Высота", "unit": "mm", "expression": "Ширина / 2"},
+    {"id": 5, "name": "Толщина", "unit": "mm", "expression": "Ширина / 10"},
+    {"id": 6, "name": "Малое", "unit": "mm", "expression": "12", "comment": "Первый диаметр"},
+    {"id": 7, "name": "Среднее", "unit": "mm", "expression": "16", "comment": "Второй диаметр"}
+  ],
+  "profiles": [
+    {
+      "model_id": 1,
+      "plane": 0,
+      "offset": 0,
+      "depth": 11,
+      "tool": "Poly",
+      "points": [],
+      "book": {
+        "region": 0,
+        "depth_expr": "Толщина",
+        "ops": [
+          ["rectangle.two_point", {"p0":["-Левая","-Высота / 2"], "p1":["Ширина - Левая","Высота / 2"]}],
+          ["circle.center", {"center":[-34,0], "radius":6}],
+          ["dimension", {"type":"diameter","entities":["c1"],"value":"Малое","text_at":[-34,18]}],
+          ["circle.center", {"center":[0,0], "radius":8}],
+          ["dimension", {"type":"diameter","entities":["c2"],"value":"Среднее","text_at":[0,18]}],
+          ["circle.center", {"center":[34,0], "radius":14}],
+          ["dimension", {"type":"diameter","entities":["c3"],"value":"d1 + d2","text_at":[34,18]}]
+        ]
+      }
+    }
+  ]
+}

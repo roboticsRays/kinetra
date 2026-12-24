@@ -1,0 +1,382 @@
+{
+  "format": "solidarcad.sketch/7",
+  "selected": 0,
+  "drawing": {
+    "code": "КНТ.104.013",
+    "name": "Фланец",
+    "material": "Сталь 45 ГОСТ 1050-2013",
+    "org": "Кинетра",
+    "all": false,
+    "hidden": true,
+    "placement": {
+      "left_view": false,
+      "shift": [
+        -96,
+        0
+      ],
+      "spacing": [
+        48,
+        52
+      ]
+    },
+    "finish": {
+      "blue": true
+    },
+    "marks": [
+      {
+        "kind": 6,
+        "nom": 6.3,
+        "process": 1
+      }
+    ],
+    "cuts": [
+      {
+        "kind": "stepped",
+        "view": 1,
+        "a": [
+          -55,
+          -22.5
+        ],
+        "bends": [
+          [
+            -29,
+            -22.5
+          ],
+          [
+            -29,
+            0
+          ]
+        ],
+        "b": [
+          55,
+          0
+        ],
+        "at": [
+          308,
+          65
+        ],
+        "gap": 2.5
+      },
+      {
+        "kind": "broken",
+        "view": 1,
+        "a": [
+          0,
+          -55
+        ],
+        "bends": [
+          [
+            0,
+            0
+          ]
+        ],
+        "b": [
+          22.5,
+          38.971143
+        ],
+        "at": [
+          308,
+          168
+        ],
+        "gap": 2.5,
+        "reverse": true
+      }
+    ]
+  },
+  "profiles": [
+    {
+      "component": {
+        "name": "Фланец"
+      },
+      "plane": 0,
+      "offset": 0,
+      "depth": 12,
+      "tool": "Poly",
+      "points": [],
+      "book": {
+        "ops": [
+          [
+            "circle.center",
+            {
+              "center": [
+                0,
+                0
+              ],
+              "diameter": 110
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                45.0,
+                0.0
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                38.971143,
+                22.5
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                22.5,
+                38.971143
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                0.0,
+                45.0
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                -22.5,
+                38.971143
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                -38.971143,
+                22.5
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                -45.0,
+                0.0
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                -38.971143,
+                -22.5
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                -22.5,
+                -38.971143
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                -0.0,
+                -45.0
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                22.5,
+                -38.971143
+              ],
+              "diameter": 10
+            }
+          ],
+          [
+            "circle.center",
+            {
+              "center": [
+                38.971143,
+                -22.5
+              ],
+              "diameter": 10
+            }
+          ]
+        ]
+      },
+      "features": [
+        {
+          "tool": "Circle",
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              28,
+              0
+            ]
+          ],
+          "frame": [
+            [
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              0,
+              1
+            ],
+            [
+              0,
+              0,
+              12
+            ]
+          ],
+          "depth": 10,
+          "cut": false
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              24,
+              0
+            ]
+          ],
+          "frame": [
+            [
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              0,
+              1
+            ],
+            [
+              0,
+              0,
+              22
+            ]
+          ],
+          "depth": 22,
+          "cut": false
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              12,
+              0
+            ]
+          ],
+          "frame": [
+            [
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              0,
+              1
+            ],
+            [
+              0,
+              0,
+              44
+            ]
+          ],
+          "depth": 44,
+          "cut": true
+        },
+        {
+          "tool": "Circle",
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              16,
+              0
+            ]
+          ],
+          "frame": [
+            [
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              0,
+              1
+            ],
+            [
+              0,
+              0,
+              44
+            ]
+          ],
+          "depth": 19,
+          "cut": true
+        }
+      ]
+    }
+  ]
+}

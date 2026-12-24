@@ -117,23 +117,24 @@ impl Editor {
             return Ok(());
         }
         let rows = self.doc.drag_members(body)?;
+        self.take_edit()?;
         for &i in &rows {
-            let Some((k, _)) = self.doc.parts[i]
+            let candidates = self.doc.parts[i]
                 .spec
                 .component
                 .mates
                 .iter()
                 .enumerate()
-                .find(|(_, m)| m.draggable() && !rows.contains(&m.target))
-            else {
-                continue;
-            };
-            // Use the very same coordinate, limits and motion links as a handle drag.
-            let grip = self
-                .joint_grips(r, &projection, Some((i, k)))
-                .into_iter()
-                .map(|(_, _, g)| g)
-                .max_by(|a, b| {
+                .filter(|(_, m)| m.draggable() && !rows.contains(&m.target));
+            // Choose the closest direction across all handles on this body.
+            // A slider can own both its guide and the connecting rod's pin.
+            let mut found = false;
+            let grip = candidates
+                .flat_map(|(k, _)| {
+                    found = true;
+                    self.joint_grips(r, &projection, Some((i, k)))
+                })
+                .max_by(|(_,_,a), (_,_,b)| {
                     let score = |g: &Grip| {
                         let direction = if g.slide.is_some() {
                             g.line
@@ -143,10 +144,14 @@ impl Editor {
                         direction.normalized().dot(pos - grab).abs()
                     };
                     score(a).total_cmp(&score(b))
-                })
-                .ok_or("Не удалось определить ось соединения")?;
-            self.begin_joint_drag(i, k, grip, projection, grab);
-            return Ok(());
+                });
+            if let Some((_, k, grip)) = grip {
+                self.begin_joint_drag(i, k, grip, projection, grab);
+                return Ok(());
+            }
+            if found {
+                return Err("Не удалось определить ось соединения".into());
+            }
         }
         self.message.clear();
         self.assembly.placement.component = Some(ComponentDrag {
@@ -242,6 +247,7 @@ impl Editor {
         projection: Projection,
         grab: Pos2,
     ) {
+        if !self.begin_edit() { return; }
         let value = grip.reading(&self.doc.parts[i].spec.component.mates[k]).0;
         self.assembly.placement.active = Some((i, k));
         self.assembly.placement.drag = Some(Drag {

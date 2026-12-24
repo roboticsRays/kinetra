@@ -105,7 +105,7 @@ impl Studio2 {
         let at = a + dir * (reach + 14.);
         let other = self.symmetric_offset().then_some(a - dir * (reach + 14.));
         for (pt, d) in std::iter::once((at, dir)).chain(other.map(|v| (v, -dir))) {
-            paint.line_segment([a, pt], Stroke::new(1.35, BLUE));
+            paint.line_segment([a, pt], Stroke::new(1.35, paint.colors().accent));
             grip(paint, pt, d, self.entry.active == i);
         }
         let label = at + vec2(if tangent.x < 0. { -100. } else { 100. }, dir.y * 22.);
@@ -236,14 +236,14 @@ impl Studio2 {
                     n = -n;
                 }
                 let at = end + n * 27.;
-                paint.line_segment([end, at], Stroke::new(1., MUTED));
+                paint.line_segment([end, at], Stroke::new(1., paint.colors().muted));
                 (at, d)
             }
         };
         if i == 0 {
             paint.extend(Shape::dashed_line(
                 &[a, corner, b],
-                Stroke::new(1.3, MUTED),
+                Stroke::new(1.3, paint.colors().muted),
                 4.,
                 4.,
             ));
@@ -251,7 +251,7 @@ impl Studio2 {
                 let extension = unit(b - a) * 23.;
                 paint.extend(Shape::dashed_line(
                     &[a - extension, b + extension],
-                    Stroke::new(1.45, INK),
+                    Stroke::new(1.45, paint.colors().ink),
                     5.,
                     4.,
                 ));

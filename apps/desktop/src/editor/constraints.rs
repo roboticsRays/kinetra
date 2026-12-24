@@ -304,7 +304,7 @@ impl Draft {
         heading(ui, "ОГРАНИЧЕНИЯ");
         if let Some((free, extra)) = self.spec.freedom() {
             ui.colored_label(
-                if free == 0 { TEAL } else { BLUE },
+                if free == 0 { ui.colors().accent } else { ui.colors().accent },
                 format!("Степеней свободы точек · {free}"),
             );
             if extra > 0 {
@@ -407,7 +407,7 @@ impl Draft {
             self.update_rules(rules)
         }
         if !self.pick.error.is_empty() {
-            ui.colored_label(Color32::DARK_RED, &self.pick.error);
+            ui.colored_label(ui.colors().error, &self.pick.error);
         }
     }
     pub(super) fn marks(&self, paint: &Painter, c: Pos2) {

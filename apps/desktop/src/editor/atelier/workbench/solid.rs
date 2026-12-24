@@ -56,9 +56,9 @@ fn ib(
 ) -> Response {
     let res = hit(ui, r, id, true).on_hover_text(tip);
     if on {
-        outline(ui, r, 6., PALE, Color32::from_rgb(188, 214, 255));
+        outline(ui, r, 6., ui.colors().active, ui.colors().pair(Color32::from_rgb(188, 214, 255), ui.colors().border));
     } else if res.hovered() {
-        ui.painter().rect_filled(r, 5., WASH);
+        ui.painter().rect_filled(r, 5., ui.colors().wash);
     }
     solid_icon(ui, g, r.center(), s);
     res
@@ -74,8 +74,12 @@ pub(super) fn solid_rows(id: &str) -> Vec<Row> {
         "%file" => &[
             ("$new", "Plus", "Создать"),
             ("$open", "FolderOpen", "Открыть"),
+            #[cfg(windows)]
+            ("$open_folder", "FolderOpen", "Открыть папку проекта…"),
             ("$save", "Save", "Сохранить"),
             ("%as", "FileCog", "Сохранить как…"),
+            #[cfg(windows)]
+            ("$reveal", "FolderOpen", "Показать в Проводнике"),
             ("%exchange", "FileInput", "Импорт STEP / STL…"),
             ("%import", "FileInput", "Импорт модели SLDRCAD…"),
             ("%capture", "Image", "Сохранить вид в PNG"),
@@ -111,6 +115,9 @@ pub(super) fn solid_rows(id: &str) -> Vec<Row> {
             ("%classic", "Layers", "Расширенный интерфейс"),
         ],
         "%help" => &[
+            ("$parameter_help", "FunctionSquare", "Параметры и формулы"),
+            ("$assembly_help", "Boxes", "Сборки и сопряжения"),
+            ("$team_help", "FolderOpen", "Командная работа"),
             ("$about", "CircleHelp", "Справка"),
             ("$updates", "ArrowUpDown", "Проверить обновления"),
             ("%commands", "SquareTerminal", "Текстовые команды"),
@@ -201,7 +208,7 @@ impl Editor {
         let size = ctx.screen_rect().size();
         m.left = (size.x * 0.1712).clamp(210., 308.);
         m.right = (size.x * 0.22).clamp(290., 362.);
-        let frame = || Frame::new().fill(WHITE);
+        let frame = || Frame::new().fill(ctx.colors().panel);
         TopBottomPanel::top("md-head")
             .frame(frame())
             .exact_height(m.head)
@@ -265,7 +272,7 @@ impl Editor {
                 .frame(if direct {
                     frame()
                 } else {
-                    white(if m.small { 8 } else { 14 })
+                    panel_frame(ctx, if m.small { 8 } else { 14 })
                 })
                 .show(ctx, |ui| {
                     if direct {
@@ -294,7 +301,7 @@ impl Editor {
                 });
         }
         CentralPanel::default()
-            .frame(frame().fill(Color32::from_rgb(248, 251, 255)))
+            .frame(frame().fill(ctx.colors().canvas))
             .show(ctx, |ui| {
                 let r = ui.available_rect_before_wrap();
                 if self.electronics_scene(ui,tools) {return;}

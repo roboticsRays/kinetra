@@ -233,7 +233,7 @@ impl Studio2 {
                 .id(id)
                 .lock_focus(true)
                 .hint_text(&fallback)
-                .text_color(if bad { Color32::DARK_RED } else { INK });
+                .text_color(if bad { ui.colors().error } else { ui.colors().ink });
             let r = ui.add_sized([ui.available_width(), 28.], field);
             if r.has_focus() {
                 self.entry.active = i;
@@ -282,7 +282,7 @@ impl Studio2 {
             (bounds.right() - width - 26.).max(bounds.left()),
             bounds.top() + if bounds.height() < 410. { 6. } else { 108. },
         );
-        let window = Window::new(RichText::new(title).color(INK).size(16.).strong())
+        let window = Window::new(RichText::new(title).color(ctx.colors().ink).size(16.).strong())
             .id(Id::new(("sketch-modify", title)))
             .open(&mut open)
             .collapsible(false)
@@ -389,7 +389,7 @@ impl Studio2 {
                 }
                 if !self.report.is_empty() {
                     ui.colored_label(
-                        Color32::from_rgb(157, 59, 18),
+                        ui.colors().warning,
                         diagnostics::message(&self.report),
                     );
                 } else if self.picking_pivot {
@@ -411,7 +411,7 @@ impl Studio2 {
                 } else if let Some((_, Ok(preview))) = &self.change_preview {
                     if moving && !preview.lost.is_empty() {
                         ui.colored_label(
-                            Color32::from_rgb(157, 59, 18),
+                            ui.colors().warning,
                                 format!("Изменятся или снимутся связи ({})", preview.lost.len()),
                         );
                     }

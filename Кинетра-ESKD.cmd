@@ -1,2 +1,2 @@
 @echo off
-call "%~dp0output\Kinetra-0.8.0-preview.12-win64-desktop\ESKD.cmd" %*
+call "%~dp0output\Kinetra-0.8.0-preview.13-win64-desktop\ESKD.cmd" %*

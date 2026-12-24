@@ -299,7 +299,7 @@ impl Studio2 {
             });
         }
         for warning in &self.feedback.warnings {
-            ui.colored_label(Color32::DARK_RED, warning);
+            ui.colored_label(ui.colors().error, warning);
         }
     }
     pub(super) fn focus_condition(&mut self, z: &mut f32, pan: &mut Vec2) {

@@ -386,7 +386,7 @@ impl State {
                 let base = [lo[0], lo[1], hi[2]];
                 let d = [1., 0., 0.];
                 let end = add(base, d, self.recipe.pitch);
-                p.line_segment([xy(base), xy(end)], Stroke::new(2., BLUE));
+                p.line_segment([xy(base), xy(end)], Stroke::new(2., ui.colors().accent));
                 if handle.show(
                     ui,
                     res,
@@ -406,7 +406,7 @@ impl State {
                                 .iter()
                                 .map(|q| xy([q.x, q.y, q.z]))
                                 .collect(),
-                            Stroke::new(2., BLUE),
+                            Stroke::new(2., ui.colors().accent),
                         ));
                     }
                 }
@@ -435,7 +435,7 @@ impl State {
                 && let [a, b] = k.ends
                 && let Some(d) = unit(add(b, a, -1.))
             {
-                p.line_segment([xy(a), xy(b)], Stroke::new(3., BLUE));
+                p.line_segment([xy(a), xy(b)], Stroke::new(3., ui.colors().accent));
                 if res.clicked() {
                     if m.edges[id].iter().any(|q| {
                         let v = cross(d, add([q.x, q.y, q.z], a, -1.));

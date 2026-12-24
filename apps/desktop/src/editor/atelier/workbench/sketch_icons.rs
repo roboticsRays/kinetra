@@ -54,12 +54,12 @@ pub(in crate::editor::atelier) fn inspector_title(ui: &mut Ui, studio: &mut Stud
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(24.), Sense::hover());
                 tool_icon(ui, id, "", r, true);
             }
-            ui.label(RichText::new(label(id)).strong().size(18.).color(BLUE));
+            ui.label(RichText::new(label(id)).strong().size(18.).color(ui.colors().accent));
         });
         return;
     };
     if !studio.is_profile_edit() {
-        ui.label(RichText::new(family.title).strong().size(18.).color(INK));
+        ui.label(RichText::new(family.title).strong().size(18.).color(ui.colors().ink));
     }
     let n = family.methods.len() as f32;
     let gap = 4.;
@@ -71,11 +71,11 @@ pub(in crate::editor::atelier) fn inspector_title(ui: &mut Ui, studio: &mut Stud
             let (r, res) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
             res.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, on, m.label));
             let (fill, edge) = if on {
-                (PALE, BLUE)
+                (ui.colors().active, ui.colors().accent)
             } else if res.hovered() {
-                (TINT, Color32::from_rgb(149, 187, 235))
+                (ui.colors().wash, Color32::from_rgb(149, 187, 235))
             } else {
-                (WHITE, LINE)
+                (ui.colors().panel, ui.colors().line)
             };
             outline(ui, r, 6., fill, edge);
             tool_icon(ui, m.id, "", centered(r.center(), (side - 9.).min(32.)), true);
@@ -87,7 +87,7 @@ pub(in crate::editor::atelier) fn inspector_title(ui: &mut Ui, studio: &mut Stud
             }
         }
     });
-    ui.label(RichText::new(active.label).strong().color(BLUE));
+    ui.label(RichText::new(active.label).strong().color(ui.colors().accent));
 }
 
 pub(in crate::editor::atelier) fn method_hint(id: &str) -> Option<&'static str> {

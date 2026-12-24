@@ -2,6 +2,11 @@ use super::*;
 mod extrusion;
 mod firmware;
 mod folder;
+#[cfg(windows)]
+mod native_files;
+mod storage;
+#[cfg(test)]
+mod sample_audit;
 mod exchange;
 mod lattice;
 mod home;
@@ -18,6 +23,8 @@ mod gpu;
 mod model_tree;
 mod constraints;
 mod detail;
+mod topology;
+mod binding;
 mod drawing;
 pub(super) fn draw(input: &str, target: &str) -> Result<()> {
     drawing::batch(input, target, false)
@@ -207,30 +214,36 @@ impl Profile {
             return Err("Неверная последовательность операций".into());
         }
         let (nf, nd) = self.active_counts()?;
+        let base_planes: Vec<_> = self.features[..nf].iter().map(|op| op.base_plane(&mesh)).collect();
         for stage in 0..=nf {
             if stage > 0 && !self.suppressed.contains(&(stage - 1)) {
-                let op = &mut self.features[stage - 1];
+                let (earlier,rest)=self.features.split_at_mut(stage-1);
+                let op=&mut rest[0];
                 let (id, name) = (op.id, op.name());
                 let problem = |e: Box<dyn std::error::Error>| format!("Шаг #{id} · {name} · {e}");
-                if op.pull.is_some() {
+                let check = if op.pull.is_some() {
                     op.update_local_stop(self.model_id, &mesh)
-                        .map_err(problem)?;
                 } else {
-                    Support::restore(&mesh, op.frame, op.witness).map_err(problem)?;
+                    op.refresh_support(&mesh, base_planes[stage - 1],earlier,&self.suppressed)
+                        .map_err(|e| binding::mark(binding::Slot::Face, e))
+                };
+                if let Err(e) = check {
+                    return Err(binding::stage(e, &self, id, name));
                 }
                 (body, volume) = detail::apply_feature(body, op).map_err(problem)?;
                 mesh = tessellate(&body, volume)?;
             }
-            for d in self
-                .details
-                .iter()
-                .take(nd)
+            for index in 0..nd {
+                let d=&mut self.details[index];
                 // Exclusion affects the assembly only. Keep the upstream solid for references.
-                .filter(|d| d.after == stage && !d.disabled && !matches!(d.kind, Kind::Exclude))
-            {
+                if d.after!=stage || d.disabled || matches!(d.kind,Kind::Exclude){continue;}
+                if let Kind::Finish{edges,..}=&mut d.kind{
+                    detail::EdgeKey::remember_stock(edges,&mesh);
+                }
+                let d=&self.details[index];
                 (body, volume) = d
                     .run(&self, body, &mesh)
-                    .map_err(|e| format!("Шаг {} · {} · {e}", d.id, d.title()))?;
+                    .map_err(|e| binding::stage(e, &self, d.id, &d.title()))?;
                 mesh = tessellate(&body, volume)?;
             }
         }
@@ -418,6 +431,8 @@ struct Snapshot {
 }
 #[derive(Serialize, Deserialize)]
 struct File {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    parameter_workbook: bool,
     #[serde(default)]
     views: viewport::Views,
     #[serde(default)]
@@ -437,12 +452,32 @@ struct File {
 }
 impl File {
     fn load(path: &str) -> Result<Document> {
-        let f = std::fs::File::open(path)?;
-        if f.metadata()?.len() > 32_000_000 {
+        Self::open_tracked(path).map(|(doc,_)| doc)
+    }
+    fn open_tracked(path:&str) -> Result<(Document, storage::Baseline)> {
+        let (doc, state) = Self::open_disk(path)?;
+        Ok((folder::shared::resolve_single(path, doc)?, state))
+    }
+    fn open_disk(path:&str) -> Result<(Document, storage::Baseline)> {
+        use std::io::Read;
+        if let Some(dir)=std::path::Path::new(path).parent() {
+            storage::journal::ensure_clean(dir)?;
+        }
+        let mut bytes=Vec::new();
+        std::fs::File::open(path)?.take(32_000_001).read_to_end(&mut bytes)?;
+        if bytes.len()>32_000_000 {
             return Err("Слишком большой проект".into());
         }
-        let data: Self = serde_json::from_reader(f)?;
-        Self::restore(data)
+        let file: Self = serde_json::from_slice(&bytes)?;
+        let linked = file.parameter_workbook;
+        let path = std::path::Path::new(path);
+        let mut baseline = storage::Baseline::new(path, &bytes);
+        let mut doc = Self::restore(file)?;
+        if linked {
+            doc.load_parameters(path, &mut baseline)?;
+        }
+        baseline.base = Some(Rc::new(doc.clone()));
+        Ok((doc, baseline))
     }
     fn restore(mut data: Self) -> Result<Document> {
         if !matches!(
@@ -579,6 +614,7 @@ impl File {
         doc.check_build()?;
         doc.solve()?;
         doc.recover_pattern_guides();
+        doc.refresh_dimensions(None);
         Ok(doc)
     }
 }
@@ -792,7 +828,7 @@ impl Draft {
         if let (Some(a), Some(b)) = (&mut self.studio, &mut self.spec.book) {
             if !hide_axes {
                 paint.text(pos2(r.right()-20.,origin.y-16.),Align2::CENTER_CENTER,u,FontId::proportional(14.),Color32::from_rgb(243,69,87));
-                paint.text(pos2(origin.x+14.,r.top()+18.),Align2::CENTER_CENTER,v,FontId::proportional(14.),GREEN);
+                paint.text(pos2(origin.x+14.,r.top()+18.),Align2::CENTER_CENTER,v,FontId::proportional(14.),ui.colors().good);
             }
             if hide_geometry { return; }
             let mut input=res.clone();
@@ -858,7 +894,7 @@ impl Draft {
                 Align2::RIGHT_BOTTOM,
                 format!("{:.2}   /   {:.2} мм", pt[0], pt[1]),
                 FontId::monospace(14.),
-                INK,
+                ui.colors().ink,
             );
         }
         if res.drag_stopped() {
@@ -870,10 +906,10 @@ impl Draft {
         }
         let path = preview.outline();
         let pts: Vec<_> = path.iter().map(|&p| self.screen(c, p)).collect();
-        let stroke = Stroke::new(2.4, if self.closed { TEAL } else { BLUE });
+        let stroke = Stroke::new(2.4, if self.closed { ui.colors().accent } else { ui.colors().accent });
         if preview.tool == Tool::Circle && pts.len() == 2 {
             paint.circle_stroke(pts[0], pts[0].distance(pts[1]), stroke);
-            paint.line_segment([pts[0], pts[1]], Stroke::new(1., MUTED));
+            paint.line_segment([pts[0], pts[1]], Stroke::new(1., ui.colors().muted));
         } else if pts.len() > 1 {
             if self.closed || preview.tool == Tool::Rect {
                 paint.add(Shape::closed_line(pts, stroke));
@@ -889,12 +925,12 @@ impl Draft {
                 Align2::LEFT_BOTTOM,
                 (i + 1).to_string(),
                 FontId::monospace(12.),
-                INK,
+                ui.colors().ink,
             );
         }
         self.marks(&paint, c);
         if let Some(p) = ghost {
-            paint.circle_filled(self.screen(c, p), 4., BLUE);
+            paint.circle_filled(self.screen(c, p), 4., ui.colors().accent);
         }
         paint.text(
             r.left_top() + vec2(16., 15.),
@@ -909,12 +945,13 @@ impl Draft {
                 self.grid
             ),
             FontId::proportional(15.),
-            INK,
+            ui.colors().ink,
         );
     }
 }
 
 pub struct Editor {
+    binding: Option<Box<binding::Picker>>,
     sk_ui: atelier::workbench::State,
     step_list: Option<atelier::StepList>,
     step_copy: String,
@@ -932,6 +969,10 @@ pub struct Editor {
     parameter_panel: Option<Vec<atelier::Variable>>,
     next_revision: u64,
     saved_revision: u64,
+    baseline: Option<storage::Baseline>,
+    checkpoint: folder::recovery::Checkpoint,
+    model_recovery: folder::recovery::Panel,
+    sessions: folder::session::Sessions,
     shell: Workspace,
     folder: Option<folder::Project>,
     uses_report: Option<Vec<folder::Usage>>,
@@ -1002,6 +1043,7 @@ impl Editor {
     }
     pub fn new(plate: Studio) -> Self {
         Self {
+            binding: None,
             sk_ui: Default::default(),
             step_list: None,
             step_copy: String::new(),
@@ -1020,6 +1062,10 @@ impl Editor {
             parameter_panel: None,
             next_revision: 0,
             saved_revision: 0,
+            baseline: None,
+            checkpoint: Default::default(),
+            model_recovery: Default::default(),
+            sessions: Default::default(),
             shell: Workspace::default(),
             folder: None,
             uses_report: None,
@@ -1048,7 +1094,17 @@ impl Editor {
             solo: false,
         }
     }
-    fn change(&mut self, mut doc: Document) {
+    fn change(&mut self, doc: Document) {
+        self.change_model(doc, true);
+    }
+    // A valid solid can still fail contact, configuration or lattice checks
+    // during commit. Keep the editable draft and the actual error in that case.
+    fn apply_rebuilt_model(&mut self, doc: Document) -> bool {
+        let before = self.next_revision;
+        self.change(doc);
+        self.next_revision != before
+    }
+    fn change_model(&mut self, mut doc: Document, track_link_edits: bool) {
         if doc.local_frame() != self.doc.local_frame()
             && (doc.parts.iter().filter_map(|p| p.spec.base.as_ref())
                 .any(|op| op.pattern_bindings().any(|b| b.is_frame()))
@@ -1068,10 +1124,17 @@ impl Editor {
             return;
         }
         doc.remember_position(&self.doc);
-        doc.track_local_edits(&self.doc);
+        if track_link_edits {
+            doc.track_local_edits(&self.doc);
+        }
         self.commit_document(doc);
     }
     fn commit_document(&mut self, mut doc: Document) {
+        if !self.begin_edit() { return; }
+        if let Err(e) = self.check_shared_history(&doc) {
+            self.message = e.to_string();
+            return;
+        }
         doc.prune_drives();
         doc.capture_component_members(&self.doc);
         doc.sync_join_visibility();
@@ -1100,14 +1163,29 @@ impl Editor {
             self.message = format!("Изменение не применено · {e}");
             return;
         }
-        // Validate the final exact placement before recording a history step.
+        // A rigid placement of the very same immutable solid only changes
+        // its frame. Validate that frame now, and materialize the world B-rep
+        // on the first exact query. New and rebuilt bodies still go through
+        // the kernel before they enter the history.
         if let Err(e) = doc.check_build().and_then(|_| {
-            doc.parts.iter().try_for_each(|part| part.body().map(|_| ()))
+            doc.parts.iter().enumerate().try_for_each(|(i, part)| {
+                let same = self.doc.parts.get(i).is_some_and(|old| {
+                    part.spec.model_id == old.spec.model_id && Rc::ptr_eq(&part.local_body, &old.local_body)
+                });
+                #[cfg(test)]
+                let same = same && assembly::BANK_VARIANT.get() == "current";
+                if same {
+                    part.spec.component.pose.validate()
+                } else {
+                    part.body().map(|_| ())
+                }
+            })
         }) {
             self.message = format!("Изменение не применено · {e}");
             return;
         }
         doc.sync_items();
+        doc.refresh_dimensions(Some(&self.doc));
         if let Err(err) = doc.refresh_lattices(&self.doc) {
             self.message = format!("Изменение не применено · {err}");
             return;
@@ -1117,6 +1195,7 @@ impl Editor {
         self.cancel_model_tool();
         self.config_panel = None;
         self.parameter_panel = None;
+        self.binding = None;
         self.next_revision += 1;
         doc.revision = self.next_revision;
         self.sheet.invalidate();
@@ -1134,6 +1213,7 @@ impl Editor {
         self.solo = false;
     }
     fn edit(&mut self, index: Option<usize>, tool: Tool) {
+        if !self.begin_edit() { return; }
         if let Some(i) = index
             && let Some(base) = self.doc.parts[i].spec.base.clone()
         {
@@ -1211,37 +1291,51 @@ impl Editor {
             self.message.clear();
             return;
         }
-        match next.make() {
-            Err(e) => self.message = format!("Ошибка построения: {e}"),
-            Ok(part) => {
-                let mut doc = self.doc.clone();
-                if let Some(k) = d.saved {
-                    if source.is_some() {
-                        doc.sketches[k] = d.spec.clone()
-                    } else {
-                        doc.sketches.remove(k);
-                    }
-                }
-                let id = d.index.unwrap_or(doc.parts.len());
-                doc.hidden.retain(|&x| x != id);
-                if d.index.is_some() {
-                    doc.parts[id] = Rc::new(part)
-                } else {
-                    doc.parts.push(Rc::new(part))
-                }
-                doc.selected = Some(id);
-                if let Err(e) = doc.solve() {
-                    self.message = e.to_string();
-                    return;
-                }
-                self.change(doc);
-                self.camera = Camera::default();
-                self.draft = None;
-                self.message = format!("Тело {} перестроено", id + 1);
+        let mut doc = self.doc.clone();
+        if let Some(k) = d.saved {
+            if source.is_some() {
+                doc.sketches[k] = d.spec.clone()
+            } else {
+                doc.sketches.remove(k);
             }
+        }
+        let row = d.index.unwrap_or(doc.parts.len());
+        doc.hidden.retain(|&x| x != row);
+        doc.selected = Some(row);
+        let rebuilt = if d.index.is_some() {
+            doc.edit_profile(row, next)
+        } else {
+            next.make().and_then(|part| {
+                doc.parts.push(Rc::new(part));
+                if d.saved.is_some() {
+                    doc.solve_edited_inputs()
+                } else {
+                    doc.solve()
+                }
+            })
+        };
+        if let Err(e) = rebuilt {
+            self.offer_binding(&*e);
+            self.message = format!("Ошибка построения · {e}");
+            return;
+        }
+        if self.apply_rebuilt_model(doc) {
+            self.camera = Camera::default();
+            self.draft = None;
+            self.message = format!("Тело {} перестроено", self.doc.selected.unwrap_or(row) + 1);
         }
     }
     fn file(&mut self, mode: u8) -> Result<()> {
+        if matches!(mode, 1 | 3) && let Some(who)=self.edit_owner() && !self.has_pending_changes() {
+            return Err(format!("Только просмотр · редактирует {who}").into());
+        }
+        if matches!(mode, 1 | 3) && self.shared_save_needed() {
+            return self.save_all();
+        }
+        if matches!(mode, 1 | 3) && self.folder.is_some() {
+            self.take_edit()?;
+            self.verify_edit()?;
+        }
         let path = if mode == 2 {
             self.export.trim()
         } else {
@@ -1261,30 +1355,54 @@ impl Editor {
             return Err("Укажите расширение .sldrcad".into());
         }
         if mode == 0 {
-            let doc = File::load(path)?;
+            let (doc, baseline) = File::open_tracked(path)?;
             self.change(doc);
+            self.baseline = Some(baseline);
             self.saved_revision = self.doc.revision;
             self.project.saved();
             self.camera = Camera::default();
             return Ok(());
         }
-        let bytes = if mode == 2 {
-            self.doc.parts[self.doc.selected.ok_or("Выберите тело")?]
-                .step()?
-                .as_bytes()
-                .to_vec()
+        if mode == 2 {
+            let step = self.doc.parts[self.doc.selected.ok_or("Выберите тело")?].step()?;
+            project::write_file(&file, step.as_bytes(), false)?;
         } else {
-            self.doc.bytes()?
-        };
-        project::write_file(&file, &bytes, mode == 3)?;
-        if mode != 2 {
+            let baseline = self.baseline.as_ref().filter(|b| mode == 3 && b.expected(&file).is_some());
+            let expected = match (mode, baseline) {
+                (3, Some(b)) => b.expected(&file),
+                (3, None) => Some(storage::current(&file)?.ok_or("Выберите обычный файл")?),
+                _ => None,
+            };
+            let mut save = storage::Batch::default();
+            let state = self.doc.stage_model(&mut save, &file, expected, baseline)?;
+            if let Some(p) = &self.folder {
+                save.depend_on(p.root.join("project.sldrproj"),p.shared.version().0);
+                save.commit_project(&p.root)?;
+            } else {save.commit()?;}
+            self.baseline = Some(state);
+            self.checkpoint.finish();
             self.saved_revision = self.doc.revision;
             self.project.saved();
             self.remember(self.project_location());
+            self.release_idle_edits();
         }
         Ok(())
     }
     fn save_as(&mut self, path: String) {
+        if path.trim().is_empty() {
+            self.message = "Введите имя модели".into();
+            return;
+        }
+        let target = std::path::Path::new(&path);
+        let confirmed = target.extension().is_some();
+        let path = if target.extension().is_none() {
+            target.with_extension("sldrcad").display().to_string()
+        } else if path.to_lowercase().ends_with(".sldrcad") {
+            path
+        } else {
+            self.message = "Укажите файл .sldrcad".into();
+            return;
+        };
         if self.folder.is_some() {
             self.message = match self.save_copy(&path) {
                 Ok(()) => "Копия сохранена".into(),
@@ -1292,12 +1410,19 @@ impl Editor {
             };
             return;
         }
-        if std::path::Path::new(&path).exists() {
+        let target = std::path::Path::new(&path);
+        let exists = target.exists();
+        if exists && target.parent().is_some_and(|p| p.join("project.sldrproj").is_file()) {
+            self.message = "Откройте деталь через проект или сохраните под новым именем".into();
+            return;
+        }
+        // The native Save dialog has its own overwrite confirmation.
+        if exists && (!cfg!(windows) || !confirmed) {
             self.project.replace = Some(path);
             return;
         }
         let old = std::mem::replace(&mut self.path, path);
-        match self.file(1) {
+        match self.file(if exists { 3 } else { 1 }) {
             Ok(()) => self.message = "Файл сохранён".into(),
             Err(e) => {
                 self.path = old;
@@ -1306,15 +1431,17 @@ impl Editor {
         }
     }
     fn io(&mut self, mode: u8) {
-        let mode = if mode == 1 && self.folder.is_some() {
+        let mode = if mode == 1 {
+            let tracked = self.baseline.as_ref()
+                .is_some_and(|b| b.expected(std::path::Path::new(&self.path)).is_some());
+            if self.folder.is_none() && !tracked {
+                self.shell.save_path = Some(self.path.clone());
+                return;
+            }
             3
         } else {
             mode
         };
-        if mode == 1 && std::path::Path::new(self.path.trim()).exists() {
-            self.project.replace = Some(self.path.clone());
-            return;
-        }
         self.message = match self.file(mode) {
             Ok(()) => if mode == 0 {
                 "Проект открыт"
@@ -1677,7 +1804,7 @@ impl Editor {
         }
         if let Some(d) = &self.draft {
             ui.colored_label(
-                TEAL,
+                ui.colors().accent,
                 format!(
                     "Эскиз {}  ·  {}",
                     d.index.unwrap_or(self.doc.parts.len()) + 1,
@@ -1861,7 +1988,7 @@ impl Editor {
                 .chain([("Объём", format!("{:.2} мм³", p.volume))])
             {
                 ui.horizontal(|ui| {
-                    ui.colored_label(MUTED, name);
+                    ui.colored_label(ui.colors().muted, name);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(value);
                     });
@@ -1874,7 +2001,7 @@ impl Editor {
                     "Изменить вращение"
                 } else {
                     ui.horizontal(|ui| {
-                        ui.colored_label(MUTED, "Угол уклона");
+                        ui.colored_label(ui.colors().muted, "Угол уклона");
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(format!("{:.2}°", params.taper).replace('.', ","));
                         });
@@ -1884,7 +2011,7 @@ impl Editor {
                 if ui
                     .add_sized(
                         [ui.available_width(), 36.],
-                        Button::new(RichText::new(action).color(BLUE)).fill(WHITE),
+                        Button::new(RichText::new(action).color(ui.colors().accent)).fill(ui.colors().panel),
                     )
                     .clicked()
                 {
@@ -2002,7 +2129,7 @@ impl Editor {
     fn paint_scene_content(&mut self, ui: &mut Ui, r: Rect, res: Response, playing: bool) {
         let painter = ui.painter_at(r);
         if !self.doc.views.modules.ready(ui.ctx()) {
-            painter.text(r.center(), Align2::CENTER_CENTER, "Подготовка моделей STEP…", FontId::proportional(16.), INK);
+            painter.text(r.center(), Align2::CENTER_CENTER, "Подготовка моделей STEP…", FontId::proportional(16.), ui.colors().ink);
             self.texture = None;
             return;
         }
@@ -2087,7 +2214,7 @@ impl Editor {
                 Align2::CENTER_CENTER,
                 "Все тела скрыты. Выберите тело в дереве.",
                 FontId::proportional(16.),
-                INK,
+                ui.colors().ink,
             );
             return;
         }
@@ -2102,7 +2229,7 @@ impl Editor {
                 Align2::CENTER_CENTER,
                 "Построение приостановлено до создания тел",
                 FontId::proportional(16.),
-                INK,
+                ui.colors().ink,
             );
             if ui
                 .put(
@@ -2134,14 +2261,18 @@ impl Editor {
                     Align2::CENTER_CENTER,
                     "Пустая сборка",
                     FontId::proportional(22.),
-                    INK,
+                    ui.colors().ink,
                 );
                 painter.text(
                     r.center() + vec2(0., 18.),
                     Align2::CENTER_CENTER,
-                    "Выберите «Вставить деталь» на панели сборки",
+                    if self.sk_ui.classic {
+                        "Выберите «Вставить деталь» на панели сборки"
+                    } else {
+                        "В меню «Сборка» выберите «Вставить компонент»"
+                    },
                     FontId::proportional(14.),
-                    MUTED,
+                    ui.colors().muted,
                 );
                 return;
             }
@@ -2150,7 +2281,7 @@ impl Editor {
                 Align2::CENTER_CENTER,
                 "Нажмите «Создать эскиз» для выбора плоскости",
                 FontId::proportional(16.),
-                MUTED,
+                ui.colors().muted,
             );
             return;
         }
@@ -2435,8 +2566,8 @@ impl Editor {
         let o = r.left_bottom() + vec2(60., -60.);
         for (axis, name, color) in [
             ([1., 0., 0.], "X", Color32::from_rgb(188, 82, 74)),
-            ([0., 1., 0.], "Y", GREEN),
-            ([0., 0., 1.], "Z", BLUE),
+            ([0., 1., 0.], "Y", painter.colors().good),
+            ([0., 0., 1.], "Z", painter.colors().accent),
         ] {
             let [u, v, _] = self.camera.project(axis);
             let dir = vec2(u, v);
@@ -2454,7 +2585,7 @@ impl Editor {
     }
 }
 fn heading(ui: &mut Ui, name: &str) {
-    ui.label(RichText::new(name).color(MUTED).strong().size(12.));
+    ui.label(RichText::new(name).color(ui.colors().muted).strong().size(12.));
 }
 fn coord(ui: &mut Ui, v: &mut f64, label: &str) {
     ui.add_sized(
@@ -2626,7 +2757,9 @@ impl eframe::App for Editor {
         }
     }
 
-    fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        #[cfg(windows)]
+        native_files::attach(ctx, _frame);
         // A DPI transition can retain either physical pixels or logical points.
         // Fit to the work area if the window no longer fits the screen or the UI.
         if let Some(size) = ctx.input(|i| {
@@ -2656,6 +2789,12 @@ impl eframe::App for Editor {
 }
 impl Editor {
     fn workbench(&mut self, ctx: &Context) {
+        if self.binding.is_some() {
+            self.binding_view(ctx);
+            return;
+        }
+        self.watch_team(ctx);
+        self.team_window(ctx);
         if self.exchange.is_none()
             && self.draft.is_none()
             && !ctx.wants_keyboard_input()
@@ -2723,6 +2862,12 @@ impl Editor {
         self.show_workspace(ctx);
         self.ribbon_popups(ctx);
         self.exchange_ui(ctx);
+        self.finish_edit_frame();
+        if let Some(next) = self.shell.next_theme.take()
+            && let Err(err) = appearance::apply(ctx, next)
+        {
+            self.message = format!("Не удалось сохранить тему для следующего запуска — {err}");
+        }
     }
 
     fn show_workspace(&mut self, ctx: &Context) {
@@ -2744,7 +2889,7 @@ impl Editor {
             SidePanel::left("part")
                 .exact_width(264.)
                 .resizable(false)
-                .frame(white(16))
+                .frame(panel_frame(ctx, 16))
                 .show(ctx, |ui| {
                     self.workspace_selector(ui, 72.);
                     ScrollArea::vertical().show(ui, |ui| self.plate.panel(ui));
@@ -2771,7 +2916,7 @@ impl Editor {
             self.mate_window(ctx)
         }
         TopBottomPanel::top("tools")
-            .frame(white(6))
+            .frame(panel_frame(ctx, 6))
             .show(ctx, |ui| {
                 if self.nav.fold && self.draft.is_none() {
                     ui.horizontal(|ui| {
@@ -2808,7 +2953,7 @@ impl Editor {
             SidePanel::left("tree")
                 .exact_width(width)
                 .resizable(false)
-                .frame(white(13))
+                .frame(panel_frame(ctx, 13))
                 .show(ctx, |ui| {
                     title(
                         ui,
@@ -2842,7 +2987,7 @@ impl Editor {
                     (ctx.screen_rect().width() * 0.22).clamp(293., 370.)
                 })
                 .resizable(false)
-                .frame(white(if !sketch && ctx.screen_rect().height() < 770. {
+                .frame(panel_frame(ctx, if !sketch && ctx.screen_rect().height() < 770. {
                     9
                 } else {
                     14
@@ -2887,7 +3032,7 @@ impl Editor {
                 });
         }
         CentralPanel::default()
-            .frame(Frame::new().fill(if self.draft.is_some() { WHITE } else { PAPER }))
+            .frame(Frame::new().fill(ctx.colors().pair(if self.draft.is_some() { WHITE } else { PAPER }, ctx.colors().canvas)))
             .show(ctx, |ui| {
                 if self.draft.is_some() {
                     let outer = ui.available_rect_before_wrap();
@@ -2972,13 +3117,13 @@ fn tool_button(ui: &mut Ui, tool: Tool, name: &str, active: bool) -> bool {
     let width = if tool == Tool::Rect { 135. } else { 109. };
     let (r, res) = ui.allocate_exact_size(vec2(width, 54.), Sense::click());
     let painter = ui.painter();
-    let color = if active { Color32::WHITE } else { BLUE };
+    let color = if active { Color32::WHITE } else { ui.colors().accent };
     let bg = if active {
-        BLUE
+        ui.colors().accent
     } else if res.hovered() {
-        Color32::from_rgb(215, 232, 248)
+        ui.colors().pair(Color32::from_rgb(215, 232, 248), ui.colors().border)
     } else {
-        PAPER
+        ui.colors().canvas
     };
     painter.rect_filled(r, 5., bg);
     let c = r.center_top() + vec2(0., 17.);
@@ -3013,7 +3158,7 @@ fn tool_button(ui: &mut Ui, tool: Tool, name: &str, active: bool) -> bool {
         Align2::CENTER_BOTTOM,
         name,
         FontId::proportional(14.),
-        if active { color } else { INK },
+        if active { color } else { ui.colors().ink },
     );
     res.clicked()
 }
@@ -3036,7 +3181,7 @@ fn plane_picker(
         vec2(x, y) * scale * if d < 0. { -1. } else { 1. }
     });
     let groups = [
-        (x, y, BLUE),
+        (x, y, painter.colors().accent),
         (x, z, Color32::from_rgb(12, 143, 128)),
         (y, z, Color32::from_rgb(132, 88, 181)),
     ];
@@ -3078,21 +3223,21 @@ fn plane_picker(
             );
         }
     }
-    painter.circle_filled(origin, 3.8, INK);
+    painter.circle_filled(origin, 3.8, painter.colors().ink);
     if r.height() > 310. {
         painter.text(
             c - vec2(0., bounds.height() * 0.5 + 30.),
             Align2::CENTER_CENTER,
             title,
             FontId::proportional(19.),
-            INK,
+            painter.colors().ink,
         );
         painter.text(
             c + vec2(0., bounds.height() * 0.5 + 25.),
             Align2::CENTER_CENTER,
             "Щёлкните по XY, XZ или YZ",
             FontId::proportional(14.),
-            MUTED,
+            painter.colors().muted,
         );
     }
     selected

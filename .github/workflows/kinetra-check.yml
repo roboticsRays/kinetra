@@ -1,0 +1,42 @@
+name: Проверки Кинетры
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Подготовить закреплённые версии зависимостей
+        shell: pwsh
+        run: ./tools/p0-setup.ps1
+      - name: Проверить приложение, примеры, STEP, сайт и архив
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force output | Out-Null
+          ./tools/release.ps1 -Variant check 2>&1 | Tee-Object -FilePath output/tests.log
+      - name: Сверить STEP с Open Cascade
+        shell: pwsh
+        run: |
+          python -m pip install --only-binary=:all: cadquery-ocp-novtk==8.0.1.1.0
+          if ($LASTEXITCODE) {throw 'Open Cascade installation failed'}
+          $report = Get-Item output/Kinetra-*-win64-check-step.csv
+          $binary = Get-Item output/Kinetra-*-win64-check/Kinetra.exe
+          python -X utf8 tools/verify-step-occt.py $report.FullName output/step-occt.csv --exe $binary.FullName
+      - name: Сохранить отчёты и список пропущенных тестов
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-checks
+          path: |
+            output/tests.log
+            output/*-step.csv
+            output/step-occt.csv

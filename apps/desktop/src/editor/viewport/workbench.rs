@@ -1304,7 +1304,7 @@ impl Work {
                     }
                 }
                 if !self.error.is_empty() {
-                    ui.colored_label(Color32::DARK_RED, &self.error);
+                    ui.colored_label(ui.colors().error, &self.error);
                 }
                 if !self.result.is_empty() {
                     if self.key=="inspect.compare_picture" && let Ok(v)=serde_json::from_str::<V>(&self.result)

@@ -147,7 +147,7 @@ impl Form {
                 }
             }
             if at.distance(center) > 3. {
-                p.line_segment([center, at], Stroke::new(1., BLUE));
+                p.line_segment([center, at], Stroke::new(1., ui.colors().accent));
             }
             let tile = area.shrink(2.);
             p.rect_filled(
@@ -156,14 +156,14 @@ impl Form {
                 if hot {
                     Color32::from_rgb(151, 213, 255)
                 } else {
-                    WHITE
+                    ui.colors().panel
                 },
             );
             p.rect(
                 tile,
                 4.,
-                if on { BLUE } else { WHITE },
-                Stroke::new(1.7, BLUE),
+                if on { BLUE } else { ui.colors().panel },
+                Stroke::new(1.7, ui.colors().accent),
                 StrokeKind::Inside,
             );
             if on {
@@ -180,7 +180,7 @@ impl Form {
                 };
                 let text = format!("{action} · {}", self.cell_label(cell));
                 let tip = Rect::from_center_size(at - vec2(0., 27.), vec2(144., 24.));
-                p.rect(tip, 5., WHITE, Stroke::new(1., BLUE), StrokeKind::Inside);
+                p.rect(tip, 5., ui.colors().panel, Stroke::new(1., ui.colors().accent), StrokeKind::Inside);
                 p.text(
                     tip.center(),
                     Align2::CENTER_CENTER,

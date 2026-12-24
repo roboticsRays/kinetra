@@ -559,7 +559,7 @@ impl Studio2 {
                             Align2::LEFT_TOP,
                             format!("{title}   X {:.3}   Y {:.3}   Z {:.3}", w[0], w[1], w[2]),
                             FontId::proportional(14.),
-                            INK,
+                            ui.colors().ink,
                         );
                         if res.clicked() {
                             if drawing {
@@ -575,7 +575,7 @@ impl Studio2 {
                             Align2::LEFT_TOP,
                             "Плоскость видна с ребра. Поверните вид.",
                             FontId::proportional(14.),
-                            Color32::DARK_RED,
+                            ui.colors().error,
                         );
                     }
                 }
@@ -603,7 +603,7 @@ impl Studio2 {
                     let col = if self.picks.contains(id) {
                         Color32::ORANGE
                     } else {
-                        BLUE
+                        ui.colors().accent
                     };
                     if line.len() == 1 {
                         p.circle_filled(line[0], 3., col);
@@ -621,7 +621,7 @@ impl Studio2 {
                             if self.picks.contains(id) {
                                 Color32::ORANGE
                             } else {
-                                BLUE
+                                ui.colors().accent
                             },
                         );
                     }
@@ -635,17 +635,17 @@ impl Studio2 {
                         .collect();
                     path.extend(cursor);
                     if path.len() > 1 {
-                        p.extend(Shape::dashed_line(&path, Stroke::new(1.5, TEAL), 6., 4.));
+                        p.extend(Shape::dashed_line(&path, Stroke::new(1.5, ui.colors().accent), 6., 4.));
                     }
                 }
                 if let Some(pt) = cursor {
-                    p.circle_stroke(pt, 6., Stroke::new(2., TEAL));
+                    p.circle_stroke(pt, 6., Stroke::new(2., ui.colors().accent));
                 }
                 let origin = res.rect.left_bottom() + vec2(48., -48.);
                 for (dir, name, col) in [
                     (rotate(1., 0., 0.), "X", Color32::RED),
-                    (rotate(0., 1., 0.), "Y", TEAL),
-                    (rotate(0., 0., 1.), "Z", BLUE),
+                    (rotate(0., 1., 0.), "Y", ui.colors().accent),
+                    (rotate(0., 0., 1.), "Z", ui.colors().accent),
                 ] {
                     p.line_segment([origin, origin + dir * 27.], Stroke::new(2., col));
                     p.text(

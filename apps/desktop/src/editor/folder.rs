@@ -4,6 +4,10 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 mod links;
+mod team;
+pub(super) mod shared;
+pub(super) mod recovery;
+pub(super) mod session;
 pub(super) struct Usage {
     file: String,
     source: u64,
@@ -23,6 +27,10 @@ const VERSION: &str = "solidarcad.project/1";
 struct Manifest {
     format: String,
     assembly: String,
+    #[serde(default, skip_serializing_if="shared::Links::empty")]
+    parameters: shared::Links,
+    #[serde(flatten)]
+    extra: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -41,6 +49,8 @@ struct Tab {
     undo: Vec<Document>,
     redo: Vec<Document>,
     saved_revision: u64,
+    baseline: Option<storage::Baseline>,
+    checkpoint: recovery::Checkpoint,
     dirty: bool,
     camera: Camera,
     plane: usize,
@@ -50,9 +60,11 @@ pub(super) struct Project {
     pub(super) root: PathBuf,
     pub(super) names: Vec<String>,
     tabs: BTreeMap<String, Tab>,
+    pub(super) shared: shared::State,
+    team: team::Team,
 }
 
-fn valid_name(s: &str) -> bool {
+pub(super) fn valid_name(s: &str) -> bool {
     let head = s.split('.').next().unwrap_or("").trim().to_uppercase();
     !head.is_empty()
         && s.trim() == s
@@ -82,7 +94,11 @@ fn filename(path: &str) -> &str {
 
 impl Document {
     pub(super) fn bytes(&self) -> Result<Vec<u8>> {
+        self.model_bytes(false)
+    }
+    pub(super) fn model_bytes(&self, parameter_workbook: bool) -> Result<Vec<u8>> {
         let bytes = serde_json::to_vec_pretty(&File {
+            parameter_workbook,
             views: self.views.clone(),
             selected: self.selected,
             drawing: self.drawing.clone(),
@@ -108,16 +124,17 @@ impl Project {
             return Err("Проверьте имя новой папки".into());
         }
         let root = std::path::absolute(parent.join(name))?;
-        let initial = first.bytes()?;
         let empty = Document::default().bytes()?;
         let index = serde_json::to_vec_pretty(&Manifest {
             format: VERSION.into(),
             assembly: ASSEMBLY.into(),
+            parameters: Default::default(),
+            extra: Default::default(),
         })?;
         // Never reuse an existing directory, even if it appears empty.
         fs::create_dir(&root)
             .map_err(|e| format!("Не удалось создать папку {}. {e}", root.display()))?;
-        project::write_file(&root.join(FIRST), &initial, false)?;
+        first.create_model(&root.join(FIRST))?;
         project::write_file(&root.join(ASSEMBLY), &empty, false)?;
         if arduino {
             firmware::create_sketch(&root)?;
@@ -126,18 +143,28 @@ impl Project {
         Ok(root.join(FIRST))
     }
     fn open(root: PathBuf) -> Result<Self> {
+        let mut project=Self::read_index(root)?;
+        project.load_shared()?;
+        project.team.read_locks(&project.root)?;
+        Ok(project)
+    }
+    fn read_index(root: PathBuf) -> Result<Self> {
         let index = root.join(INDEX);
-        if !regular(&index) || index.metadata()?.len() > 4096 {
+        if !regular(&index) || index.metadata()?.len() > shared::INDEX_LIMIT {
             return Err("Выберите папку с project.sldrproj или отдельный файл .sldrcad".into());
         }
-        let info: Manifest = serde_json::from_slice(&fs::read(&index)?)?;
+        let bytes = fs::read(&index)?;
+        let info: Manifest = serde_json::from_slice(&bytes)?;
         if info.format != VERSION || info.assembly != ASSEMBLY {
             return Err("Неизвестный формат проекта".into());
         }
+        storage::journal::ensure_clean(&root)?;
         let mut project = Self {
             root,
             names: vec![],
             tabs: Default::default(),
+            shared: shared::State::new(info, storage::digest(&bytes)),
+            team: Default::default(),
         };
         project.scan()?;
         Ok(project)
@@ -175,7 +202,7 @@ impl Project {
         if !cad_name(name) || name.to_lowercase() == ASSEMBLY.to_lowercase() {
             return Err("Укажите допустимое имя детали".into());
         }
-        project::write_file(&self.root.join(name), &doc.bytes()?, false)?;
+        doc.create_model(&self.root.join(name))?;
         self.scan()
     }
 }
@@ -201,29 +228,63 @@ impl Editor {
             || self
                 .folder
                 .as_ref()
-                .is_some_and(|p| p.tabs.values().any(|t| t.dirty))
+                .is_some_and(|p| p.shared.dirty || p.tabs.values().any(|t| t.dirty))
     }
     pub(super) fn project_location(&self) -> String {
         self.folder
             .as_ref()
             .map_or_else(|| self.path.clone(), |p| p.root.display().to_string())
     }
-    fn save_all(&mut self) -> Result<()> {
+    pub(super) fn save_all(&mut self) -> Result<()> {
         if self.folder.is_none() || self.draft.is_some() {
             return Err("Сначала завершите эскиз и откройте проект".into());
         }
-        if self.project.dirty {
-            self.file(3)?;
-        }
+        let (_guards, deferred) = self.save_locks()?;
         let p = self.folder.as_mut().unwrap();
+        let mut save = storage::Batch::default();
+        let shared_state = p.shared.stage(&p.root, &mut save)?;
+        let mut stage = |path: &Path, doc: &Document, baseline: &Option<storage::Baseline>| -> Result<_> {
+            let hash = baseline.as_ref().and_then(|b| b.expected(path))
+                .ok_or("Неизвестна версия файла на диске. Сохраните отдельную копию.")?;
+            if deferred.contains(filename(&path.to_string_lossy())) {
+                save.depend_on(path.to_owned(), hash);
+                return Ok(baseline.as_ref().unwrap().clone());
+            }
+            if p.shared.contains(filename(&path.to_string_lossy())) {
+                return p.shared.stage_member(&mut save, path, doc, baseline.as_ref().unwrap(), hash);
+            }
+            doc.stage_model(&mut save, path, Some(hash), baseline.as_ref())
+        };
+        let active = self.project.dirty
+            .then(|| stage(Path::new(&self.path), &self.doc, &self.baseline))
+            .transpose()?;
+        let mut tabs = Vec::new();
         for (name, t) in &mut p.tabs {
             if t.dirty {
-                project::write_file(&p.root.join(name), &t.doc.bytes()?, true)?;
-                t.saved_revision = t.doc.revision;
-                t.dirty = false;
+                let state = stage(&p.root.join(name), &t.doc, &t.baseline)?;
+                tabs.push((t, state));
             }
         }
-        self.code.save_project_files()
+        let programs = self.code.stage_project(&mut save)?;
+        save.commit_project(&p.root)?;
+        p.shared.saved(shared_state);
+        self.sessions.saved();
+        self.code.finish_project(programs);
+        for (t, state) in tabs {
+            t.baseline = Some(state);
+            t.checkpoint.finish();
+            t.saved_revision = t.doc.revision;
+            t.dirty = false;
+        }
+        if let Some(state) = active {
+            self.baseline = Some(state);
+            self.checkpoint.finish();
+            self.saved_revision = self.doc.revision;
+            self.project.saved();
+            self.remember(self.project_location());
+        }
+        self.release_idle_edits();
+        Ok(())
     }
     pub(super) fn save_all_ui(&mut self) -> bool {
         match self.save_all() {
@@ -251,6 +312,7 @@ impl Editor {
         } else {
             self.change(doc);
             self.path = name.into();
+            self.baseline = None;
         }
         Ok(())
     }
@@ -272,32 +334,55 @@ impl Editor {
         if !cad_name(filename(path)) {
             return Err("Укажите новое имя файла .sldrcad".into());
         }
-        project::write_file(Path::new(path), &self.doc.bytes()?, false)?;
+        self.doc.create_model(Path::new(path))?;
         if let Some(p) = &mut self.folder {
             p.scan()?;
         }
         Ok(())
     }
     pub(super) fn load_workspace(&mut self, source: &str, destination: &str) -> Result<()> {
+        if !source.is_empty() && source==destination {
+            let path=std::path::absolute(source.trim())?;
+            let root=if path.is_dir(){path.as_path()}else{path.parent().unwrap_or(&path)};
+            if root.join(INDEX).is_file() && storage::journal::pending(root) {
+                self.model_recovery.interrupted=Some((root.to_owned(),source.to_string()));
+                self.model_recovery.problem.clear();
+                storage::journal::ensure_clean(root)?;
+            }
+        }
         let mut target = destination.to_string();
         let mut folder = None;
         let mut code = firmware::Program::default();
+        let mut baseline = None;
+        let mut pending = false;
         let doc = if source.is_empty() {
             Document::default()
         } else {
-            if source == destination && let Some((p, file)) = resolve_project(source)? {
+            if source == destination && let Some((mut p, file)) = resolve_project(source)? {
                 target = file;
                 code = firmware::Program::from_project(&p.root)?;
+                let doc = if let Some(tab) = p.tabs.remove(filename(&target)) {
+                    baseline = tab.baseline;
+                    pending = tab.dirty;
+                    tab.doc
+                } else {
+                    let (doc, state) = File::open_disk(&target)?;
+                    baseline = Some(state);
+                    doc
+                };
                 folder = Some(p);
-                File::load(&target)?
+                doc
             } else {
                 if !source.to_lowercase().ends_with(".sldrcad") {
                     return Err("Выберите файл .sldrcad или папку проекта".into());
                 }
-                File::load(source)?
+                let (doc, state) = File::open_tracked(source)?;
+                if source == destination { baseline = Some(state); }
+                doc
             }
         };
         // Finish validating every file before changing the current workspace.
+        self.sessions.switch();
         self.folder = folder;
         self.code = code;
         let plane = doc.selected.map_or(0, |i| doc.parts[i].spec.plane);
@@ -305,11 +390,16 @@ impl Editor {
             target,
             Tab {
                 doc,
+                baseline,
+                dirty: pending,
                 plane,
                 ..Default::default()
             },
         );
         self.go_home();
+        if let Some(p) = &self.folder && !p.shared.warning.is_empty() {
+            self.message = p.shared.warning.clone();
+        }
         if self.doc.home_zoom().is_some() && self.doc.parts.len()>1{self.clear_model_selection();}
         if !source.is_empty() && source == destination {
             self.remember(self.project_location());
@@ -331,6 +421,8 @@ impl Editor {
         self.undo = t.undo;
         self.redo = t.redo;
         self.saved_revision = t.saved_revision;
+        self.baseline = t.baseline;
+        self.checkpoint = t.checkpoint;
         self.plane = t.plane;
         self.camera = t.camera;
         self.project = Default::default();
@@ -339,11 +431,14 @@ impl Editor {
         self.sheet = Default::default();
         self.config_panel = None;
         self.parameter_panel = None;
+        if let Some(p) = &mut self.folder { p.shared.close_setup(); }
         self.controls = Default::default();
         self.face = None;
         self.texture = None;
         self.solo = false;
         self.shell.save_path = None;
+        #[cfg(windows)]
+        { self.shell.save_picker = Default::default(); }
         self.shell.target = None;
         self.shell.tree_filter.clear();
         self.shell.hide_left = false;
@@ -370,10 +465,11 @@ impl Editor {
         let tab = if let Some(tab) = p.tabs.remove(name) {
             tab
         } else {
-            let doc = File::load(&path)?;
+            let (doc, state) = File::open_tracked(&path)?;
             let plane = doc.selected.map_or(0, |i| doc.parts[i].spec.plane);
             Tab {
                 doc,
+                baseline: Some(state),
                 plane,
                 ..Default::default()
             }
@@ -388,9 +484,15 @@ impl Editor {
                 plane: self.plane,
                 dirty: self.project.dirty,
                 saved_revision: self.saved_revision,
+                baseline: self.baseline.take(),
+                checkpoint: std::mem::take(&mut self.checkpoint),
             },
         );
         self.activate(path, tab);
+        self.release_idle_edits();
+        if name == ASSEMBLY && let Some(p) = &mut self.folder {
+            p.team.refresh_assembly();
+        }
         Ok(())
     }
     fn insert_file(&mut self, name: &str) -> Result<()> {
@@ -414,8 +516,17 @@ impl Editor {
             File::load(&p.path(ASSEMBLY)?)?
         };
         assembly.append_components(input, Some(name))?;
+        let join_shared = p.shared.contains(name) && !p.shared.contains(ASSEMBLY);
+        if join_shared { self.prepare_linked_assembly(&mut assembly)?; }
         self.switch_tab(ASSEMBLY)?;
-        self.change(assembly);
+        self.take_edit()?;
+        let revision=self.doc.revision;
+        // Appending a source can rebuild earlier components with a larger
+        // parameter table. It cannot edit their source geometry. Preserve
+        // existing local overrides without marking these rebuilds as edits.
+        self.change_model(assembly, false);
+        if self.doc.revision==revision {return Err(self.message.clone().into());}
+        if join_shared { self.link_new_assembly()?; }
         self.message = format!("Добавлено в сборку · {}", stem(name));
         Ok(())
     }
@@ -433,6 +544,10 @@ enum Action {
     Import,
 }
 pub(super) struct Form {
+    #[cfg(windows)]
+    picker: native_files::Picker,
+    #[cfg(windows)]
+    project_directory: bool,
     step_files: bool,
     extensions: Option<&'static [&'static str]>,
     action: Action,
@@ -449,9 +564,12 @@ impl Form {
     pub(super) fn exchange_picker(path: String, extensions: &'static [&'static str]) -> Self {
         let mut f = Self::new(Action::Import, path);
         f.extensions = Some(extensions);
-        let dir = PathBuf::from(&f.path);
-        if dir.is_dir() {
-            if let Err(err) = f.browse_to(&dir) { f.error = err.to_string(); }
+        #[cfg(not(windows))]
+        {
+            let dir = PathBuf::from(&f.path);
+            if dir.is_dir() {
+                if let Err(err) = f.browse_to(&dir) { f.error = err.to_string(); }
+            }
         }
         f
     }
@@ -460,6 +578,10 @@ impl Form {
     }
     fn new(action: Action, path: String) -> Self {
         Self {
+            #[cfg(windows)]
+            picker: Default::default(),
+            #[cfg(windows)]
+            project_directory: false,
             step_files: false,
             extensions: None,
             action,
@@ -499,7 +621,37 @@ impl Form {
         self.error.clear();
         Ok(())
     }
+    #[cfg(windows)]
+    fn pick(&mut self, ctx: &Context) -> Result<()> {
+        use native_files::Kind;
+        let kind = match self.action {
+            Action::Create => Kind::Parent,
+            Action::Open if self.project_directory => Kind::ProjectFolder,
+            Action::Open => Kind::Open,
+            _ => Kind::Import(self.extensions.unwrap_or(if self.step_files {
+                &["step", "stp"]
+            } else {
+                &["sldrcad"]
+            })),
+        };
+        self.picker.start(ctx, kind, &self.path)
+    }
     pub(super) fn choose(&mut self, ui: &mut Ui) {
+        #[cfg(windows)]
+        if let Some(result) = self.picker.poll() {
+            match result {
+                Ok(Some(file)) => {
+                    if self.action == Action::Import && self.name.is_empty() {
+                        self.name = stem(&file).to_owned();
+                    }
+                    self.path = file;
+                    self.error.clear();
+                    self.browse = false;
+                }
+                Ok(None) => {}
+                Err(e) => self.error = e.to_string(),
+            }
+        }
         let mut next = None;
         ui.horizontal(|ui| {
             if ui
@@ -509,12 +661,19 @@ impl Form {
                 self.browse = false;
             }
             if ui.button("Обзор…").clicked() {
-                let p = if self.path.trim().is_empty() {
-                    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
-                } else {
-                    std::path::absolute(self.path.trim()).unwrap_or_else(|_| PathBuf::from(self.path.trim()))
-                };
-                next = p.ancestors().find(|dir| dir.is_dir()).map(Path::to_owned);
+                #[cfg(windows)]
+                if let Err(e) = self.pick(ui.ctx()) {
+                    self.error = e.to_string();
+                }
+                #[cfg(not(windows))]
+                {
+                    let p = if self.path.trim().is_empty() {
+                        std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+                    } else {
+                        std::path::absolute(self.path.trim()).unwrap_or_else(|_| PathBuf::from(self.path.trim()))
+                    };
+                    next = p.ancestors().find(|dir| dir.is_dir()).map(Path::to_owned);
+                }
             }
         });
         if self.browse {
@@ -582,10 +741,26 @@ impl Editor {
                 || !self.doc.views.meshes.is_empty());
         self.project_form = Some(f);
     }
-    pub(super) fn open_form(&mut self) {
+    #[cfg(windows)]
+    pub(super) fn open_project_folder(&mut self) {
         let mut f = Form::new(Action::Open, self.start_directory());
-        let _ = f.browse_to(&PathBuf::from(&f.path));
+        f.project_directory = true;
         self.project_form = Some(f);
+    }
+    pub(super) fn open_form(&mut self) {
+        #[cfg(windows)]
+        {
+            let path = self.folder.as_ref().map(|p| p.root.display().to_string())
+                .or_else(|| self.baseline.as_ref().map(|_| self.path.clone()))
+                .unwrap_or_default();
+            self.project_form = Some(Form::new(Action::Open, path));
+        }
+        #[cfg(not(windows))]
+        {
+            let mut f = Form::new(Action::Open, self.start_directory());
+            let _ = f.browse_to(&PathBuf::from(&f.path));
+            self.project_form = Some(f);
+        }
     }
     fn needs_discard(&self, f: &Form) -> bool {
         self.has_pending_changes() && !(f.include && self.folder.is_none() && !self.code.dirty())
@@ -663,6 +838,28 @@ impl Editor {
         let Some(mut f) = self.project_form.take() else {
             return;
         };
+        #[cfg(windows)]
+        if f.action == Action::Open && (f.error.is_empty() || f.picker.active()) {
+            if let Err(e) = f.pick(ctx) {
+                f.error = e.to_string();
+            } else {
+                match f.picker.poll() {
+                    None => {
+                        self.project_form = Some(f);
+                        return;
+                    }
+                    Some(Ok(None)) => return,
+                    Some(Ok(Some(path))) => {
+                        f.path = path;
+                        match self.apply_form(&f) {
+                            Ok(()) => return,
+                            Err(e) => f.error = e.to_string(),
+                        }
+                    }
+                    Some(Err(e)) => f.error = e.to_string(),
+                }
+            }
+        }
         let (heading, ok) = match f.action {
             Action::Create => ("Создать проект", "Создать"),
             Action::Open => ("Открыть проект или модель", "Открыть"),
@@ -724,7 +921,7 @@ impl Editor {
                 f.discard = false;
             }
             if !f.error.is_empty() {
-                ui.colored_label(Color32::DARK_RED, &f.error);
+                ui.colored_label(ui.colors().error, &f.error);
             }
             ui.separator();
             ui.horizontal(|ui| {
@@ -795,7 +992,7 @@ impl Editor {
     pub(super) fn document_tabs(&mut self, ctx: &Context) {
         let show_selector = self.mode() != WorkspaceMode::Model || self.sk_ui.classic;
         TopBottomPanel::top("documents")
-            .frame(white(if show_selector { 0 } else { 4 }))
+            .frame(panel_frame(ctx, if show_selector { 0 } else { 4 }))
             .show(ctx, |ui| {
                 if show_selector {
                     ui.horizontal(|ui| {
@@ -815,6 +1012,9 @@ impl Editor {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.add_space(6.);
+                    if self.folder.is_some() {
+                        self.team_button(ui);
+                    }
                     if let Some(p) = &self.folder {
                         let root = p.root.clone();
                         let tabs = p
@@ -827,7 +1027,8 @@ impl Editor {
                                 } else {
                                     p.tabs.get(name).is_some_and(|t| t.dirty)
                                 };
-                                (name.clone(), active, dirty)
+                                let owner = p.team.external(name).map(str::to_owned);
+                                (name.clone(), active, dirty, owner, p.team.owns(name))
                             })
                             .collect::<Vec<_>>();
                         let (icon_rect, _) =
@@ -836,7 +1037,7 @@ impl Editor {
                         ui.menu_button(
                             RichText::new(filename(&root.display().to_string()))
                                 .strong()
-                                .color(BLUE),
+                                .color(ui.colors().accent),
                             |ui| {
                                 ui.label(root.display().to_string());
                                 ui.separator();
@@ -847,6 +1048,10 @@ impl Editor {
                                 }
                                 if ui.button("Добавить файл CAD…").clicked() {
                                     self.show_import();
+                                    ui.close_menu();
+                                }
+                                if ui.link("Сборки и сопряжения · инструкция").clicked() {
+                                    self.shell.guide.assembly();
                                     ui.close_menu();
                                 }
                                 if ui.button("Обновить список файлов").clicked()
@@ -869,15 +1074,17 @@ impl Editor {
                             },
                         );
                         ui.separator();
-                        for (name, active, dirty) in tabs {
-                            let caption =
-                                format!("{}{}", stem(&name), if dirty { " *" } else { "" });
+                        for (name, active, dirty, owner, mine) in tabs {
+                            let mut caption = format!("{}{}", stem(&name), if dirty { " *" } else { "" });
+                            if let Some(who)=&owner {caption.push_str(&format!(" · {who}"));}
+                            else if mine {caption.push_str(" · вы");}
+                            let hint=owner.map_or_else(||name.clone(),|who| format!("{name} · только просмотр, редактирует {who}"));
                             if ui
                                 .selectable_label(
                                     active && self.mode() == WorkspaceMode::Model,
                                     caption,
                                 )
-                                .on_hover_text(&name)
+                                .on_hover_text(hint)
                                 .clicked()
                                 && let Err(e) = self.switch_tab(&name)
                             {
@@ -932,9 +1139,14 @@ impl Editor {
             });
     }
     pub(super) fn show_import(&mut self) {
-        let mut f = Form::new(Action::Import, self.start_directory());
-        let _ = f.browse_to(&PathBuf::from(&f.path));
-        self.project_form = Some(f);
+        #[cfg(windows)]
+        { self.project_form = Some(Form::new(Action::Import, String::new())); }
+        #[cfg(not(windows))]
+        {
+            let mut f = Form::new(Action::Import, self.start_directory());
+            let _ = f.browse_to(&PathBuf::from(&f.path));
+            self.project_form = Some(f);
+        }
     }
     pub(super) fn project_guide(&mut self, ui: &mut Ui) {
         if self.is_assembly() {
@@ -1005,10 +1217,10 @@ impl Editor {
                             "Вставить деталь"
                         })
                         .strong()
-                        .color(BLUE),
+                        .color(ui.colors().accent),
                     )
                     .min_size(vec2(if compact { 78. } else { 122. }, 50.))
-                    .fill(PALE),
+                    .fill(ui.colors().active),
                     |ui| {
                         ScrollArea::vertical().max_height(280.).show(ui, |ui| {
                             for file in self.folder.as_ref().unwrap().names.clone() {

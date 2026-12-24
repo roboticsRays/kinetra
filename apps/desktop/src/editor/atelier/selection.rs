@@ -257,9 +257,9 @@ impl Studio2 {
             let width = (ui.available_width() - 30.).max(60.);
             let name = value.as_deref().unwrap_or("Выбрать");
             let mut button =
-                Button::new(RichText::new(name).color(if active { BLUE } else { INK })).truncate();
+                Button::new(RichText::new(name).color(if active { ui.colors().accent } else { ui.colors().ink })).truncate();
             if active {
-                button = button.fill(PALE).stroke(Stroke::new(1.4, BLUE));
+                button = button.fill(ui.colors().active).stroke(Stroke::new(1.4, ui.colors().accent));
             }
             if ui
                 .add_sized([width, 29.], button)
@@ -310,7 +310,7 @@ impl Studio2 {
         ui.separator();
         if !self.report.is_empty() {
             ui.colored_label(
-                Color32::from_rgb(157, 59, 18),
+                ui.colors().warning,
                 diagnostics::message(&self.report),
             );
         } else if self.mirror.axis.is_some() && !self.picks.is_empty() {

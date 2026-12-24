@@ -15,22 +15,35 @@ if [[ ! -d tmp/sc/solidcore || ! -d tmp/sc/crates/engine ]]; then
     echo "387E1A7607739D2D81C19D664248850F9F91D9BA660D03D838913205E4C388F2  $archive" | sha256sum --check
     tar -xzf "$archive" -C tmp/sc --strip-components=1
 fi
+for patch in tools/solidcraft-finger.patch tools/solidcore-section.patch tools/solidcore-ellipse.patch; do
+    if ! git apply --reverse --check --directory=tmp/sc --ignore-space-change "$patch" 2>/dev/null; then
+        git apply --directory=tmp/sc --ignore-space-change "$patch"
+    fi
+done
+python3 -m unittest discover -s website -p test_sync.py
+cargo test --locked --workspace
 if [[ ${1:-} == --rpm ]]; then
     exec python3 packaging/redos/build.py
 elif [[ ${1:-} == --arch ]]; then
     exec python3 packaging/arch/build.py
 fi
 manifest=crates/cad-solidcraft/Cargo.toml
-cargo test --locked --workspace
 cargo test --manifest-path "$manifest" --release --workspace --locked
 cargo build --manifest-path "$manifest" --release --locked -p kinetra-desktop
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' apps/desktop/Cargo.toml)
 dist="output/Kinetra-$version-linux-$(uname -m)"
 mkdir "$dist"
 cp crates/cad-solidcraft/target/release/kinetra-desktop "$dist/Kinetra"
+cargo run --manifest-path "$manifest" --release --locked -p kinetra-desktop --example audit_step -- "$dist/Kinetra" --strict > "$dist-step.csv"
 cp examples/{support,flange,assembly,studio,pattern,face-demo,mated,interference,fit,section,spec,sketcher,sketch-3d,sketch-sector,sketch-snaps,sketch-locked}.sldrcad "$dist/"
 cp examples/pipe-{path,result}.sldrcad "$dist/"
-cp examples/linked-motion.sldrcad docs/assembly-tools.md docs/assembly-performance.md "$dist/"
+cp examples/linked-motion.sldrcad examples/crank-slider.sldrcad docs/assembly-tools.md docs/assembly-performance.md "$dist/"
+cp examples/{mechanism-bank,parameter-formulas,eskd-housing,eskd-cuts,eskd-compound,eskd-local}.sldrcad "$dist/"
+cp docs/{parameter-formulas,shared-parameters,parametric-rebuild,timeline-repair,team-projects,assembly-guide}.md "$dist/"
+cp -r docs/images "$dist/"
+mkdir -p "$dist/Общие параметры" "$dist/Сборка"
+cp "examples/Общие параметры/"*.{xlsx,sldrcad,sldrproj} "$dist/Общие параметры/"
+cp examples/Сборка/*.sldrcad "$dist/Сборка/"
 cp examples/configuration-family.sldrcad docs/configurations.md "$dist/"
 cp docs/release-0.7.md "$dist/README.md"
 cp docs/release-0.6.md "$dist/"

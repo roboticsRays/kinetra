@@ -153,7 +153,7 @@ impl Editor {
                         settings::measure(ui, ui.max_rect(), &mut f.v[0], true, "мм", 1., 0. ..=1e6)
                     });
                     if !enabled {
-                        ui.colored_label(BLUE, "Выберите минимум два компонента");
+                        ui.colored_label(ui.colors().accent, "Выберите минимум два компонента");
                     }
                 }
                 "library" => f.library_fields(ui,&self.doc),
@@ -176,12 +176,12 @@ impl Editor {
                     ui.label(format!("Будет скрыто · {count} из {visible}"));
                     enabled = count > 0 && count < visible;
                     if count == visible {
-                        ui.colored_label(BLUE, "Оставьте хотя бы одно видимое тело.");
+                        ui.colored_label(ui.colors().accent, "Оставьте хотя бы одно видимое тело.");
                     }
                 }
                 "delete" => {
                     ui.colored_label(
-                        Color32::from_rgb(182, 53, 51),
+                        ui.colors().warning,
                         "Выбранные тела и их история построения будут удалены из документа.",
                     );
                 }
@@ -258,7 +258,7 @@ impl Editor {
                         if mask & (1 << j) == 0 {
                             let mut b = a;
                             b[j] += d[j];
-                            p.line_segment([xy(a), xy(b)], Stroke::new(1.4, BLUE));
+                            p.line_segment([xy(a), xy(b)], Stroke::new(1.4, ui.colors().accent));
                         }
                     }
                 }

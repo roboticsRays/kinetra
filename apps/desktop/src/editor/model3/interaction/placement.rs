@@ -233,7 +233,7 @@ impl Panel {
                 Align2::LEFT_BOTTOM,
                 label,
                 FontId::proportional(15.),
-                INK,
+                ui.colors().ink,
             );
             if res.clicked() {
                 if (box_shape && w.min(h) < 0.001) || radius < 0.001 {
@@ -422,7 +422,7 @@ impl Panel {
                     Align2::LEFT_BOTTOM,
                     format!("{:.2} мм", val(key)),
                     FontId::proportional(14.),
-                    INK,
+                    ui.colors().ink,
                 );
                 ui.ctx().set_cursor_icon(CursorIcon::Grab);
             }

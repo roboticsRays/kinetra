@@ -86,3 +86,10 @@ fn empty_tabs_and_explicit_example() -> Result<()> {
     assert_eq!(scene(&p), Scene::blink());
     Ok(())
 }
+
+impl Program {
+    pub(in crate::editor) fn edit_for_checkpoint(&mut self){
+        self.files[0].text.push_str("// session");
+        self.files[0].lab.as_mut().unwrap().change(|s| *s=Scene::blink());
+    }
+}

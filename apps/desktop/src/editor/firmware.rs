@@ -64,6 +64,7 @@ struct Source {
     path: String,
     text: String,
     saved: String,
+    on_disk: bool,
     lab: Option<Box<Lab>>,
 }
 impl Source {
@@ -72,6 +73,7 @@ impl Source {
             path: path.into(),
             text: text.into(),
             saved: text.into(),
+            on_disk: false,
             lab: path
                 .ends_with(".ino")
                 .then(|| Box::new(Lab::new(Scene::default()))),
@@ -79,6 +81,7 @@ impl Source {
     }
     fn loaded(path: &Path, text: &str) -> Self {
         let mut file = Self::new(&path.display().to_string(), text);
+        file.on_disk = true;
         if file.lab.is_some() {
             file.lab = Some(Box::new(Lab::load(path)))
         }
@@ -154,27 +157,27 @@ impl Default for Program {
         }
     }
 }
-fn highlight(s: &str, size: f32) -> text::LayoutJob {
+fn highlight(s: &str, size: f32, palette: &appearance::Palette) -> text::LayoutJob {
     let mut job = text::LayoutJob::default();
     let mut rest = s;
     while !rest.is_empty() {
         let first = rest.chars().next().unwrap();
-        let keyword = Color32::from_rgb(132, 62, 171);
+        let keyword = palette.pair(Color32::from_rgb(132, 62, 171), Color32::from_rgb(199, 144, 255));
         let (n, c) = if rest.starts_with("//") || first == '#' {
             (
                 rest.find('\n').unwrap_or(rest.len()),
-                if first == '#' { keyword } else { GREEN },
+                if first == '#' { keyword } else { palette.good },
             )
         } else if matches!(first, '"' | '\'') {
             let end = rest[1..].find([first, '\n']).map_or(rest.len(), |i| i + 2);
-            (end, Color32::from_rgb(0, 122, 98))
+            (end, palette.pair(Color32::from_rgb(0, 122, 98), Color32::from_rgb(110, 231, 183)))
         } else if first.is_ascii_alphanumeric() || first == '_' {
             let end = rest
                 .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
                 .unwrap_or(rest.len());
             let token = &rest[..end];
             let color = if first.is_ascii_digit() {
-                Color32::from_rgb(178, 88, 17)
+                palette.pair(Color32::from_rgb(178, 88, 17), Color32::from_rgb(255, 181, 111))
             } else if matches!(
                 token,
                 "void"
@@ -196,11 +199,11 @@ fn highlight(s: &str, size: f32) -> text::LayoutJob {
             ) {
                 keyword
             } else if rest[end..].starts_with('(') {
-                BLUE
+                palette.accent
             } else if token.bytes().all(|c| !c.is_ascii_lowercase()) {
-                Color32::from_rgb(15, 107, 144)
+                palette.pair(Color32::from_rgb(15, 107, 144), Color32::from_rgb(94, 224, 232))
             } else {
-                INK
+                palette.ink
             };
             (end, color)
         } else {
@@ -209,7 +212,7 @@ fn highlight(s: &str, size: f32) -> text::LayoutJob {
                     c.is_ascii_alphanumeric() || matches!(c, '#' | '/' | '_' | '"' | '\'')
                 })
                 .unwrap_or(rest.len());
-            (consumed.max(first.len_utf8()), INK)
+            (consumed.max(first.len_utf8()), palette.ink)
         };
         job.append(
             &rest[..n],
@@ -367,29 +370,67 @@ impl Program {
     pub(super) fn dirty(&self) -> bool {
         self.files.iter().any(Source::dirty)
     }
+    #[cfg(test)]
     pub(super) fn save_project_files(&mut self) -> Result<()> {
-        let Some(dir) = self.directory.clone() else {
-            return Ok(());
-        };
-        for i in 0..self.files.len() {
-            if !self.files[i].dirty() {
+        let mut save = storage::Batch::default();
+        let programs = self.stage_project(&mut save)?;
+        save.commit()?;
+        self.finish_project(programs);
+        Ok(())
+    }
+    pub(super) fn checkpoint_files(&self,files: &mut std::collections::BTreeMap<std::path::PathBuf, Vec<u8>>)->Result<()>{
+        let Some(dir)=&self.directory else{return Ok(())};
+        for src in &self.files{
+            let path=Path::new(&src.path);
+            if path.parent()!=Some(dir) {
+                if src.dirty(){return Err("Сохраните внешний исходник Arduino отдельно".into());}
                 continue;
             }
-            let path = self.files[i].path.clone();
-            let file = Path::new(&path);
-            if file.parent() != Some(&dir) {
-                return Err("Сохраните внешний исходный файл в редакторе Arduino".into());
+            if !src.on_disk && !src.dirty(){continue;}
+            let key=Path::new("Arduino").join(path.file_name().ok_or("Нет имени файла")?);
+            if src.text.len()>512*1024 || files.insert(key.clone(),src.text.as_bytes().to_vec()).is_some() {
+                return Err("Проверьте имя и размер исходника Arduino".into());
             }
-            let replace = file.try_exists()?;
-            if replace && std::fs::read_to_string(file)? != self.files[i].saved {
-                return Err(format!(
-                    "Файл изменён вне проекта. Проверьте {path} в редакторе Arduino."
-                )
-                .into());
+            if let Some(lab)=&src.lab && !lab.placeholder(){
+                files.insert(key.with_extension("sldrcircuit"),lab.drawing_scene()?.encode()?.into_bytes());
             }
-            self.write(i, path, replace)?;
         }
         Ok(())
+    }
+    pub(super) fn stage_project(&self, save: &mut storage::Batch) -> Result<Vec<(usize, Option<String>)>> {
+        let mut pending = Vec::new();
+        let Some(dir) = &self.directory else { return Ok(pending) };
+        for (i, source) in self.files.iter().enumerate().filter(|(_, s)| s.dirty()) {
+            let file = Path::new(&source.path);
+            if file.parent() != Some(dir) || dir.is_symlink() {
+                return Err("Сохраните внешний исходный файл в редакторе Arduino".into());
+            }
+            if source.text.len() > 512 * 1024 {
+                return Err("Файл больше 512 КБ".into());
+            }
+            if !dir.try_exists()? {
+                std::fs::create_dir(dir)?;
+            }
+            let expected = source.on_disk.then(|| storage::digest(source.saved.as_bytes()));
+            if source.text != source.saved || !source.on_disk {
+                save.add(file, source.text.as_bytes(), expected)?;
+            } else {
+                storage::check(file, expected)?;
+            }
+            let data = source.lab.as_ref().map(|lab| lab.stage(save, file, true)).transpose()?.flatten();
+            pending.push((i, data));
+        }
+        Ok(pending)
+    }
+    pub(super) fn finish_project(&mut self, programs: Vec<(usize, Option<String>)>) {
+        for (i, data) in programs {
+            let source = &mut self.files[i];
+            if let (Some(data), Some(lab)) = (data, &mut source.lab) {
+                lab.saved_scene(data);
+            }
+            source.on_disk = true;
+            source.saved.clone_from(&source.text);
+        }
     }
     fn select(&mut self, i: usize) {
         if self.active != i {
@@ -480,25 +521,28 @@ impl Program {
         }
         let same = path == source.path;
         let target = Path::new(&path);
-        let prepared = source
-            .lab
-            .as_ref()
-            .map(|lab| lab.prepare(target, same))
-            .transpose()?
-            .flatten();
-        if !same
-            || !replace
-            || source.text != source.saved
-            || std::fs::read_to_string(target)? != source.text
-        {
-            project::write_file(target, source.text.as_bytes(), replace)?;
+        let mut save = storage::Batch::default();
+        let prepared = source.lab.as_ref().map(|lab| lab.stage(&mut save, target, same)).transpose()?.flatten();
+        let expected = if replace && same && source.on_disk {
+            Some(storage::digest(source.saved.as_bytes()))
+        } else if replace {
+            storage::current(target)?
+        } else {
+            None
+        };
+        if !same || !replace || source.text != source.saved {
+            save.add(target, source.text.as_bytes(), expected)?;
+        } else {
+            storage::check(target, expected)?;
         }
-        if let Some(data) = prepared
-            && let Some(lab) = &mut source.lab
-        {
-            lab.persist(target, data, same)
-                .map_err(|e| format!("Исходник записан, схема не сохранена. {e}"))?;
+        if let Some(root) = self.directory.as_deref().filter(|dir|target.parent()==Some(*dir))
+            .and_then(Path::parent).filter(|root|root.join("project.sldrproj").is_file()) {
+            save.commit_project(root)?;
+        } else {save.commit()?;}
+        if let (Some(data), Some(lab)) = (prepared, &mut source.lab) {
+            lab.saved_scene(data);
         }
+        source.on_disk = true;
         source.path = path.clone();
         source.saved.clone_from(&source.text);
         self.log = format!("Сохранено   {path}");
@@ -609,7 +653,7 @@ impl Program {
     }
     fn output(&mut self, ctx: &Context) {
         TopBottomPanel::bottom("src-output")
-            .frame(white(7))
+            .frame(panel_frame(ctx, 7))
             .show(ctx, |ui| {
                 let file = &self.files[self.active];
                 ui.horizontal_wrapped(|ui| {
@@ -625,7 +669,7 @@ impl Program {
                     }
                     if !self.log.is_empty() {
                         ui.add(
-                            Label::new(RichText::new(&self.log).color(MUTED).small()).truncate(),
+                            Label::new(RichText::new(&self.log).color(ui.colors().muted).small()).truncate(),
                         )
                         .on_hover_text(&self.log);
                         if ui.small_button("×").clicked() {
@@ -664,7 +708,7 @@ impl Program {
             lab.tick(ctx)
         }
         TopBottomPanel::top("source-toolbar")
-            .frame(white(8))
+            .frame(panel_frame(ctx, 8))
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     if ui
@@ -690,7 +734,7 @@ impl Program {
                             self.gallery.open = false;
                         }
                         ui.add(
-                            Label::new(RichText::new(self.files[self.active].name()).color(MUTED))
+                            Label::new(RichText::new(self.files[self.active].name()).color(ui.colors().muted))
                                 .truncate(),
                         );
                         return;
@@ -714,9 +758,9 @@ impl Program {
                     let file = &mut self.files[self.active];
                     if let Some(lab) = &mut file.lab {
                         Frame::new()
-                            .fill(WASH)
+                            .fill(ui.colors().wash)
                             .corner_radius(6.)
-                            .stroke(Stroke::new(1., LINE))
+                            .stroke(Stroke::new(1., ui.colors().line))
                             .inner_margin(3)
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
@@ -728,11 +772,11 @@ impl Program {
                                         if ui
                                             .add(
                                                 Button::new(RichText::new(caption).color(
-                                                    if self.view == mode { BLUE } else { MUTED },
+                                                    if self.view == mode { ui.colors().accent } else { ui.colors().muted },
                                                 ))
-                                                .fill(if self.view == mode { WHITE } else { WASH })
+                                                .fill(if self.view == mode { ui.colors().panel } else { ui.colors().wash })
                                                 .stroke(if self.view == mode {
-                                                    Stroke::new(1., LINE)
+                                                    Stroke::new(1., ui.colors().line)
                                                 } else {
                                                     Stroke::NONE
                                                 }),
@@ -762,7 +806,7 @@ impl Program {
                         }
                         if ui.available_size_before_wrap().x > 660. {
                             ui.add_space(5.);
-                            ui.label(RichText::new(lab.title()).color(INK).strong());
+                            ui.label(RichText::new(lab.title()).color(ui.colors().ink).strong());
                             ui.add_space((ui.available_size_before_wrap().x - 548.).max(0.));
                         }
                         ui.separator();
@@ -791,7 +835,7 @@ impl Program {
                 .resizable(true)
                 .default_width(228.)
                 .width_range(186.0..=360.0)
-                .frame(white(12))
+                .frame(panel_frame(ctx, 12))
                 .show(ctx, |ui| self.ui_files(ui));
         } else if self.show_library
             && matches!(self.view, LayoutMode::Circuit | LayoutMode::Split)
@@ -809,13 +853,13 @@ impl Program {
             let w = ctx.available_rect().width();
             SidePanel::right("uno-sketch")
                 .resizable(true)
-                .frame(white(9))
+                .frame(panel_frame(ctx, 9))
                 .width_range((w * 0.25).clamp(195., 315.)..=(w * 0.57).max(315.))
                 .default_width((w * 0.34).clamp(248., 540.))
                 .show(ctx, |ui| self.code_editor(ui));
         }
         CentralPanel::default()
-            .frame(white(if view == LayoutMode::Code { 9 } else { 0 }))
+            .frame(panel_frame(ctx, if view == LayoutMode::Code { 9 } else { 0 }))
             .show(ctx, |ui| {
                 if view == LayoutMode::Code {
                     self.code_editor(ui)
@@ -868,10 +912,10 @@ impl Program {
                     ui.label(
                         RichText::new(numbers)
                             .font(FontId::monospace(font))
-                            .color(MUTED),
+                            .color(ui.colors().muted),
                     );
                     let mut layout =
-                        |ui: &Ui, s: &str, _: f32| ui.fonts(|f| f.layout_job(highlight(s, font)));
+                        |ui: &Ui, s: &str, _: f32| ui.fonts(|f| f.layout_job(highlight(s, font, ui.colors())));
                     let changed = ui
                         .add(
                             TextEdit::multiline(&mut source.text)
@@ -966,7 +1010,7 @@ mod tests {
     #[test]
     fn source_highlighting_preserves_utf8() {
         let code = "void loop() { // Русский текст\n  Serial.println(\"вал 🔵\");\n}\n";
-        assert_eq!(highlight(code, 15.).text, code);
+        assert_eq!(highlight(code, 15., &appearance::LIGHT).text, code);
     }
     #[test]
     fn local_source_tabs_and_confirmation() {

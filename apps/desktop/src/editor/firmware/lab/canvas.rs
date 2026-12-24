@@ -749,7 +749,7 @@ impl Lab {
             "Соедините два контакта щелчками или перетащите компонент на схему.".into()
         };
         let p = ui.painter_at(r);
-        p.rect_filled(r, 6., WASH);
+        p.rect_filled(r, 6., ui.colors().canvas);
         self.paint(&p, v, hover, pointer);
         if r.width() > 540. && v.scale <= 1.8 && self.zoom <= 1.0 {
             let state = if self.running {
@@ -759,7 +759,7 @@ impl Lab {
             } else {
                 "Симуляция остановлена"
             };
-            let layout = p.layout_no_wrap(state.into(), FontId::proportional(11.), MUTED);
+            let layout = p.layout_no_wrap(state.into(), FontId::proportional(11.), ui.colors().muted);
             let pill = Rect::from_min_size(r.min + vec2(12., 9.), layout.size() + vec2(31., 10.));
             if pill.right() < v.screen([210., 41.]).x - 15.
                 && self.center == HOME
@@ -769,17 +769,17 @@ impl Lab {
                     .iter()
                     .any(|c| pill.contains(v.screen(c.pos)))
             {
-                p.rect(pill, 5., WHITE, Stroke::new(1., LINE), StrokeKind::Inside);
+                p.rect(pill, 5., ui.colors().panel, Stroke::new(1., ui.colors().line), StrokeKind::Inside);
                 p.circle_filled(
                     pill.left_center() + vec2(11., 0.),
                     3.,
-                    if self.running { GREEN } else { MUTED },
+                    if self.running { ui.colors().good } else { ui.colors().muted },
                 );
-                p.galley(pill.min + vec2(20., 5.), layout, MUTED);
+                p.galley(pill.min + vec2(20., 5.), layout, ui.colors().muted);
             }
         }
         self.drop_component(&res, v, &p);
-        p.rect_stroke(r, 6., Stroke::new(1., LINE), StrokeKind::Inside);
+        p.rect_stroke(r, 6., Stroke::new(1., ui.colors().line), StrokeKind::Inside);
         res.on_hover_cursor(match hit {
             Hit::Pin(_) => CursorIcon::Crosshair,
             Hit::Item(Selection::Wire(_)) => CursorIcon::Grab,
@@ -792,7 +792,7 @@ impl Lab {
                 self.tools.tuning = None;
             }
             if hover.is_some() || !self.properties(ui) {
-                ui.add(Label::new(RichText::new(hint).small().color(MUTED)).truncate());
+                ui.add(Label::new(RichText::new(hint).small().color(ui.colors().muted)).truncate());
             }
         });
     }
@@ -802,7 +802,7 @@ fn icon_toggle(ui: &mut Ui, name: &str, tip: &str, active: bool) -> bool {
     let (r, res) = ui.allocate_exact_size(Vec2::splat(30.), Sense::click());
     if active || res.hovered() {
         ui.painter()
-            .rect_filled(r, 5., if active { PALE } else { WASH });
+            .rect_filled(r, 5., if active { ui.colors().active } else { ui.colors().wash });
     }
     icon(ui, name, r.shrink(6.));
     res.on_hover_cursor(CursorIcon::PointingHand)

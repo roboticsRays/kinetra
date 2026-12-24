@@ -160,6 +160,8 @@ fn config_stage_and_plain_extrusion_without_user_parameters() -> Result<()> {
         ..Default::default()
     };
     s.features.push(Feature {
+        outer_support: false,
+        reserve: None,
         pull: None,
         id: 5,
         book: None,

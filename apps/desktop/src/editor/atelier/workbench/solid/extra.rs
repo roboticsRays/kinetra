@@ -241,10 +241,10 @@ impl Editor {
                     }
                 }
             }
-            if !f.error.is_empty(){ui.colored_label(Color32::DARK_RED,&f.error);}
+            if !f.error.is_empty(){ui.colored_label(ui.colors().error,&f.error);}
             ui.separator();
             ui.horizontal(|ui|{
-                if f.key!="eco"&&ui.add_sized([155.,34.],Button::new(RichText::new("Применить").color(WHITE)).fill(BLUE)).clicked(){action=true;}
+                if f.key!="eco"&&ui.add_sized([155.,34.],Button::new(RichText::new("Применить").color(WHITE)).fill(ui.colors().accent)).clicked(){action=true;}
                 if ui.add_sized([150.,34.],Button::new("Закрыть")).clicked(){remove=Some(usize::MAX);}
             });
         });

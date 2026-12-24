@@ -197,7 +197,7 @@ impl Panel {
             return;
         }
         if let Some(h) = self.hint() {
-            ui.colored_label(BLUE, h);
+            ui.colored_label(ui.colors().accent, h);
         }
         let edit = matches!(self.target, Target::Edit(..));
         if self.key() == "press_pull" {
@@ -292,6 +292,7 @@ impl Panel {
             return;
         }
         if !self.live.preview || self.raw.is_some() || self.hint().is_some() {
+            self.missing=None;
             self.live.delay = PreviewDelay::default();
             let moving = self.live.motion.take().is_some();
             if self.live.cached.take().is_some() || moving {
@@ -309,6 +310,7 @@ impl Panel {
             }
             return;
         }
+        self.missing=None;
         let dragging = self.is_dragging();
         if self.live.delay.defer(ctx, dragging) {
             if self.live.tools.handle.dragging() && self.key() != "move" { return; }
@@ -341,10 +343,12 @@ impl Panel {
         self.live.trial = None;
         self.live.failure = None;
         self.error.clear();
+        self.missing=None;
         match self.clone().compute_interaction(e.doc.clone()) {
             Ok(d) => self.live.trial = Some(Rc::new(d)),
             Err(err) => {
                 self.error = err.to_string();
+                self.missing=binding::failure(&*err);
                 self.live.failure = Some(self.error.clone());
             }
         }
